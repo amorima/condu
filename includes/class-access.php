@@ -69,6 +69,20 @@ class Access {
 	}
 
 	/**
+	 * Pode escrever como participante (ocorrências, notas, mural, mensagens): o
+	 * condómino do prédio, ou a empresa que o gere quando pode escrever. Uma empresa
+	 * só de consulta ou cancelada continua a ver, mas não escreve (RN02, RN04).
+	 */
+	public static function pode_participar( int $condominio_id ): bool {
+		// Quem gere o condomínio escreve como empresa, mesmo que esteja ligado a uma
+		// fração dele: assim o modo de consulta não se contorna por aí.
+		if ( self::pode_gerir( $condominio_id ) ) {
+			return self::pode_escrever( $condominio_id );
+		}
+		return self::e_condomino_de( $condominio_id );
+	}
+
+	/**
 	 * Registos de condómino ativos do utilizador (uma pessoa pode ter várias frações).
 	 */
 	public static function condominos_do_utilizador( int $user_id = 0 ): array {

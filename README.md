@@ -4,7 +4,9 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 É o protótipo do trabalho de grupo da UC Negócio Eletrónico e Cibersegurança, na licenciatura em Tecnologias e Desenvolvimento Web da FMAD (grupo `wp-group01`). Não está pronto para produção: há simplificações assumidas, assinaladas ao longo deste documento.
 
-- Versão 0.2.0, licença GPL-2.0-or-later
+Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
+
+- Versão 0.3.1 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -61,7 +63,7 @@ stateDiagram-v2
 
 1. A empresa regista-se na página "Registo de empresa", com NIF, responsável e uma palavra-passe de pelo menos 10 caracteres. Não é preciso cartão.
 2. Durante 30 dias está em **experiência** e pode fazer tudo. Um alerta no topo da área mostra quantos dias faltam.
-3. Se não subscrever, a tarefa diária passa a conta a **só consulta**: vê tudo, não altera nada.
+3. Se não subscrever, a tarefa diária passa a conta a **só consulta**: vê tudo, não altera nada. Isto inclui o mural, as mensagens e as notas nas ocorrências.
 4. Ao subscrever (mensal ou anual), passa a **ativa**. No protótipo, este passo não cobra nada.
 5. Ao cancelar, a conta volta a só consulta.
 
@@ -197,7 +199,7 @@ O condómino vê o estado das suas ocorrências e recebe um email quando o estad
 - **Contactos**: cada condómino decide se o seu contacto fica visível aos vizinhos. Sem autorização, não aparece (RN22).
 - **Reservas**: marcação de espaços comuns, como a sala do condomínio, com verificação de sobreposições.
 
-Cada pessoa só vê o condomínio ou os condomínios onde tem fração (RN23).
+Cada pessoa só vê o condomínio ou os condomínios onde tem fração (RN23). Se a empresa corrigir o email de um condómino, a conta antiga perde o acesso à fração.
 
 ### 10. Faturação da plataforma às empresas
 
@@ -304,6 +306,15 @@ Algumas convenções:
 - **Interface**: usa os componentes `condu_button`, `condu_field`, `condu_alert`, `condu_badge`, `condu_empty`, `condu_icon` e `Frontend::hero/stat/table/tabs`, que correspondem ao Figma do projeto.
 
 O [CLAUDE.md](CLAUDE.md) tem o contexto técnico completo: arquitetura, ambiente do servidor e problemas conhecidos.
+
+## Versões
+
+As versões seguem o versionamento semântico e cada uma tem uma tag no Git. O que mudou em cada versão está no [CHANGELOG.md](CHANGELOG.md).
+
+Para publicar uma versão nova:
+1. Subir `Version` e `CONDU_VERSION` em `condu.php`. Isto obriga os browsers a carregar o CSS e o JS novos.
+2. Acrescentar a entrada ao `CHANGELOG.md` e atualizar este README.
+3. Fazer o commit e criar a tag `vX.Y.Z`. Depois, `git push --follow-tags`.
 
 ## Limitações conhecidas
 

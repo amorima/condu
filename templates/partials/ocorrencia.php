@@ -98,6 +98,9 @@ $hide   = array( 'c' => $cid, 'ocorrencia' => $oid );
 					<li><p class="condu-small condu-muted">Ainda sem atualizações.</p></li>
 				<?php endif; ?>
 			</ol>
+			<?php if ( ! Access::pode_participar( $cid ) ) : ?>
+				<p class="condu-small condu-muted">A conta está em modo de consulta. Pode ler, mas não escrever.</p>
+			<?php else : ?>
 			<?php echo condu_form_open( 'ocorrencia_nota', $hide, true ); // phpcs:ignore ?>
 				<?php
 				echo condu_field( array( 'name' => 'texto', 'label' => 'Acrescentar nota', 'type' => 'textarea' ) ); // phpcs:ignore
@@ -105,6 +108,7 @@ $hide   = array( 'c' => $cid, 'ocorrencia' => $oid );
 				?>
 				<div class="condu-actions"><?php echo condu_button( 'Enviar nota', 'secundario', array( 'icon' => 'mensagem' ) ); // phpcs:ignore ?></div>
 			</form>
+			<?php endif; ?>
 		</div>
 
 		<?php if ( $gestor || $orcs ) : ?>

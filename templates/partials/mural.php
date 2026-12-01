@@ -28,6 +28,9 @@ $posts = Db::where( 'mural', array( 'condominio_id' => $cid ), 'oficial DESC, cr
 			</li>
 		<?php endforeach; ?>
 	</ul>
+	<?php if ( ! \Condu\Access::pode_participar( (int) $cid ) ) : ?>
+		<p class="condu-small condu-muted">A conta está em modo de consulta. Pode ler, mas não escrever.</p>
+	<?php else : ?>
 	<details class="condu-disclosure condu-disclosure--inline">
 		<summary>Publicar no mural</summary>
 		<?php echo condu_form_open( 'mural_publicar', array( 'c' => $cid ) ); // phpcs:ignore ?>
@@ -41,4 +44,5 @@ $posts = Db::where( 'mural', array( 'condominio_id' => $cid ), 'oficial DESC, cr
 			<div class="condu-actions"><?php echo condu_button( 'Publicar', 'secundario', array( 'icon' => 'mural' ) ); // phpcs:ignore ?></div>
 		</form>
 	</details>
+	<?php endif; ?>
 </div>

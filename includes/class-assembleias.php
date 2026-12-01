@@ -107,7 +107,7 @@ class Assembleias {
 			Db::update( 'convocatorias', (int) $c->id, array( 'recebida_em' => condu_now() ) );
 		}
 		$a = $c ? Db::get( 'assembleias', (int) $c->assembleia_id ) : null;
-		wp_safe_redirect( condu_url( array( 'vista' => 'assembleias', 'condu_msg' => rawurlencode( $a ? 'Receção da convocatória registada.' : 'Ligação inválida.' ), 'condu_tipo' => $a ? 'sucesso' : 'erro' ) ) );
+		wp_safe_redirect( condu_flash_url( condu_url( array( 'vista' => 'assembleias' ) ), $a ? 'Receção da convocatória registada.' : 'Ligação inválida.', $a ? 'sucesso' : 'erro' ) );
 		exit;
 	}
 

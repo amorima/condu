@@ -13,6 +13,7 @@ use Condu\Frontend;
 defined( 'ABSPATH' ) || exit;
 
 $cid     = (int) $cond->id;
+$dis     = $rw ? array() : array( 'disabled' => 'disabled' ); // Modo de consulta: campos só de leitura (RN02).
 $fracoes = Condominios::fracoes( $cid );
 $soma    = Condominios::soma_permilagem( $cid );
 ?>
@@ -42,14 +43,16 @@ $soma    = Condominios::soma_permilagem( $cid );
 					<?php echo condu_form_open( 'condomino_guardar', array( 'c' => $cid, 'condomino' => $c->id ) ); // phpcs:ignore ?>
 						<h3 class="condu-h6">Condómino</h3>
 						<?php
-						echo condu_field( array( 'name' => 'nome', 'label' => 'Nome', 'value' => $c->nome, 'required' => true ) ); // phpcs:ignore
-						echo condu_field( array( 'name' => 'email', 'label' => 'Email', 'type' => 'email', 'value' => $c->email ) ); // phpcs:ignore
-						echo condu_field( array( 'name' => 'telefone', 'label' => 'Telefone', 'value' => $c->telefone ) ); // phpcs:ignore
-						echo condu_field( array( 'name' => 'nif', 'label' => 'NIF', 'value' => $c->nif ) ); // phpcs:ignore
-						echo condu_field( array( 'name' => 'consent_email', 'label' => 'Aceita convocatórias e avisos por correio eletrónico', 'type' => 'checkbox', 'value' => $c->consent_email ) ); // phpcs:ignore
-						echo condu_field( array( 'name' => 'consent_email_ata', 'label' => 'Ata onde ficou registado o consentimento', 'value' => $c->consent_email_ata, 'help' => 'Código Civil, art. 1432.º. Por exemplo, Ata n.º 12, de 15/03/2026.' ) ); // phpcs:ignore
-						echo condu_field( array( 'name' => 'sem_meios', 'label' => 'Não tem meios para reuniões à distância', 'type' => 'checkbox', 'value' => $c->sem_meios ) ); // phpcs:ignore
-						echo condu_field( array( 'name' => 'convidar', 'label' => $c->user_id ? 'Reenviar o convite de acesso' : 'Enviar convite de acesso', 'type' => 'checkbox' ) ); // phpcs:ignore
+						echo condu_field( array( 'name' => 'nome', 'label' => 'Nome', 'value' => $c->nome, 'required' => true, 'attrs' => $dis ) ); // phpcs:ignore
+						echo condu_field( array( 'name' => 'email', 'label' => 'Email', 'type' => 'email', 'value' => $c->email, 'attrs' => $dis ) ); // phpcs:ignore
+						echo condu_field( array( 'name' => 'telefone', 'label' => 'Telefone', 'value' => $c->telefone, 'attrs' => $dis ) ); // phpcs:ignore
+						echo condu_field( array( 'name' => 'nif', 'label' => 'NIF', 'value' => $c->nif, 'attrs' => $dis ) ); // phpcs:ignore
+						echo condu_field( array( 'name' => 'consent_email', 'label' => 'Aceita convocatórias e avisos por correio eletrónico', 'type' => 'checkbox', 'value' => $c->consent_email, 'attrs' => $dis ) ); // phpcs:ignore
+						echo condu_field( array( 'name' => 'consent_email_ata', 'label' => 'Ata onde ficou registado o consentimento', 'value' => $c->consent_email_ata, 'help' => 'Código Civil, art. 1432.º. Por exemplo, Ata n.º 12, de 15/03/2026.', 'attrs' => $dis ) ); // phpcs:ignore
+						echo condu_field( array( 'name' => 'sem_meios', 'label' => 'Não tem meios para reuniões à distância', 'type' => 'checkbox', 'value' => $c->sem_meios, 'attrs' => $dis ) ); // phpcs:ignore
+						if ( $rw ) {
+							echo condu_field( array( 'name' => 'convidar', 'label' => $c->user_id ? 'Reenviar o convite de acesso' : 'Enviar convite de acesso', 'type' => 'checkbox' ) ); // phpcs:ignore
+						}
 						?>
 						<p class="condu-small condu-muted">Contactos visíveis aos vizinhos: <?php echo $c->consent_contactos ? 'sim' : 'não'; ?> (decisão do condómino).</p>
 						<?php if ( $rw ) : ?>
@@ -61,9 +64,9 @@ $soma    = Condominios::soma_permilagem( $cid );
 					<?php echo condu_form_open( 'fracao_guardar', array( 'c' => $cid, 'fracao' => $f->id ) ); // phpcs:ignore ?>
 						<h3 class="condu-h6">Fração</h3>
 						<?php
-						echo condu_field( array( 'name' => 'designacao', 'label' => 'Designação', 'value' => $f->designacao, 'required' => true ) ); // phpcs:ignore
-						echo condu_field( array( 'name' => 'andar', 'label' => 'Andar ou localização', 'value' => $f->andar ) ); // phpcs:ignore
-						echo condu_field( array( 'name' => 'permilagem', 'label' => 'Permilagem (‰)', 'value' => $f->permilagem, 'attrs' => array( 'inputmode' => 'decimal' ) ) ); // phpcs:ignore
+						echo condu_field( array( 'name' => 'designacao', 'label' => 'Designação', 'value' => $f->designacao, 'required' => true, 'attrs' => $dis ) ); // phpcs:ignore
+						echo condu_field( array( 'name' => 'andar', 'label' => 'Andar ou localização', 'value' => $f->andar, 'attrs' => $dis ) ); // phpcs:ignore
+						echo condu_field( array( 'name' => 'permilagem', 'label' => 'Permilagem (‰)', 'value' => $f->permilagem, 'attrs' => array( 'inputmode' => 'decimal' ) + $dis ) ); // phpcs:ignore
 						?>
 						<?php if ( $rw ) : ?>
 							<div class="condu-actions"><?php echo condu_button( 'Guardar fração', 'secundario', array( 'icon' => 'visto' ) ); // phpcs:ignore ?></div>

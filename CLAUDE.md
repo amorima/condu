@@ -18,7 +18,9 @@ Modelo de negócio: a empresa paga uma subscrição mensal por escalões de fra�
 
 - Pasta local: `C:\condu`
 - Remoto: `https://github.com/amorima/condu.git`, ramo `main`
-- Estado do Git: repositório iniciado, **ainda sem nenhum commit**. Todos os ficheiros estão por seguir.
+- Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
+- Versões com tags `vX.Y.Z` (versionamento semântico) e registo em `CHANGELOG.md`. Os commits são feitos em nome do utilizador, sem menção ao Claude.
+- `.gitattributes` mantém as quebras de linha em LF.
 - Sem Composer, sem npm, sem passo de compilação, sem testes automáticos. O CSS e o JS são servidos tal como estão.
 - A pasta `languages/` está vazia. Os textos estão escritos diretamente em português, sem ficheiros de tradução.
 
@@ -66,7 +68,7 @@ assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas
   1. acrescenta o nome a `Actions::GESTAO` (precisa de `pode_escrever` sobre o condomínio, validado em `dispatch()`) ou a `Actions::GERAIS` (só exige sessão iniciada; as permissões verificam-se dentro do método);
   2. cria `private static function a_acao(): void`;
   3. termina com `self::back( 'Mensagem', 'sucesso|erro|aviso|info', $url_opcional )`. Se o método não sair, `dispatch()` devolve "Guardado.".
-- **Mensagens** passam por redirecionamento em `condu_msg` e `condu_tipo` e são mostradas por `condu_flash()`.
+- **Mensagens**: `Actions::back()` grava-as num transiente com `condu_flash_url()` e redireciona com `?condu_flash=<id>`. `condu_flash()` mostra-as uma vez e só ao mesmo utilizador.
 - **Permissões**: nunca confies no ID que vem do formulário. Usa `Access::pode_gerir()`, `pode_escrever()`, `pode_ver()`, `e_condomino_de()`, `e_dono_fracao()`. `Actions::condominio_de_objeto()` deduz o condomínio a partir do objeto (fração, quota, ocorrência, etc.) e recusa se não bater com o `c` enviado.
 - **Estados da empresa**: `experiencia` (30 dias, sem cartão), `ativa`, `consulta` (só leitura, depois da experiência), `cancelada`. Só `experiencia` e `ativa` podem escrever.
 - **Frontend**: tudo vive em três shortcodes, `[condu_area]`, `[condu_registo]` e `[condu_simulador]`, criados como páginas na ativação. Os IDs das páginas ficam em `condu_settings` (`pagina_area`, `pagina_registo`, `pagina_simulador`). A navegação usa `condu_url( array( 'vista' => …, 'c' => …, 'tab' => … ) )`.
@@ -234,3 +236,10 @@ Não existe ambiente local configurado. Se for preciso, propõe um (por exemplo,
 - Não faças commits nem push sem pedido explícito. Nunca incluas chaves do Stripe, palavras-passe de aplicação ou dados de condóminos reais.
 - Quando uma correção depender do servidor (memória, permissões, limites de upload), diz isso claramente em vez de contornar com código frágil.
 - Mantém este ficheiro atualizado quando resolveres um dos problemas conhecidos ou mudares a arquitetura.
+- **Em cada versão** (o utilizador pediu-o): sobe `Version` e `CONDU_VERSION`, acrescenta a entrada ao `CHANGELOG.md`, atualiza o `README.md` com o que mudou para quem usa o plugin, faz o commit e a tag `vX.Y.Z` e envia com `git push --follow-tags`.
+- **Permissões de escrita**:
+  - Nas ações gerais que escrevem (ocorrências, notas, mural, mensagens), usa `Access::pode_participar()`, com `Actions::exigir_participacao()` no servidor e a mesma condição no template.
+  - `pode_ver()` serve só para ler.
+- **Mensagens depois de um formulário**:
+  - Passam sempre por `Actions::back()` ou por `condu_flash_url()`.
+  - O texto fica num transiente, nunca no endereço, e `condu_flash()` só aceita `condu_flash=<id>`. Não reintroduzas `condu_msg` no endereço.

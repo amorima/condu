@@ -40,7 +40,9 @@ Comunicacao::marcar_lidas( $cid );
 	</div>
 	<aside class="condu-card">
 		<h2 class="condu-h5"><?php echo condu_icon( 'editar', 20 ); // phpcs:ignore ?>Nova mensagem</h2>
-		<?php if ( $dest ) : ?>
+		<?php if ( ! \Condu\Access::pode_participar( (int) $cid ) ) : ?>
+			<p class="condu-small condu-muted">A conta está em modo de consulta. Pode ler, mas não escrever.</p>
+		<?php elseif ( $dest ) : ?>
 			<?php echo condu_form_open( 'mensagem_enviar', array( 'c' => $cid ) ); // phpcs:ignore ?>
 				<?php
 				echo condu_field( array( 'name' => 'para', 'label' => 'Para', 'type' => 'select', 'options' => $dest ) ); // phpcs:ignore

@@ -1,0 +1,6 @@
+# Quebras de linha LF no repositório, como no WordPress.
+* text=auto eol=lf
+
+*.woff2 binary
+*.png binary
+*.jpg binary

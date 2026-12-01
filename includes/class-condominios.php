@@ -151,6 +151,48 @@ class Condominios {
 	}
 
 	/**
+	 * Desliga uma conta de um condomínio depois de a fração deixar de lhe pertencer
+	 * (correção do email ou venda), para não ficar com acesso por engano (RN23).
+	 *
+	 * - Se a conta continua a ser condómino desse condomínio por outra fração, nada muda.
+	 * - Se era a responsável de prédio, o cargo fica vago e regista-se (RN09).
+	 * - O papel condu_condomino só sai quando a conta já não tem frações e tem outro
+	 *   papel; uma conta só de condómino mantém-no e passa a ver o ecrã "sem acesso"
+	 *   do CONDU, em vez de cair no wp-admin.
+	 *
+	 * @return bool true se o cargo de responsável de prédio ficou vago.
+	 */
+	public static function desligar_conta( int $user_id, int $condominio_id ): bool {
+		if ( ! $user_id || Access::e_condomino_de( $condominio_id, $user_id ) ) {
+			return false;
+		}
+		$vago = false;
+		$cond = Db::get( 'condominios', $condominio_id );
+		if ( $cond && (int) $cond->responsavel_user_id === $user_id ) {
+			Db::update( 'condominios', $condominio_id, array( 'responsavel_user_id' => 0 ) );
+			Db::log( $condominio_id, 'responsavel_vago', sprintf( 'A conta #%d deixou de ser condómino e de ser responsável de prédio.', $user_id ) );
+			$vago = true;
+		}
+		if ( ! Db::first( 'condominos', array( 'user_id' => $user_id, 'ativo' => 1 ) ) ) {
+			$u = get_userdata( $user_id );
+			if ( $u && in_array( 'condu_condomino', (array) $u->roles, true ) && count( (array) $u->roles ) > 1 ) {
+				$u->remove_role( 'condu_condomino' );
+			}
+		}
+		return $vago;
+	}
+
+	/**
+	 * O email pertence a uma conta de gestão (empresa ou administrador da plataforma)?
+	 * Essas contas não são ligadas a frações: um gestor ligado como condómino
+	 * contornaria o modo de consulta da empresa (RN02, RN04).
+	 */
+	public static function email_de_gestao( string $email ): bool {
+		$user = '' !== $email ? get_user_by( 'email', sanitize_email( $email ) ) : false;
+		return $user && ( $user->has_cap( 'condu_gerir' ) || $user->has_cap( 'condu_admin' ) );
+	}
+
+	/**
 	 * Venda da fração: termina o condómino anterior e passa a fração ao papel (RN08).
 	 */
 	public static function transmitir( int $fracao_id, array $novo ): int {
@@ -163,6 +205,10 @@ class Condominios {
 			Db::update( 'condominos', (int) $atual->id, array( 'ativo' => 0, 'ate' => condu_today() ) );
 		}
 		$id = self::criar_condomino( $fracao_id, $novo );
+		// Depois de criar o novo condómino, para a revenda à mesma pessoa não lhe tirar o acesso.
+		if ( $atual ) {
+			self::desligar_conta( (int) $atual->user_id, (int) $f->condominio_id );
+		}
 		Db::update( 'fracoes', $fracao_id, array( 'canal' => 'presencial', 'canal_pendente' => '' ) );
 		Db::log( (int) $f->condominio_id, 'transmissao', $f->designacao );
 		return $id;
@@ -180,6 +226,9 @@ class Condominios {
 			return 0;
 		}
 		$user = get_user_by( 'email', $email );
+		if ( $user && ( $user->has_cap( 'condu_gerir' ) || $user->has_cap( 'condu_admin' ) ) ) {
+			return 0; // Contas de gestão não ficam ligadas a frações (ver email_de_gestao()).
+		}
 		if ( $user ) {
 			if ( ! $user->has_cap( 'condu_condomino' ) && ! $user->has_cap( 'condu_gerir' ) ) {
 				$user->add_role( 'condu_condomino' );

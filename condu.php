@@ -3,10 +3,10 @@
  * Plugin Name:       CONDU
  * Plugin URI:        https://github.com/amorima/condu
  * Description:       Plataforma B2B2C de administração de condomínios: regimes de serviço, quotas, pagamentos Stripe, ocorrências, sinistros, assembleias, documentos e comunicação entre condóminos.
- * Version:           0.3.0
+ * Version:           0.3.1
  * Requires at least: 6.4
  * Requires PHP:      8.0
- * Author:            António Amorim
+ * Author:            António Amorim, Gabriel Paiva, Manuel Teixeira
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       condu
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'CONDU_VERSION', '0.3.0' );
+define( 'CONDU_VERSION', '0.3.1' );
 define( 'CONDU_DB_VERSION', '2' );
 define( 'CONDU_FILE', __FILE__ );
 define( 'CONDU_DIR', plugin_dir_path( __FILE__ ) );

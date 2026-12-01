@@ -118,12 +118,23 @@ class Actions {
 	}
 
 	/**
+	 * Recusa a escrita a quem só pode ver o condomínio: na prática, a empresa em
+	 * modo de consulta ou cancelada, nas ações gerais que não passam pela
+	 * verificação de GESTAO em dispatch() (RN02, RN04).
+	 */
+	private static function exigir_participacao( int $c ): void {
+		if ( ! Access::pode_participar( $c ) ) {
+			self::back( 'A conta está em modo de consulta. Subscreva um plano para voltar a escrever.', 'erro' );
+		}
+	}
+
+	/**
 	 * Redireciona para a página de origem com uma mensagem.
 	 */
 	public static function back( string $msg, string $tipo = 'sucesso', string $url = '' ): void {
 		$url = $url ?: ( isset( $_POST['_condu_back'] ) ? esc_url_raw( wp_unslash( $_POST['_condu_back'] ) ) : condu_url() ); // phpcs:ignore
 		$url = wp_validate_redirect( $url, condu_url() );
-		wp_safe_redirect( add_query_arg( array( 'condu_msg' => rawurlencode( $msg ), 'condu_tipo' => $tipo ), $url ) );
+		wp_safe_redirect( condu_flash_url( $url, $msg, $tipo ) );
 		exit;
 	}
 
@@ -584,6 +595,9 @@ class Actions {
 				)
 			);
 		}
+		if ( Condominios::email_de_gestao( self::str( 'email' ) ) ) {
+			self::back( 'Fração guardada. O email indicado pertence a uma conta de gestão da plataforma e não ficou ligado à fração.', 'aviso' );
+		}
 	}
 
 	/**
@@ -654,12 +668,22 @@ class Actions {
 		if ( $consent && '' === $ata ) {
 			self::back( 'O consentimento para convocatórias por correio eletrónico tem de ficar registado em ata.', 'erro' );
 		}
+		$email = sanitize_email( self::str( 'email' ) );
+		if ( '' !== self::str( 'email' ) && '' === $email ) {
+			self::back( 'Indique um endereço de correio eletrónico válido.', 'erro' );
+		}
+		// Também conta como mudança quando a conta ligada tem outro email: apanha os
+		// registos corrigidos antes da versão 0.3.1, que ficaram com a conta antiga.
+		$ligada      = $cd->user_id ? get_userdata( (int) $cd->user_id ) : false;
+		$avisos      = array();
+		$email_mudou = strtolower( $email ) !== strtolower( (string) $cd->email )
+			|| ( $ligada && strtolower( $ligada->user_email ) !== strtolower( $email ) );
 		Db::update(
 			'condominos',
 			$id,
 			array(
 				'nome'              => self::str( 'nome' ),
-				'email'             => sanitize_email( self::str( 'email' ) ),
+				'email'             => $email,
 				'telefone'          => self::str( 'telefone' ),
 				'nif'               => self::str( 'nif' ),
 				'consent_email'     => $consent ? 1 : 0,
@@ -672,16 +696,37 @@ class Actions {
 			Db::update( 'fracoes', (int) $f->id, array( 'canal' => 'presencial', 'canal_pendente' => '' ) );
 		}
 		$user_id = (int) $cd->user_id;
-		if ( ! $user_id && self::str( 'email' ) ) {
-			$user_id = Condominios::utilizador( self::str( 'email' ), self::str( 'nome' ), false );
+		if ( $email_mudou && $user_id ) {
+			// O email mudou: a conta antiga deixa de ter acesso à fração e passa a
+			// valer a conta do novo email, se houver (RN23).
+			$antigo  = $user_id;
+			$user_id = '' !== $email ? Condominios::utilizador( $email, self::str( 'nome' ), false ) : 0;
+			Db::update( 'condominos', $id, array( 'user_id' => $user_id ) );
+			if ( $antigo !== $user_id ) {
+				Db::log( (int) $f->condominio_id, 'condomino_acesso', sprintf( 'Condómino #%d: acesso passou da conta #%d para a conta #%d.', $id, $antigo, $user_id ) );
+				if ( Condominios::desligar_conta( $antigo, (int) $f->condominio_id ) ) {
+					$avisos[] = 'A conta antiga era a responsável de prédio. Designe um novo responsável em Definições.';
+				}
+			}
+		} elseif ( ! $user_id && '' !== $email ) {
+			$user_id = Condominios::utilizador( $email, self::str( 'nome' ), false );
 			Db::update( 'condominos', $id, array( 'user_id' => $user_id ) );
 		}
 		if ( self::bool( 'convidar' ) && $user_id ) {
 			Emails::convite( $user_id );
 		}
+		if ( Condominios::email_de_gestao( $email ) ) {
+			$avisos[] = 'Este email pertence a uma conta de gestão da plataforma e não fica ligado à fração. Use o email pessoal do condómino.';
+		}
+		if ( $avisos ) {
+			self::back( 'Guardado. ' . implode( ' ', $avisos ), 'aviso' );
+		}
 	}
 
 	private static function a_fracao_transmitir(): void {
+		$fr  = Db::get( 'fracoes', self::int( 'fracao' ) );
+		$cnd = $fr ? Db::get( 'condominios', (int) $fr->condominio_id ) : null;
+		$rsp = $cnd ? (int) $cnd->responsavel_user_id : 0;
 		Condominios::transmitir(
 			self::int( 'fracao' ),
 			array(
@@ -692,7 +737,15 @@ class Actions {
 				'convidar' => self::bool( 'convidar' ),
 			)
 		);
-		self::back( 'Transmissão registada. A fração passa ao circuito em papel até o novo condómino dar consentimento.', 'aviso' );
+		$msg = 'Transmissão registada. A fração passa ao circuito em papel até o novo condómino dar consentimento.';
+		$dep = $cnd ? Db::get( 'condominios', (int) $cnd->id ) : null;
+		if ( $rsp && $dep && 0 === (int) $dep->responsavel_user_id ) {
+			$msg .= ' O antigo condómino era o responsável de prédio. Designe um novo responsável em Definições.';
+		}
+		if ( Condominios::email_de_gestao( self::str( 'email' ) ) ) {
+			$msg .= ' O email indicado pertence a uma conta de gestão da plataforma e não ficou ligado à fração.';
+		}
+		self::back( $msg, 'aviso' );
 	}
 
 	/* ---------------------------------------------------------------------
@@ -742,6 +795,7 @@ class Actions {
 		if ( ! Access::pode_ver( $c ) ) {
 			Access::deny();
 		}
+		self::exigir_participacao( $c );
 		if ( '' === self::str( 'titulo' ) ) {
 			self::back( 'Dê um título à ocorrência.', 'erro' );
 		}
@@ -780,6 +834,7 @@ class Actions {
 
 	private static function a_ocorrencia_nota(): void {
 		$o = self::ocorrencia_acessivel();
+		self::exigir_participacao( (int) $o->condominio_id );
 		if ( '' === self::text( 'texto' ) && ! self::file( 'anexo' ) ) {
 			self::back( 'Escreva a nota ou junte um ficheiro.', 'erro' );
 		}
@@ -1009,6 +1064,7 @@ class Actions {
 		if ( ! Access::pode_ver( $c ) ) {
 			Access::deny();
 		}
+		self::exigir_participacao( $c );
 		$err = Comunicacao::enviar( $c, self::int( 'para' ), self::str( 'assunto' ), self::text( 'texto' ) );
 		if ( $err ) {
 			self::back( $err, 'erro' );
@@ -1021,6 +1077,7 @@ class Actions {
 		if ( ! Access::pode_ver( $c ) ) {
 			Access::deny();
 		}
+		self::exigir_participacao( $c );
 		if ( '' === self::str( 'titulo' ) ) {
 			self::back( 'Dê um título à publicação.', 'erro' );
 		}

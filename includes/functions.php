@@ -115,7 +115,7 @@ function condu_current_url(): string {
 	$uri  = isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '/';
 	$home = wp_parse_url( home_url() );
 	$base = ( $home['scheme'] ?? 'https' ) . '://' . ( $home['host'] ?? '' ) . ( isset( $home['port'] ) ? ':' . $home['port'] : '' );
-	return remove_query_arg( array( 'condu_msg', 'condu_tipo' ), $base . '/' . ltrim( $uri, '/' ) );
+	return remove_query_arg( array( 'condu_msg', 'condu_tipo', 'condu_flash' ), $base . '/' . ltrim( $uri, '/' ) );
 }
 
 /* -------------------------------------------------------------------------
@@ -410,21 +410,48 @@ function condu_form_open( string $action, array $extra = array(), bool $files = 
 }
 
 /**
- * Mensagem passada por redirecionamento após uma ação.
+ * Acrescenta a um URL uma mensagem para mostrar depois do redirecionamento.
+ *
+ * O texto nunca viaja no endereço: fica num transiente de curta duração, ligado
+ * ao utilizador, e o URL leva só um identificador aleatório. Assim ninguém pode
+ * fabricar uma ligação que mostre um aviso falso com o aspeto do CONDU.
+ */
+function condu_flash_url( string $url, string $msg, string $tipo = 'sucesso' ): string {
+	$tipo = in_array( $tipo, array( 'sucesso', 'erro', 'aviso', 'info' ), true ) ? $tipo : 'info';
+	$id   = wp_generate_password( 20, false );
+	set_transient(
+		'condu_flash_' . $id,
+		array(
+			'msg'  => $msg,
+			'tipo' => $tipo,
+			'user' => get_current_user_id(),
+		),
+		5 * MINUTE_IN_SECONDS
+	);
+	return add_query_arg( 'condu_flash', $id, remove_query_arg( array( 'condu_msg', 'condu_tipo', 'condu_flash' ), $url ) );
+}
+
+/**
+ * Mostra a mensagem guardada por condu_flash_url() e apaga-a, para não se repetir
+ * ao atualizar a página. Mensagens de outro utilizador são ignoradas.
  */
 function condu_flash(): string {
-	if ( empty( $_GET['condu_msg'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	$id = isset( $_GET['condu_flash'] ) ? preg_replace( '/[^A-Za-z0-9]/', '', (string) wp_unslash( $_GET['condu_flash'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+	if ( '' === $id || strlen( $id ) > 40 ) {
 		return '';
 	}
-	$msg  = sanitize_text_field( wp_unslash( $_GET['condu_msg'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-	$tipo = isset( $_GET['condu_tipo'] ) ? sanitize_key( $_GET['condu_tipo'] ) : 'sucesso'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-	$tit  = array(
+	$dados = get_transient( 'condu_flash_' . $id );
+	if ( ! is_array( $dados ) || (int) $dados['user'] !== get_current_user_id() ) {
+		return '';
+	}
+	delete_transient( 'condu_flash_' . $id );
+	$tit = array(
 		'sucesso' => 'Feito',
 		'erro'    => 'Não foi possível concluir',
 		'aviso'   => 'Atenção',
 		'info'    => 'Informação',
 	);
-	return condu_alert( $tipo, $tit[ $tipo ] ?? 'Informação', $msg );
+	return condu_alert( $dados['tipo'], $tit[ $dados['tipo'] ] ?? 'Informação', (string) $dados['msg'] );
 }
 
 /**
