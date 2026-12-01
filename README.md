@@ -6,7 +6,7 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
-- Versão 0.3.1 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
+- Versão 0.4.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -61,7 +61,7 @@ stateDiagram-v2
     cancelada --> ativa: subscreve
 ```
 
-1. A empresa regista-se na página "Registo de empresa", com NIF, responsável e uma palavra-passe de pelo menos 10 caracteres. Não é preciso cartão.
+1. A empresa regista-se na página "Registo de empresa", com NIF, responsável e uma palavra-passe de pelo menos 10 caracteres. Não é preciso cartão. O formulário tem proteção contra registos automáticos: um envio feito em menos de 3 segundos é recusado, e cada endereço só cria 5 contas por hora. As ligações para a política de privacidade e para os termos aparecem na caixa de aceitação; a página dos termos escolhe-se em CONDU › Definições.
 2. Durante 30 dias está em **experiência** e pode fazer tudo. Um alerta no topo da área mostra quantos dias faltam.
 3. Se não subscrever, a tarefa diária passa a conta a **só consulta**: vê tudo, não altera nada. Isto inclui o mural, as mensagens e as notas nas ocorrências.
 4. Ao subscrever (mensal ou anual), passa a **ativa**. No protótipo, este passo não cobra nada.
@@ -77,7 +77,13 @@ Em qualquer estado, a empresa pode exportar os seus dados em CSV dentro de um ZI
    - fundo comum de reserva, com um mínimo de 10 % (RN11);
    - dia de vencimento e forma de repartição (permilagem ou partes iguais).
 2. Acrescenta as frações à mão ou importa um CSV com uma fração por linha: `designação;permilagem;nome;email;telefone;NIF`.
-3. Cada fração pode ter um condómino. Se tiver email, a empresa pode enviar-lhe um convite de acesso. O condómino define a palavra-passe e entra na sua área.
+   - Importar de novo o mesmo ficheiro não duplica frações. Cada linha é procurada pela designação: a permilagem é atualizada e o condómino só é associado se a fração ainda não tiver nenhum.
+   - A mensagem final diz quantas linhas foram criadas, atualizadas e ignoradas, e quais.
+   - Não pode haver duas frações ativas com a mesma designação.
+3. Cada fração pode ter um condómino. A uma fração sem condómino associa-se um no separador Frações, com «Associar condómino». Se tiver email, a empresa pode enviar-lhe um convite de acesso. O condómino define a palavra-passe numa página do CONDU e entra logo na sua área.
+4. Uma fração criada por engano pode ser **desativada**, desde que não tenha quotas por pagar. Enquanto está desativada não conta para as quotas, para a permilagem nem para a subscrição, e não dá acesso ao condómino. Pode ser reativada na lista «Frações desativadas».
+
+Quando um formulário é recusado (um NIF com 8 algarismos, por exemplo), volta preenchido com o que foi escrito, aberto e com o foco no campo errado, que fica assinalado com a mensagem por baixo. As palavras-passe e os ficheiros não são repostos.
 
 O administrador da plataforma não tem empresa própria. Quando cria um condomínio, escolhe no formulário a empresa gestora. Se não houver nenhuma empresa em experiência ou ativa, o formulário não aparece e surge uma ligação para o registo.
 
@@ -114,6 +120,10 @@ flowchart LR
 - **Vencimento e atraso**: a quota vence no dia escolhido para o condomínio. Depois dessa data passa a "Em atraso".
 - **Alerta dos 90 dias** (RN17): quando a dívida de uma fração se aproxima dos 90 dias, a empresa recebe um aviso. O aviso tem em conta o valor do IAS definido nas definições.
 - **Pagamento ao balcão**: a empresa regista pagamentos em numerário ou transferência à mão. Ficam na conta corrente da fração como qualquer outro.
+  - O valor não pode passar da dívida da quota, salvo se for marcado como adiantado.
+  - Os valores aceitam o formato português: «12.000» são doze mil e «1.234,50» são mil duzentos e trinta e quatro euros e cinquenta.
+  - Um pagamento registado por engano anula-se no separador Quotas. A quota volta a ficar por pagar e o recibo fica marcado como anulado.
+- **Recibo**: quando uma quota fica paga, online ou à mão, é emitido um recibo numerado por condomínio. Fica arquivado nos documentos da fração (Faturas e recibos), com ligação na conta corrente do condómino e na lista de quotas da empresa. As quotas pagas antes da versão 0.4.0 não têm recibo.
 
 ### 5. Pagamento online
 
@@ -176,12 +186,19 @@ stateDiagram-v2
 
 O condómino vê o estado das suas ocorrências e recebe um email quando o estado muda.
 
+- **Anexos**: as fotografias de uma ocorrência de uma fração ficam nos documentos dessa fração. As das partes comuns só se abrem pela ficha da ocorrência, a quem a reportou e à empresa. Não aparecem no arquivo de todo o prédio.
+- **Notas**: acrescentam-nas quem reportou, os condóminos da fração, o responsável de prédio e a empresa. A empresa pode escrever **notas internas**, que os condóminos não veem.
+
 ### 7. Assembleias
 
 1. **Marcar**: a empresa marca a assembleia, presencial ou à distância. Só pode ser à distância se todos os condóminos tiverem meios para participar ou se a empresa os assegurar (RN10).
+   - Não se aceitam datas passadas.
+   - Com menos de 10 dias de antecedência (art. 1432.º do Código Civil), é preciso marcar uma confirmação. O mesmo aviso aparece se as convocatórias forem enviadas com menos de 10 dias de folga.
 2. **Convocar**: o plugin separa os condóminos em dois grupos (RN06).
    - Quem tem consentimento em ata e canal digital recebe a convocatória por email, com uma ligação que regista a receção.
    - Os outros ficam numa lista para carta. A empresa imprime as convocatórias e as etiquetas e depois marca cada carta como entregue.
+   - Cada pedido envia no máximo 40 emails, para caber no tempo do servidor. As que faltam seguem com «Enviar convocatórias em falta».
+   - Um email que falha fica como «Falhou o envio» e é reenviado no pedido seguinte. À segunda falha, a convocatória passa a papel.
 3. **Fechar**: a assembleia só fecha quando a empresa arquiva a ata assinada, com as declarações de voto anexas (RN21).
 
 ### 8. Documentos e declaração de encargos
@@ -195,6 +212,8 @@ O condómino vê o estado das suas ocorrências e recebe um email quando o estad
 ### 9. Comunicação entre vizinhos
 
 - **Mural**: avisos do prédio. Os avisos marcados como oficiais vão também por email a quem tem esse canal.
+  - Quem publicou pode remover a sua publicação; a empresa pode remover qualquer uma. As publicações removidas deixam de aparecer, mas ficam registadas.
+  - A empresa pode fixar avisos oficiais no topo.
 - **Mensagens**: conversas entre condóminos e com a empresa, dentro do condomínio.
 - **Contactos**: cada condómino decide se o seu contacto fica visível aos vizinhos. Sem autorização, não aparece (RN22).
 - **Reservas**: marcação de espaços comuns, como a sala do condomínio, com verificação de sobreposições.
@@ -229,6 +248,8 @@ O WP-Cron corre `condu_diario` todos os dias às 06:00. A tarefa:
 5. fatura o mês anterior às empresas;
 6. passa a só consulta as empresas cuja experiência terminou (RN02).
 
+A emissão de quotas, os lembretes e os alertas dos 90 dias só correm nos condomínios de empresas em experiência ou ativas. A execução manual indica quantos condomínios foram ignorados.
+
 O WP-Cron depende de visitas ao site. Num site com pouco tráfego, a tarefa pode atrasar-se. Para a correr à mão, há um botão em CONDU › Definições.
 
 ### 12. Perfil e definições
@@ -236,6 +257,8 @@ O WP-Cron depende de visitas ao site. Num site com pouco tráfego, a tarefa pode
 - **Quem**: cada utilizador altera só a própria conta. A empresa usa **Definições** no menu lateral ou no menu do utilizador; o condómino usa **Perfil**.
 - **Perfil**: nome a apresentar, nome próprio, apelido e imagem de perfil (JPG, PNG ou WebP, até 2 MB, recortada em quadrado). Sem imagem, aparecem as iniciais. O email da conta só se vê; para o mudar, fala-se com a empresa ou com o administrador da plataforma.
 - **Palavra-passe**: muda-se com a palavra-passe atual. As sessões noutros dispositivos terminam.
+- **Entrada e recuperação**: com o email ou a palavra-passe errados, a página volta à área CONDU com o aviso e o email preenchido, sem passar pelo ecrã do WordPress. «Esqueceu-se da palavra-passe?» abre uma página do CONDU; o email de recuperação aponta para outra página do CONDU, onde se define a palavra-passe nova. A mensagem do pedido é sempre a mesma, exista ou não a conta.
+- **Menu recolhido**: o nome de cada item aparece numa dica ao passar o rato e ao navegar pelo teclado.
 - **Dados da empresa**: nome, NIF, morada, email de contacto e telefone. Só o titular da conta os altera, e só em experiência ou com a conta ativa. Os outros membros veem-nos só para leitura. O plano, as faturas e a exportação continuam em **Conta e subscrição**.
 
 ## Pagamentos de teste com o Stripe
@@ -292,6 +315,7 @@ includes/            Uma classe por área (Condu\Quotas -> class-quotas.php)
   class-access.php   Quem pode ver e alterar o quê
   class-stripe.php   Checkout, Connect e webhook
   class-install.php  Esquema das tabelas, papéis e páginas
+  class-entrada.php  Entrada, recuperação e definição da palavra-passe
   functions.php      Auxiliares condu_* e componentes do design system
 templates/           Ecrãs da empresa, do condómino e partes comuns
 assets/              CSS do design system, JS sem dependências, fontes locais
@@ -299,7 +323,8 @@ assets/              CSS do design system, JS sem dependências, fontes locais
 
 Algumas convenções:
 
-- **Formulários**: abrem com `condu_form_open( 'acao' )` e são tratados em `Actions::a_acao()`.
+- **Formulários**: abrem com `condu_form_open( 'acao' )` e são tratados em `Actions::a_acao()`. Num erro de validação, `self::back( 'Mensagem', 'erro', '', 'campo' )` devolve o formulário preenchido e assinala o campo.
+- **Listas**: para não fazer uma consulta por linha, usam-se os auxiliares agregados (`Quotas::pagos`, `Condominios::condominos_atuais`, os contadores por condomínio) e `Db::por_blocos` para percorrer muitas linhas.
 - **Permissões**: verificam-se sempre no servidor, com a classe `Access`. Nunca se confia no ID que vem do formulário.
 - **Valores monetários**: ficam em `decimal(…,2)`.
 - **Esquema da base de dados**: para o alterar, muda-se `Install::schema()` e sobe-se `CONDU_DB_VERSION`.
@@ -321,5 +346,6 @@ Para publicar uma versão nova:
 - **Subscrição**: a subscrição de uma empresa passa-a a ativa sem cobrar nada. É uma simplificação do protótipo.
 - **Divergência com o relatório**: o relatório do grupo prevê WooCommerce para as subscrições e Dokan para os painéis das empresas. O código não usa nenhum dos dois. Falta o grupo decidir.
 - **Limites do servidor da faculdade**: o envio de ficheiros está limitado a 2 MB e a memória a 128 MB fora do wp-admin. A correção destes limites depende do administrador do servidor.
+- **Email**: os convites, a recuperação da palavra-passe e as convocatórias dependem do `mail()` do servidor, porque o Easy WP SMTP está inativo. As ligações de convite e de recuperação expiram ao fim de 24 horas.
 - **Traduções**: não há. Os textos estão escritos diretamente em português europeu.
 - **Testes automáticos**: não há. Antes de publicar, testa-se à mão um formulário em cada área, no servidor real, que está numa subpasta.

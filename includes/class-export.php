@@ -36,6 +36,9 @@ class Export {
 			'pagamentos'  => array( $por, '', true ),
 			'ocorrencias' => array( $por, '', true ),
 			'orcamentos'  => array( array(), 'ocorrencia_id IN (SELECT id FROM ' . condu_table( 'ocorrencias' ) . " WHERE condominio_id IN ({$in}))", true ),
+			// Notas (também as internas) e mural (também as publicações removidas): histórico completo (RN02, RN04).
+			'ocorrencia_notas' => array( array(), 'ocorrencia_id IN (SELECT id FROM ' . condu_table( 'ocorrencias' ) . " WHERE condominio_id IN ({$in}))", true ),
+			'mural'       => array( $por, '', true ),
 			'despesas'    => array( $por, '', true ),
 			'sinistros'   => array( $por, '', true ),
 			'assembleias' => array( $por, '', true ),
@@ -65,10 +68,10 @@ class Export {
 					static function ( array $rows ) use ( $fh, &$cabecalho, $name, $zip, $privada ): void {
 						foreach ( $rows as $r ) {
 							if ( ! $cabecalho ) {
-								fputcsv( $fh, array_keys( (array) $r ), ';' );
+								fputcsv( $fh, array_keys( (array) $r ), ';', '"', '\\' );
 								$cabecalho = true;
 							}
-							fputcsv( $fh, array_values( (array) $r ), ';' );
+							fputcsv( $fh, array_values( (array) $r ), ';', '"', '\\' );
 							if ( 'documentos' === $name && is_readable( $privada . '/' . $r->ficheiro ) ) {
 								// O ZipArchive só lê o ficheiro ao fechar, sem o carregar todo para memória.
 								$zip->addFile( $privada . '/' . $r->ficheiro, 'documentos/' . $r->ficheiro );
@@ -100,9 +103,9 @@ class Export {
 		$fh = fopen( 'php://temp', 'r+' ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 		fwrite( $fh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 		if ( $rows ) {
-			fputcsv( $fh, array_keys( (array) $rows[0] ), ';' );
+			fputcsv( $fh, array_keys( (array) $rows[0] ), ';', '"', '\\' );
 			foreach ( $rows as $r ) {
-				fputcsv( $fh, array_values( (array) $r ), ';' );
+				fputcsv( $fh, array_values( (array) $r ), ';', '"', '\\' );
 			}
 		}
 		rewind( $fh );

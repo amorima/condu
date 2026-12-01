@@ -135,6 +135,11 @@ class Frontend {
 		$id = (int) condu_settings()['pagina_area'];
 		if ( $id && is_page( $id ) ) {
 			nocache_headers();
+			// A chave de definição da palavra-passe vai no endereço: não pode
+			// seguir no Referer para recursos de outros sítios.
+			if ( isset( $_GET['vista'] ) && 'definir-palavra-passe' === sanitize_key( $_GET['vista'] ) && ! headers_sent() ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				header( 'Referrer-Policy: no-referrer' );
+			}
 		}
 	}
 
@@ -305,10 +310,15 @@ class Frontend {
 	}
 
 	public static function area(): string {
+		$vista = isset( $_GET['vista'] ) ? sanitize_key( $_GET['vista'] ) : 'painel'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		// Recuperação e definição da palavra-passe: páginas públicas, com ou sem
+		// sessão iniciada (a ligação do email pode abrir-se noutra sessão).
+		if ( in_array( $vista, Entrada::VISTAS, true ) ) {
+			return self::publico( '<div class="condu--auth">' . condu_template( $vista ) . '</div>', 'entrar' );
+		}
 		if ( ! is_user_logged_in() ) {
 			return self::publico( '<div class="condu--auth">' . condu_template( 'login' ) . '</div>', 'entrar' );
 		}
-		$vista = isset( $_GET['vista'] ) ? sanitize_key( $_GET['vista'] ) : 'painel'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$flash = condu_flash() . self::regresso_stripe();
 
 		if ( Access::empresa() || Access::is_admin() ) {
@@ -367,7 +377,12 @@ class Frontend {
 		$sid = isset( $_GET['session_id'] ) ? sanitize_text_field( wp_unslash( $_GET['session_id'] ) ) : ''; // phpcs:ignore
 		$r   = Stripe::regresso( $pid, $sid );
 		if ( 'confirmado' === $r ) {
-			return condu_alert( 'sucesso', 'Pagamento confirmado', 'A quota ficou paga e o recibo está na conta corrente.' );
+			$p = Db::get( 'pagamentos', $pid );
+			$q = $p ? Db::get( 'quotas', (int) $p->quota_id ) : null;
+			if ( $q && 'paga' === $q->estado && Quotas::recibos( array( (int) $q->id ) ) ) {
+				return condu_alert( 'sucesso', 'Pagamento confirmado', 'A quota ficou paga e o recibo está na conta corrente.' );
+			}
+			return condu_alert( 'sucesso', 'Pagamento confirmado', 'O pagamento ficou registado na conta corrente.' );
 		}
 		if ( 'processamento' === $r ) {
 			$p = Db::get( 'pagamentos', $pid );
@@ -464,7 +479,10 @@ class Frontend {
 			return condu_empty( $vazio, (string) $o['texto'], (string) $o['ilustracao'], '', true );
 		}
 		$num = array_map( 'intval', (array) $o['num'] );
-		$out = '<div class="condu-table-wrap"><table class="condu-table"><thead><tr>';
+		// Uma coluna sem título é a dos botões: recebe o cabeçalho Ações, também
+		// como rótulo das linhas na vista em cartões dos ecrãs estreitos.
+		$head = array_map( static fn( $h ) => '' === trim( (string) $h ) ? 'Ações' : (string) $h, $head );
+		$out  = '<div class="condu-table-wrap"><table class="condu-table"><thead><tr>';
 		foreach ( array_values( $head ) as $i => $h ) {
 			$out .= '<th scope="col"' . ( in_array( $i, $num, true ) ? ' class="condu-num"' : '' ) . '>' . esc_html( $h ) . '</th>';
 		}

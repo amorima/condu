@@ -75,10 +75,15 @@ foreach ( $menu as $k => $label ) {
 	);
 }
 
-/* Topo do menu lateral: condomínio e frações em contexto, e o seletor de condomínio. */
+/*
+ * Topo do menu lateral: condomínio e frações em contexto, e o seletor de
+ * condomínio. Com o menu recolhido, o seletor fica escondido e o avatar passa a
+ * botão que expande o menu e põe o foco no seletor.
+ */
+$varios = count( $conds ) > 1;
 ob_start();
 ?>
-<div class="condu-nav__contexto" title="<?php echo esc_attr( $cond->nome ); ?>">
+<div class="condu-nav__contexto<?php echo $varios ? ' condu-nav__contexto--seletor' : ''; ?>" data-rotulo="<?php echo esc_attr( $cond->nome ); ?>">
 	<?php echo condu_avatar( $cond->nome, array( 'tamanho' => 'sm' ) ); // phpcs:ignore ?>
 	<span class="condu-nav__rotulo condu-nav__contexto-texto">
 		<strong><?php echo esc_html( $cond->nome ); ?></strong>
@@ -88,7 +93,10 @@ ob_start();
 		<?php endif; ?>
 	</span>
 </div>
-<?php if ( count( $conds ) > 1 ) : ?>
+<?php if ( $varios ) : ?>
+	<button type="button" class="condu-nav__expandir" data-condu-nav-expandir data-rotulo="Mudar de condomínio" aria-label="<?php echo esc_attr( sprintf( 'Mudar de condomínio (atual: %s)', $cond->nome ) ); ?>" aria-controls="condu-nav">
+		<?php echo condu_avatar( $cond->nome, array( 'tamanho' => 'sm' ) ); // phpcs:ignore ?>
+	</button>
 	<form method="get" class="condu-inline condu-nav__trocar">
 		<?php
 		if ( ! get_option( 'permalink_structure' ) ) {

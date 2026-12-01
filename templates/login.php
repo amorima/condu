@@ -2,30 +2,38 @@
 /**
  * Entrada na área privada: painel da marca e cartão do formulário.
  *
+ * O formulário envia para o wp-login.php, que inicia a sessão. O campo oculto
+ * condu_login faz com que, numa falha, a pessoa volte aqui com o aviso e o
+ * identificador preenchido (ver Condu\Entrada), sem ver o ecrã do WordPress.
+ *
  * @package Condu
  */
 
 defined( 'ABSPATH' ) || exit;
-$s = condu_settings();
+$s       = condu_settings();
+$chave   = condu_form_chave( 'entrar' );
+$antigo  = condu_form_antigo();
+$falhou  = $antigo && $antigo['form'] === $chave;
+$destino = \Condu\Entrada::destino_seguro( condu_current_url() );
+condu_form_escopo( $chave );
 ?>
 <?php echo condu_template( 'partials/auth-marca' ); // phpcs:ignore ?>
 <div class="condu-card condu-auth condu-auth__card">
 	<h1 class="condu-h3">Entrar no CONDU</h1>
 	<p class="condu-muted">Área da empresa gestora e área do condómino.</p>
 	<?php echo condu_flash(); // phpcs:ignore ?>
-	<?php
-	wp_login_form(
-		array(
-			'redirect'       => condu_url(),
-			'label_username' => 'Email ou nome de utilizador',
-			'label_password' => 'Palavra-passe',
-			'label_remember' => 'Manter sessão iniciada',
-			'label_log_in'   => 'Entrar',
-			'form_id'        => 'condu-login',
-		)
-	);
-	?>
-	<p class="condu-small"><a href="<?php echo esc_url( wp_lostpassword_url( condu_url() ) ); ?>">Esqueceu-se da palavra-passe?</a></p>
+	<form class="condu-form" method="post" action="<?php echo esc_url( site_url( 'wp-login.php', 'login_post' ) ); ?>"<?php echo $falhou ? ' id="' . esc_attr( 'condu-f-' . $chave ) . '" data-condu-erro' : ''; ?>>
+		<input type="hidden" name="condu_login" value="1">
+		<input type="hidden" name="redirect_to" value="<?php echo esc_attr( $destino ); ?>">
+		<input type="hidden" name="_condu_form" value="<?php echo esc_attr( $chave ); ?>">
+		<?php
+		echo condu_field( array( 'name' => 'log', 'label' => 'Email ou nome de utilizador', 'required' => true, 'attrs' => array( 'autocomplete' => 'username', 'autocapitalize' => 'none', 'spellcheck' => 'false' ) ) ); // phpcs:ignore
+		echo condu_field( array( 'name' => 'pwd', 'label' => 'Palavra-passe', 'type' => 'password', 'required' => true, 'attrs' => array( 'autocomplete' => 'current-password' ) ) ); // phpcs:ignore
+		echo condu_field( array( 'name' => 'rememberme', 'label' => 'Manter sessão iniciada', 'type' => 'checkbox' ) ); // phpcs:ignore
+		?>
+		<div class="condu-actions"><?php echo condu_button( 'Entrar', 'primario', array( 'icon' => 'seta', 'icon_fim' => true, 'class' => 'condu-btn--bloco' ) ); // phpcs:ignore ?></div>
+	<?php echo condu_form_close(); // phpcs:ignore ?>
+	<p class="condu-small"><a href="<?php echo esc_url( \Condu\Entrada::url_recuperar() ); ?>">Esqueceu-se da palavra-passe?</a></p>
 	<?php if ( ! empty( $s['pagina_registo'] ) ) : ?>
 		<hr class="condu-sep">
 		<p class="condu-small">É uma empresa gestora? <a href="<?php echo esc_url( get_permalink( (int) $s['pagina_registo'] ) ); ?>">Experimente 30 dias sem cartão</a>.</p>

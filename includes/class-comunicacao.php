@@ -30,6 +30,69 @@ class Comunicacao {
 	}
 
 	/**
+	 * Publicações do mural que não foram removidas: primeiro os avisos fixados,
+	 * depois os oficiais, depois as restantes, as mais recentes primeiro.
+	 */
+	public static function mural( int $condominio_id, int $limite = 50, bool $so_oficiais = false ): array {
+		$where = array(
+			'condominio_id' => $condominio_id,
+			'removido'      => 0,
+		);
+		if ( $so_oficiais ) {
+			$where['oficial'] = 1;
+		}
+		return Db::where( 'mural', $where, 'fixado DESC, oficial DESC, criado_em DESC, id DESC', $limite );
+	}
+
+	/**
+	 * O autor remove a sua publicação; quem gere o condomínio, com escrita, remove
+	 * qualquer uma. Quem gere e está só em consulta não remove nenhuma (RN02, RN04).
+	 */
+	public static function pode_remover( object $p ): bool {
+		$cid = (int) $p->condominio_id;
+		if ( $p->removido || ! Access::pode_participar( $cid ) ) {
+			return false;
+		}
+		if ( Access::pode_gerir( $cid ) ) {
+			return true;
+		}
+		$eu = get_current_user_id();
+		return $eu && (int) $p->autor_user_id === $eu;
+	}
+
+	/**
+	 * Exclusão lógica: a publicação deixa de aparecer no mural e nos emails, mas
+	 * fica guardada com quem a removeu e quando.
+	 */
+	public static function remover( int $id ): void {
+		$p = Db::get( 'mural', $id );
+		if ( ! $p || $p->removido ) {
+			return;
+		}
+		Db::update(
+			'mural',
+			$id,
+			array(
+				'removido'     => 1,
+				'removido_por' => get_current_user_id(),
+				'removido_em'  => condu_now(),
+				'fixado'       => 0,
+			)
+		);
+		$quem = (int) $p->autor_user_id === get_current_user_id() ? 'pelo autor' : 'pela empresa';
+		Db::log( (int) $p->condominio_id, 'mural_removido', '#' . $id . ' · ' . $p->titulo . ' · ' . $quem );
+	}
+
+	public static function fixar( int $id, bool $fixar ): void {
+		$p = Db::get( 'mural', $id );
+		if ( ! $p || $p->removido ) {
+			return;
+		}
+		Db::update( 'mural', $id, array( 'fixado' => $fixar ? 1 : 0 ) );
+		Db::log( (int) $p->condominio_id, $fixar ? 'mural_fixado' : 'mural_solto', '#' . $id . ' · ' . $p->titulo );
+	}
+
+	/**
 	 * Destinatários a quem o utilizador pode escrever: a empresa e, entre condóminos,
 	 * apenas quem autorizou a partilha de contactos (RN22).
 	 */

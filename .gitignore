@@ -10,6 +10,7 @@ desktop.ini
 
 # Definições locais do Claude Code (o CLAUDE.md fica no repositório)
 .claude/settings.local.json
+.claude/worktrees/
 
 # Segredos e configuração local. As chaves do Stripe vivem na base de dados,
 # em CONDU › Definições, e nunca no repositório.

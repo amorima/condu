@@ -43,6 +43,7 @@ function condu_settings(): array {
 		'ias'                  => 0,
 		'carregar_fontes'      => 1,
 		'pagina_area'          => 0,
+		'pagina_termos'        => 0,
 	);
 	$saved = get_option( 'condu_settings', array() );
 	return wp_parse_args( is_array( $saved ) ? $saved : array(), $defaults );
@@ -97,9 +98,12 @@ function condu_action_url(): string {
  * Campos ocultos comuns a todos os formulários do plugin.
  */
 function condu_form_fields( string $action, array $extra = array() ): string {
+	$chave = condu_form_chave( $action, $extra );
+	condu_form_escopo( $chave );
 	$html  = '<input type="hidden" name="action" value="condu_' . esc_attr( $action ) . '">';
 	$html .= wp_nonce_field( 'condu_' . $action, '_condu_nonce', true, false );
 	$html .= '<input type="hidden" name="_condu_back" value="' . esc_attr( condu_current_url() ) . '">';
+	$html .= '<input type="hidden" name="_condu_form" value="' . esc_attr( $chave ) . '">';
 	foreach ( $extra as $k => $v ) {
 		$html .= '<input type="hidden" name="' . esc_attr( $k ) . '" value="' . esc_attr( (string) $v ) . '">';
 	}
@@ -115,7 +119,7 @@ function condu_current_url(): string {
 	$uri  = isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '/';
 	$home = wp_parse_url( home_url() );
 	$base = ( $home['scheme'] ?? 'https' ) . '://' . ( $home['host'] ?? '' ) . ( isset( $home['port'] ) ? ':' . $home['port'] : '' );
-	return remove_query_arg( array( 'condu_msg', 'condu_tipo', 'condu_flash' ), $base . '/' . ltrim( $uri, '/' ) );
+	return remove_query_arg( array( 'condu_msg', 'condu_tipo', 'condu_flash', 'condu_old' ), $base . '/' . ltrim( $uri, '/' ) );
 }
 
 /* -------------------------------------------------------------------------
@@ -206,10 +210,15 @@ function condu_badge( string $estado ): string {
 		'processamento' => array( 'aviso', 'A confirmar' ),
 		'email'       => array( 'info', 'Email' ),
 		'papel'       => array( 'neutro', 'Papel' ),
+		'falhou_envio' => array( 'erro', 'Falhou o envio' ),
+		'por_enviar'  => array( 'aviso', 'Por enviar' ),
+		'anulado'     => array( 'neutro', 'Anulado' ),
 		'fechado'     => array( 'neutro', 'Fechado' ),
 		'mensal'      => array( 'neutro', 'Mensal' ),
 		'interno'     => array( 'neutro', 'Interno' ),
 		'oficial'     => array( 'info', 'Aviso oficial' ),
+		'fixado'      => array( 'neutro', 'Fixado no topo' ),
+		'nota_interna' => array( 'aviso', 'Nota interna' ),
 		'anual'       => array( 'neutro', 'Anual' ),
 		'urgente'     => array( 'erro', 'Urgente' ),
 		'nova'        => array( 'info', 'Nova' ),
@@ -338,49 +347,80 @@ function condu_empty( string $titulo, string $texto = '', string $ilustracao = '
 /**
  * Campo de formulário com rótulo e ajuda.
  *
+ * Depois de um erro de validação (ver condu_form_antigo()), os campos do
+ * formulário recusado voltam com o que foi escrito, mesmo quando 'value' traz
+ * dados da base de dados; os campos dos outros formulários não mudam. Os
+ * campos de ficheiro, de palavra-passe e desativados nunca são repostos. O
+ * campo indicado como errado recebe aria-invalid e a mensagem por baixo.
+ *
  * @param array $args name, label, type, value, help, required, options (select), attrs,
  *                    sufixo (texto curto depois do campo, por exemplo € ou %; aria-hidden,
- *                    porque o rótulo já diz a unidade) e largo (ocupa a linha toda da grelha).
+ *                    porque o rótulo já diz a unidade), largo (ocupa a linha toda da grelha) e
+ *                    label_html (rótulo com HTML já escapado, por exemplo com ligações).
  */
 function condu_field( array $args ): string {
 	static $n = 0;
 	$a    = wp_parse_args(
 		$args,
 		array(
-			'name'     => '',
-			'label'    => '',
-			'type'     => 'text',
-			'value'    => '',
-			'help'     => '',
-			'required' => false,
-			'options'  => array(),
-			'attrs'    => array(),
-			'sufixo'   => '',
-			'largo'    => false,
+			'name'       => '',
+			'label'      => '',
+			'type'       => 'text',
+			'value'      => '',
+			'help'       => '',
+			'required'   => false,
+			'options'    => array(),
+			'attrs'      => array(),
+			'sufixo'     => '',
+			'largo'      => false,
+			'label_html' => '',
 		)
 	);
+	// Rótulo com HTML já escapado (por exemplo, ligações), em vez do texto simples.
+	$rotulo = '' !== (string) $a['label_html'] ? (string) $a['label_html'] : esc_html( $a['label'] );
 	// Contador por pedido: ids únicos mesmo com o mesmo nome repetido na página.
-	$id   = 'condu-' . sanitize_html_class( str_replace( array( '[', ']' ), '-', (string) $a['name'] ) ) . '-' . ( ++$n );
-	$cls  = 'condu-field' . ( $a['largo'] ? ' condu-field--largo' : '' );
+	$id = 'condu-' . sanitize_html_class( str_replace( array( '[', ']' ), '-', (string) $a['name'] ) ) . '-' . ( ++$n );
+
+	// Valor escrito antes do erro, só nos campos do formulário recusado.
+	$antigo  = condu_form_antigo();
+	$no_erro = $antigo && condu_form_escopo() === $antigo['form'] && '' !== (string) $a['name'];
+	if ( $no_erro && ! in_array( $a['type'], array( 'file', 'password' ), true ) && ! isset( $a['attrs']['disabled'] ) ) {
+		$valor = condu_form_procurar( (array) $antigo['campos'], (string) $a['name'] );
+		if ( 'checkbox' === $a['type'] ) {
+			// Uma caixa desmarcada não segue no envio: ausente quer dizer desmarcada.
+			$a['value'] = null !== $valor && '' !== $valor;
+		} elseif ( null !== $valor && ! is_array( $valor ) ) {
+			$a['value'] = $valor;
+		}
+	}
+	$errado = $no_erro && '' !== (string) $antigo['campo'] && (string) $antigo['campo'] === (string) $a['name'];
+
+	$cls  = 'condu-field' . ( $a['largo'] ? ' condu-field--largo' : '' ) . ( $errado ? ' condu-field--erro' : '' );
 	$req  = $a['required'] ? ' required' : '';
 	$attr = '';
 	foreach ( $a['attrs'] as $k => $v ) {
 		$attr .= ' ' . esc_attr( $k ) . '="' . esc_attr( (string) $v ) . '"';
 	}
 	$help_id = $a['help'] ? $id . '-ajuda' : '';
-	$desc    = $help_id ? ' aria-describedby="' . esc_attr( $help_id ) . '"' : '';
+	$erro_id = $errado ? $id . '-erro' : '';
+	$ids     = trim( $erro_id . ' ' . $help_id );
+	$desc    = '' !== $ids ? ' aria-describedby="' . esc_attr( $ids ) . '"' : '';
+	if ( $errado ) {
+		$desc .= ' aria-invalid="true"';
+	}
+	$erro = $errado ? '<p class="condu-field__erro" id="' . esc_attr( $erro_id ) . '">' . condu_icon( 'erro', 16 ) . '<span>' . esc_html( (string) $antigo['msg'] ) . '</span></p>' : '';
 
 	if ( 'checkbox' === $a['type'] ) {
 		$out  = '<div class="' . esc_attr( $cls ) . ' condu-field--check"><label for="' . esc_attr( $id ) . '">';
 		$out .= '<input type="checkbox" id="' . esc_attr( $id ) . '" name="' . esc_attr( $a['name'] ) . '" value="1"' . checked( (bool) $a['value'], true, false ) . $req . $attr . $desc . '> ';
-		$out .= esc_html( $a['label'] ) . '</label>';
+		$out .= $rotulo . '</label>' . $erro;
 		if ( $a['help'] ) {
 			$out .= '<p class="condu-field__help" id="' . esc_attr( $help_id ) . '">' . esc_html( $a['help'] ) . '</p>';
 		}
 		return $out . '</div>';
 	}
 
-	$out = '<div class="' . esc_attr( $cls ) . '"><label class="condu-field__label" for="' . esc_attr( $id ) . '">' . esc_html( $a['label'] ) . ( $a['required'] ? ' <span aria-hidden="true">*</span>' : '' ) . '</label>';
+	$out = '<div class="' . esc_attr( $cls ) . '"><label class="condu-field__label" for="' . esc_attr( $id ) . '">' . $rotulo . ( $a['required'] ? ' <span aria-hidden="true">*</span>' : '' ) . '</label>';
 	if ( 'select' === $a['type'] ) {
 		$out .= '<select class="condu-field__control" id="' . esc_attr( $id ) . '" name="' . esc_attr( $a['name'] ) . '"' . $req . $attr . $desc . '>';
 		foreach ( $a['options'] as $val => $label ) {
@@ -396,6 +436,7 @@ function condu_field( array $args ): string {
 		}
 		$out .= $control;
 	}
+	$out .= $erro;
 	if ( $a['help'] ) {
 		$out .= '<p class="condu-field__help" id="' . esc_attr( $help_id ) . '">' . esc_html( $a['help'] ) . '</p>';
 	}
@@ -404,9 +445,138 @@ function condu_field( array $args ): string {
 
 /**
  * Abre um formulário do plugin.
+ *
+ * O formulário recusado no pedido anterior (mesma ação e mesmos campos
+ * ocultos) recebe o id da âncora do regresso e data-condu-erro, que o condu.js
+ * usa para abrir o <details> à volta e pôr o foco no campo errado. Quando o
+ * erro não aponta um campo, a mensagem aparece também no topo do formulário.
  */
 function condu_form_open( string $action, array $extra = array(), bool $files = false ): string {
-	return '<form class="condu-form" method="post" action="' . esc_url( condu_action_url() ) . '"' . ( $files ? ' enctype="multipart/form-data"' : '' ) . '>' . condu_form_fields( $action, $extra );
+	$chave  = condu_form_chave( $action, $extra );
+	$antigo = condu_form_antigo();
+	$falhou = $antigo && $antigo['form'] === $chave;
+	$html   = '<form class="condu-form" method="post" action="' . esc_url( condu_action_url() ) . '"' . ( $files ? ' enctype="multipart/form-data"' : '' );
+	if ( $falhou ) {
+		$html .= ' id="' . esc_attr( 'condu-f-' . $chave ) . '" data-condu-erro';
+	}
+	$html .= '>' . condu_form_fields( $action, $extra );
+	if ( $falhou && '' === (string) $antigo['campo'] && '' !== (string) $antigo['msg'] ) {
+		$html .= '<p class="condu-form__erro" id="' . esc_attr( 'condu-f-' . $chave . '-erro' ) . '" tabindex="-1">' . condu_icon( 'erro', 20 ) . '<span>' . esc_html( (string) $antigo['msg'] ) . '</span></p>';
+	}
+	return $html;
+}
+
+/**
+ * Fecha um formulário aberto com condu_form_open() e termina a reposição dos
+ * valores do formulário recusado, para que os campos que vêm a seguir, fora
+ * dele, fiquem como estão.
+ */
+function condu_form_close(): string {
+	condu_form_escopo( '' );
+	return '</form>';
+}
+
+/**
+ * Identificador de um formulário na página: a ação e os campos ocultos (por
+ * exemplo, o condomínio e a fração). Distingue os vários formulários com a
+ * mesma ação, como a edição de cada fração.
+ */
+function condu_form_chave( string $action, array $extra = array() ): string {
+	return substr( md5( $action . '|' . wp_json_encode( array_map( 'strval', $extra ) ) ), 0, 12 );
+}
+
+/**
+ * Formulário a que pertencem os campos escritos a seguir (a chave do último
+ * condu_form_open()). Sem argumento, devolve a chave atual.
+ */
+function condu_form_escopo( ?string $chave = null ): string {
+	static $atual = '';
+	if ( null !== $chave ) {
+		$atual = $chave;
+	}
+	return $atual;
+}
+
+/**
+ * Diz se o formulário com esta ação e estes campos ocultos foi o recusado no
+ * pedido anterior. Serve para abrir no servidor o <details> que o contém.
+ */
+function condu_form_falhou( string $action, array $extra = array() ): bool {
+	$antigo = condu_form_antigo();
+	return $antigo && condu_form_chave( $action, $extra ) === $antigo['form'];
+}
+
+/**
+ * Dados do formulário recusado no pedido anterior, guardados por
+ * Actions::back() num transiente de 5 minutos (parâmetro condu_old no URL):
+ * form (chave), acao, campos (já sanitizados, sem palavras-passe), campo (o
+ * campo errado, quando se sabe) e msg. Só os lê o mesmo utilizador (ou, sem
+ * sessão, o mesmo endereço IP), e só uma vez.
+ */
+function condu_form_antigo(): ?array {
+	static $dados = false;
+	if ( false !== $dados ) {
+		return $dados;
+	}
+	$dados = null;
+	$id    = isset( $_GET['condu_old'] ) ? preg_replace( '/[^A-Za-z0-9]/', '', (string) wp_unslash( $_GET['condu_old'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+	if ( '' === $id || strlen( $id ) > 40 ) {
+		return $dados;
+	}
+	$d = get_transient( 'condu_old_' . $id );
+	if ( is_array( $d ) && isset( $d['quem'] ) && condu_form_quem() === $d['quem'] ) {
+		delete_transient( 'condu_old_' . $id );
+		$dados = wp_parse_args(
+			$d,
+			array(
+				'form'   => '',
+				'acao'   => '',
+				'campos' => array(),
+				'campo'  => '',
+				'msg'    => '',
+			)
+		);
+	}
+	return $dados;
+}
+
+/**
+ * Dono dos dados guardados de um formulário: o utilizador com sessão ou, sem
+ * sessão (registo de empresa), um resumo do endereço IP.
+ */
+function condu_form_quem(): string {
+	$uid = get_current_user_id();
+	if ( $uid ) {
+		return 'u' . $uid;
+	}
+	$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+	return 'ip' . substr( wp_hash( $ip ), 0, 16 );
+}
+
+/**
+ * Valor de um campo nos dados guardados, também para nomes com parênteses
+ * retos (por exemplo, linhas[3][valor]). Devolve null quando não existe.
+ *
+ * @param array  $campos Campos guardados.
+ * @param string $name   Nome do campo.
+ * @return mixed
+ */
+function condu_form_procurar( array $campos, string $name ) {
+	if ( ! preg_match( '/^([^\[\]]+)((?:\[[^\[\]]+\])*)$/', $name, $m ) ) {
+		return null;
+	}
+	$caminho = array( $m[1] );
+	if ( '' !== $m[2] && preg_match_all( '/\[([^\[\]]+)\]/', $m[2], $mm ) ) {
+		$caminho = array_merge( $caminho, $mm[1] );
+	}
+	$v = $campos;
+	foreach ( $caminho as $k ) {
+		if ( ! is_array( $v ) || ! array_key_exists( $k, $v ) ) {
+			return null;
+		}
+		$v = $v[ $k ];
+	}
+	return $v;
 }
 
 /**

@@ -30,7 +30,7 @@ $topo   = isset( $topo ) ? (string) $topo : '';
 		?>
 		<div class="condu-nav__grupo<?php echo '' !== $titulo ? ' condu-nav__grupo--titulo' : ''; ?>">
 			<?php if ( '' !== $titulo ) : ?>
-				<p class="condu-nav__titulo" id="<?php echo esc_attr( $tid ); ?>" title="<?php echo esc_attr( $titulo ); ?>">
+				<p class="condu-nav__titulo" id="<?php echo esc_attr( $tid ); ?>" data-rotulo="<?php echo esc_attr( $titulo ); ?>">
 					<?php echo isset( $g['avatar'] ) ? $g['avatar'] : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 					<span class="condu-nav__rotulo"><?php echo esc_html( $titulo ); ?></span>
 				</p>

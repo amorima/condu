@@ -13,6 +13,7 @@ class Install {
 
 	public static function activate(): void {
 		self::tables();
+		self::migrar_anexos_ocorrencias();
 		self::roles();
 		self::pages();
 		self::private_dir();
@@ -29,9 +30,30 @@ class Install {
 	public static function maybe_upgrade(): void {
 		if ( get_option( 'condu_db_version' ) !== CONDU_DB_VERSION ) {
 			self::tables();
+			self::migrar_anexos_ocorrencias();
 			self::roles();
 			update_option( 'condu_db_version', CONDU_DB_VERSION );
 		}
+	}
+
+	/**
+	 * Anexos de ocorrências guardados antes da 0.4.0 sem ligação à ocorrência,
+	 * visíveis no arquivo de todo o prédio. Liga cada um à sua ocorrência (pelo
+	 * título "Ocorrência #N · anexo", que só o CONDU escreve) e aplica as regras
+	 * novas: com fração, fica no arquivo dessa fração; sem fração, só se abre
+	 * pela ficha da ocorrência (RN23). Só toca em linhas por ligar, por isso
+	 * pode correr mais de uma vez; os anexos de notas internas (invisíveis e sem
+	 * ligação) ficam de fora.
+	 */
+	private static function migrar_anexos_ocorrencias(): void {
+		global $wpdb;
+		$d = condu_table( 'documentos' );
+		$o = condu_table( 'ocorrencias' );
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			"UPDATE {$d} d INNER JOIN {$o} o ON o.id = CAST( SUBSTRING_INDEX( SUBSTRING_INDEX( d.titulo, '#', -1 ), ' ', 1 ) AS UNSIGNED ) AND o.condominio_id = d.condominio_id
+			SET d.ocorrencia_id = o.id, d.fracao_id = o.fracao_id, d.visivel = IF( o.fracao_id > 0, 1, 0 )
+			WHERE d.categoria = 'ocorrencia' AND d.ocorrencia_id = 0 AND d.fracao_id = 0 AND d.visivel = 1 AND d.titulo LIKE 'Ocorr%ncia #%anexo'" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		);
 	}
 
 	/**
@@ -152,6 +174,8 @@ class Install {
 				estado varchar(20) NOT NULL DEFAULT 'pendente',
 				comissao decimal(10,2) NOT NULL DEFAULT 0,
 				registado_por bigint(20) unsigned NOT NULL DEFAULT 0,
+				documento_id bigint(20) unsigned NOT NULL DEFAULT 0,
+				recibo_numero int(10) unsigned NOT NULL DEFAULT 0,
 				criado_em datetime NOT NULL,
 				confirmado_em datetime NULL,
 				PRIMARY KEY  (id),
@@ -184,6 +208,7 @@ class Install {
 				user_id bigint(20) unsigned NOT NULL DEFAULT 0,
 				texto text NOT NULL,
 				estado_novo varchar(20) NOT NULL DEFAULT '',
+				interna tinyint(1) NOT NULL DEFAULT 0,
 				criado_em datetime NOT NULL,
 				PRIMARY KEY  (id),
 				KEY ocorrencia_id (ocorrencia_id)
@@ -256,6 +281,7 @@ class Install {
 				token varchar(64) NOT NULL DEFAULT '',
 				enviada_em datetime NULL,
 				recebida_em datetime NULL,
+				tentativas tinyint(3) unsigned NOT NULL DEFAULT 0,
 				PRIMARY KEY  (id),
 				KEY assembleia_id (assembleia_id),
 				KEY token (token)
@@ -271,9 +297,11 @@ class Install {
 				tamanho bigint(20) unsigned NOT NULL DEFAULT 0,
 				visivel tinyint(1) NOT NULL DEFAULT 1,
 				enviado_por bigint(20) unsigned NOT NULL DEFAULT 0,
+				ocorrencia_id bigint(20) unsigned NOT NULL DEFAULT 0,
 				criado_em datetime NOT NULL,
 				PRIMARY KEY  (id),
-				KEY condominio_id (condominio_id)
+				KEY condominio_id (condominio_id),
+				KEY ocorrencia_id (ocorrencia_id)
 			) $c;",
 			"CREATE TABLE {$t('declaracoes')} (
 				id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -295,6 +323,10 @@ class Install {
 				titulo varchar(190) NOT NULL,
 				texto text NOT NULL,
 				oficial tinyint(1) NOT NULL DEFAULT 0,
+				fixado tinyint(1) NOT NULL DEFAULT 0,
+				removido tinyint(1) NOT NULL DEFAULT 0,
+				removido_por bigint(20) unsigned NOT NULL DEFAULT 0,
+				removido_em datetime NULL,
 				criado_em datetime NOT NULL,
 				PRIMARY KEY  (id),
 				KEY condominio_id (condominio_id)

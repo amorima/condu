@@ -36,7 +36,7 @@ foreach ( Condominios::fracoes( $cid, false ) as $f ) {
 			$acao   = 'pendente' === $d->estado && $rw ? condu_form_open( 'declaracao_emitir', array( 'c' => $cid, 'declaracao' => $d->id ) ) . condu_button( 'Emitir agora', 'primario', array( 'icon' => 'documento' ) ) . '</form>' : ( $d->documento_id ? '<a href="' . esc_url( Documentos::url( (int) $d->documento_id ) ) . '">Abrir</a>' : '' );
 			$rows[] = array( esc_html( $f ? $f->designacao : '—' ), esc_html( condu_date( $d->pedido_em ) ), esc_html( condu_date( $d->prazo ) ), condu_badge( 'pendente' === $d->estado ? ( $d->prazo < condu_today() ? 'atraso' : 'pendente' ) : 'emitida_decl' ), $acao );
 		}
-		echo Frontend::table( array( 'Fração', 'Pedido', 'Prazo legal', 'Estado', '' ), $rows ); // phpcs:ignore
+		echo Frontend::table( array( 'Fração', 'Pedido', 'Prazo legal', 'Estado', 'Ações' ), $rows ); // phpcs:ignore
 		?>
 	</div>
 <?php endif; ?>

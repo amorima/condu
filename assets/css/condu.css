@@ -275,6 +275,18 @@
 .condu select.condu-field__control[multiple] { background-image: none; padding-right: var(--condu-spacing-sm); }
 .condu .condu-field__help { font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); font-weight: 500; color: var(--condu-text-muted); margin: 0; }
 .condu .condu-field--erro .condu-field__help { color: var(--condu-status-danger-fg); }
+/* Erro de validação junto do campo (condu_field) e no topo do formulário (condu_form_open). */
+.condu .condu-field__erro { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); font-weight: 600; color: var(--condu-status-danger-fg); }
+.condu .condu-field__erro .condu-icon { flex: none; margin-top: 1px; }
+.condu .condu-form__erro {
+	display: flex; align-items: flex-start; gap: var(--condu-spacing-xs); margin: 0;
+	padding: var(--condu-spacing-sm); border-radius: var(--condu-radius-md);
+	background: var(--condu-status-danger-bg); border: var(--condu-border-width) solid var(--condu-status-danger-border);
+	color: var(--condu-status-danger-fg); font-size: 14px; line-height: 20px; font-weight: 500;
+}
+.condu .condu-form__erro .condu-icon { flex: none; }
+.condu .condu-form__erro:focus { outline: none; }
+.condu .condu-form__erro:focus-visible { outline: var(--condu-focus-outline); outline-offset: 2px; }
 .condu .condu-field--check label { display: flex; gap: var(--condu-spacing-xs); align-items: flex-start; font-size: 15px; line-height: 22px; cursor: pointer; }
 .condu .condu-field--check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--condu-action-primary); flex: none; }
 .condu .condu-inline { display: flex; flex-wrap: wrap; gap: var(--condu-spacing-sm); align-items: flex-end; margin: 0; }
@@ -657,6 +669,8 @@
 .condu .condu-feed__item--oficial { background: var(--condu-bg-brand-subtle); border-color: var(--condu-navy-100); }
 .condu .condu-feed__item--minha { margin-left: var(--condu-spacing-2xl); background: var(--condu-bg-brand-subtle); }
 .condu .condu-feed__item--nova { background: var(--condu-bg-surface); border-color: var(--condu-navy-500); }
+.condu .condu-feed__acoes { display: flex; flex-wrap: wrap; gap: var(--condu-spacing-xs); justify-content: flex-end; margin-top: var(--condu-spacing-xxs); }
+.condu .condu-feed__acoes .condu-form { flex-direction: row; }
 @media (max-width: 640px) {
 	.condu .condu-feed__item--minha { margin-left: var(--condu-spacing-lg); }
 }
@@ -664,6 +678,7 @@
 .condu .condu-timeline { list-style: none; display: flex; flex-direction: column; gap: var(--condu-spacing-md); border-left: 2px solid var(--condu-border-default); padding-left: var(--condu-spacing-md); }
 .condu .condu-timeline li { position: relative; display: flex; flex-direction: column; gap: var(--condu-spacing-xxs); margin: 0; }
 .condu .condu-timeline li::before { content: ""; position: absolute; left: calc(var(--condu-spacing-md) * -1 - 6px); top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--condu-bg-surface); border: 2px solid var(--condu-action-primary); }
+.condu .condu-timeline__interna { padding: var(--condu-spacing-xs) var(--condu-spacing-sm); border-radius: var(--condu-radius-md); background: var(--condu-bg-page); border: var(--condu-border-width) dashed var(--condu-border-default); }
 
 .condu .condu-docs { list-style: none; display: flex; flex-direction: column; gap: var(--condu-spacing-sm); }
 .condu .condu-docs li { display: flex; flex-direction: column; margin: 0; }
@@ -685,18 +700,11 @@
 /* ---------------------------------------------------------------- Entrada e registo */
 
 .condu .condu-auth { padding: var(--condu-spacing-xl); gap: var(--condu-spacing-md); }
-.condu .condu-auth #condu-login p { margin: 0 0 var(--condu-spacing-md); display: flex; flex-direction: column; gap: 6px; }
-.condu .condu-auth #condu-login label { font-size: 14px; font-weight: 500; color: var(--condu-text-heading); }
-.condu .condu-auth #condu-login input[type="text"], .condu .condu-auth #condu-login input[type="password"], .condu .condu-auth #condu-login input[type="email"] {
-	width: 100%; font: inherit; font-size: 16px; color: var(--condu-text-body); background: var(--condu-bg-surface);
-	border: var(--condu-border-width) solid var(--condu-border-control); border-radius: var(--condu-radius-md);
-	padding: 10px var(--condu-spacing-sm); min-height: 44px; box-shadow: var(--condu-shadow-xs); margin: 0;
-}
-.condu .condu-auth #condu-login input:focus { outline: var(--condu-focus-outline); outline-offset: 1px; border-color: var(--condu-focus); box-shadow: none; }
-.condu .condu-auth #condu-login .login-remember label { flex-direction: row; display: flex; gap: var(--condu-spacing-xs); align-items: center; }
-.condu .condu-auth #condu-login .login-remember input { width: 18px; height: 18px; accent-color: var(--condu-action-primary); }
-.condu .condu-auth #condu-login .button-primary { background: var(--condu-action-primary); color: var(--condu-white); border: 0; border-radius: var(--condu-radius-md); font-weight: 600; font-size: 15px; padding: var(--condu-spacing-sm) var(--condu-spacing-lg); min-height: 44px; cursor: pointer; width: 100%; box-shadow: var(--condu-shadow-xs); }
-.condu .condu-auth #condu-login .button-primary:hover { background: var(--condu-action-primary-hover); }
+/* Formulários de entrada, recuperação e definição da palavra-passe: botão principal em toda a largura. */
+.condu .condu-auth .condu-btn--bloco { width: 100%; justify-content: center; }
+.condu .condu-auth__ligacoes { display: flex; flex-wrap: wrap; gap: var(--condu-spacing-xs) var(--condu-spacing-md); margin: 0; }
+/* Campo armadilha do registo: fora do ecrã para pessoas e leitores de ecrã, visível para robôs. */
+.condu .condu-hp { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
 
 /*
  * Layout em duas colunas: painel da marca (.condu-auth__brand) e cartão do
@@ -963,6 +971,12 @@ html:not(.condu-js) .condu .condu-bar__menu { display: none; }
 .condu .condu-nav__contexto-texto .condu-badge { align-self: flex-start; margin-top: var(--condu-spacing-xxs); white-space: normal; border-radius: var(--condu-radius-sm); }
 .condu .condu-nav__trocar { padding: 0 6px; }
 .condu .condu-nav__trocar .condu-field { min-width: 0; width: 100%; }
+/* Avatar do condomínio como botão para mudar de condomínio; só aparece com o menu recolhido. */
+.condu .condu-nav__expandir {
+	display: none; place-items: center; width: 44px; height: 44px; margin: 0 auto; padding: 0;
+	border: 0; border-radius: var(--condu-radius-md); background: transparent; box-shadow: none; cursor: pointer;
+}
+.condu .condu-nav__expandir:hover { background: var(--condu-bg-subtle); }
 
 /* Conteúdo */
 .condu .condu-conteudo { min-width: 0; padding: clamp(16px, 2.5vw, 32px); outline: none; }
@@ -991,6 +1005,26 @@ html:not(.condu-js) .condu .condu-bar__menu { display: none; }
 	.condu-nav-recolhido .condu-shell .condu-nav__titulo { justify-content: center; padding-inline: 0; }
 	.condu-nav-recolhido .condu-shell .condu-nav__contexto { justify-content: center; padding: 0; }
 	.condu-nav-recolhido .condu-shell .condu-nav__trocar { display: none; }
+	.condu-nav-recolhido .condu-shell .condu-nav__contexto--seletor { display: none; }
+	.condu-nav-recolhido .condu-shell .condu-nav__expandir { display: inline-grid; }
+	/*
+	 * Nome de cada item numa dica, em :hover e :focus-visible (sem depender de
+	 * title). Fica fixa à janela para não ser cortada pelo deslocamento do menu;
+	 * o condu.js indica a posição do item em --condu-dica-x e --condu-dica-y.
+	 * Cores invertidas dos tokens de texto e superfície (contraste AA).
+	 */
+	.condu-nav-recolhido .condu-shell .condu-nav [data-rotulo]:hover::after,
+	.condu-nav-recolhido .condu-shell .condu-nav [data-rotulo]:focus-visible::after {
+		content: attr(data-rotulo);
+		position: fixed; z-index: 60;
+		top: var(--condu-dica-y, 0px); left: var(--condu-dica-x, var(--condu-nav-w-min));
+		display: block; height: 32px; max-width: 280px; margin: -16px 0 0 8px; padding: 0 10px;
+		overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+		font: 600 13px/32px var(--condu-font-body); letter-spacing: normal; text-align: left;
+		color: var(--condu-bg-surface); background: var(--condu-text-heading);
+		border-radius: var(--condu-radius-sm); outline: 1px solid transparent;
+		box-shadow: var(--condu-shadow-md); pointer-events: none;
+	}
 	.condu .condu-nav__veu { display: none; }
 }
 

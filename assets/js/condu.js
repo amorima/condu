@@ -245,15 +245,38 @@
 			return shell.classList.contains( 'is-gaveta' );
 		}
 
-		/* Com o menu recolhido, o nome de cada item aparece como dica. */
+		/*
+		 * Com o menu recolhido, o nome de cada item aparece numa dica em CSS
+		 * (::after com attr(data-rotulo), em :hover e :focus-visible). A dica é
+		 * fixa à janela, para não ser cortada pelo deslocamento do menu; aqui só
+		 * se indica a posição do item.
+		 */
+		var dicaAtual = null;
+		function posicionarDica( el ) {
+			dicaAtual = el;
+			if ( ! el || ! recolhido() || estreito.matches ) {
+				return;
+			}
+			var r = el.getBoundingClientRect();
+			el.style.setProperty( '--condu-dica-x', Math.round( r.right ) + 'px' );
+			el.style.setProperty( '--condu-dica-y', Math.round( r.top + r.height / 2 ) + 'px' );
+		}
+		nav.addEventListener( 'mouseover', function ( e ) {
+			posicionarDica( e.target.closest( '[data-rotulo]' ) );
+		} );
+		nav.addEventListener( 'focusin', function ( e ) {
+			posicionarDica( e.target.closest( '[data-rotulo]' ) );
+		} );
+		nav.addEventListener( 'scroll', function () {
+			if ( dicaAtual ) {
+				posicionarDica( dicaAtual );
+			}
+		}, { passive: true } );
+
 		function dicas() {
-			var mostrar = recolhido() && ! estreito.matches;
-			nav.querySelectorAll( '[data-rotulo]' ).forEach( function ( a ) {
-				if ( mostrar ) {
-					a.setAttribute( 'title', a.getAttribute( 'data-rotulo' ) );
-				} else {
-					a.removeAttribute( 'title' );
-				}
+			/* Restos do title das versões anteriores: a dica é só a de CSS. */
+			nav.querySelectorAll( '[data-rotulo][title]' ).forEach( function ( a ) {
+				a.removeAttribute( 'title' );
 			} );
 		}
 
@@ -316,6 +339,23 @@
 			atualizar();
 		} );
 
+		/*
+		 * Menu recolhido: o avatar do condomínio expande o menu e põe o foco no
+		 * seletor de condomínio, que só aparece com o menu largo.
+		 */
+		nav.addEventListener( 'click', function ( e ) {
+			if ( ! e.target.closest( '[data-condu-nav-expandir]' ) ) {
+				return;
+			}
+			raiz.classList.remove( 'condu-nav-recolhido' );
+			guardar( 'expandido' );
+			atualizar();
+			var seletor = nav.querySelector( '.condu-nav__trocar select' );
+			if ( seletor ) {
+				seletor.focus();
+			}
+		} );
+
 		if ( veu ) {
 			veu.addEventListener( 'click', function () {
 				fecharGaveta( true );
@@ -346,6 +386,24 @@
 		atualizar();
 
 		return { aberta: aberta, fechar: fecharGaveta };
+	}
+
+	/*
+	 * Formulário recusado no pedido anterior (data-condu-erro): abre os
+	 * <details> à volta e põe o foco no campo errado ou na mensagem de erro.
+	 */
+	var recusado = document.querySelector( 'form[data-condu-erro]' );
+	if ( recusado ) {
+		for ( var pai = recusado.parentElement; pai; pai = pai.parentElement ) {
+			if ( 'DETAILS' === pai.tagName ) {
+				pai.open = true;
+			}
+		}
+		var alvoErro = recusado.querySelector( '[aria-invalid="true"]' ) || recusado.querySelector( '.condu-form__erro' );
+		if ( alvoErro ) {
+			alvoErro.focus( { preventScroll: true } );
+			alvoErro.scrollIntoView( { block: 'center' } );
+		}
 	}
 
 	var gavetas = [];

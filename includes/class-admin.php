@@ -66,6 +66,9 @@ class Admin {
 		}
 		$s['experiencia_dias'] = isset( $_POST['experiencia_dias'] ) ? max( 0, absint( $_POST['experiencia_dias'] ) ) : 30;
 		$s['carregar_fontes']  = empty( $_POST['carregar_fontes'] ) ? 0 : 1;
+		// Página dos termos de utilização, ligada no registo de empresa (RN01).
+		$termos             = isset( $_POST['pagina_termos'] ) ? absint( $_POST['pagina_termos'] ) : 0;
+		$s['pagina_termos'] = $termos && 'page' === get_post_type( $termos ) ? $termos : 0;
 		update_option( 'condu_settings', $s );
 		wp_safe_redirect( admin_url( 'admin.php?page=condu&guardado=1' ) );
 		exit;
@@ -115,7 +118,24 @@ class Admin {
 			echo '<div class="notice notice-success"><p>Definições guardadas.</p></div>';
 		}
 		if ( isset( $_GET['diario'] ) ) { // phpcs:ignore
-			echo '<div class="notice notice-info"><p>Tarefas diárias executadas: <code>' . esc_html( sanitize_text_field( wp_unslash( $_GET['diario'] ) ) ) . '</code></p></div>'; // phpcs:ignore
+			$r = json_decode( sanitize_text_field( wp_unslash( $_GET['diario'] ) ), true ); // phpcs:ignore
+			if ( is_array( $r ) ) {
+				$itens = array(
+					'canais'    => 'Mudanças de canal aplicadas',
+					'emitidas'  => 'Quotas emitidas',
+					'atraso'    => 'Quotas marcadas em atraso',
+					'alertas'   => 'Alertas de dívida perto dos 90 dias',
+					'ignorados' => 'Condomínios ignorados (empresa em consulta ou cancelada)',
+					'stripe'    => 'Pagamentos online atualizados pelo Stripe',
+				);
+				echo '<div class="notice notice-info"><p>Tarefas diárias executadas.</p><ul>';
+				foreach ( $itens as $k => $rotulo ) {
+					if ( isset( $r[ $k ] ) ) {
+						echo '<li>' . esc_html( $rotulo ) . ': ' . (int) $r[ $k ] . '</li>';
+					}
+				}
+				echo '</ul></div>';
+			}
 		}
 		if ( isset( $_GET['stripe_teste'] ) ) { // phpcs:ignore
 			$teste = get_transient( 'condu_stripe_teste_' . get_current_user_id() );
@@ -178,6 +198,25 @@ class Admin {
 			echo '<tr><th><label for="' . esc_attr( $k ) . '">' . esc_html( $l[0] ) . '</label></th><td><input type="text" inputmode="decimal" id="' . esc_attr( $k ) . '" name="' . esc_attr( $k ) . '" value="' . esc_attr( (string) $s[ $k ] ) . '" class="small-text"> <span class="description">' . esc_html( $l[1] ) . '</span></td></tr>';
 		}
 		echo '<tr><th>Escalões</th><td>Da 1.ª à 500.ª fração: 0,30 €. Da 501.ª à 2 000.ª: 0,20 €. A partir da 2 001.ª: 0,15 €.<p class="description">Definidos no código; cada escalão aplica-se só às frações que nele cabem.</p></td></tr>';
+		echo '<tr><th><label for="pagina_termos">Página dos termos de utilização</label></th><td>';
+		wp_dropdown_pages(
+			array(
+				'name'              => 'pagina_termos',
+				'id'                => 'pagina_termos',
+				'selected'          => (int) $s['pagina_termos'],
+				'show_option_none'  => '— Nenhuma —',
+				'option_none_value' => '0',
+				'post_status'       => array( 'publish' ),
+			)
+		);
+		$priv = get_privacy_policy_url();
+		echo '<p class="description">Ligada na caixa de aceitação do registo de empresa, junto da política de privacidade. ';
+		if ( $priv ) {
+			echo 'Política de privacidade atual: <a href="' . esc_url( $priv ) . '">' . esc_html( $priv ) . '</a>. ';
+		} else {
+			echo 'Ainda não há política de privacidade publicada. ';
+		}
+		echo 'A política escolhe-se em <a href="' . esc_url( admin_url( 'options-privacy.php' ) ) . '">Definições › Privacidade</a>.</p></td></tr>';
 		echo '<tr><th>Fontes locais</th><td><label><input type="checkbox" name="carregar_fontes" value="1"' . checked( (bool) $s['carregar_fontes'], true, false ) . '> Carregar Plus Jakarta Sans e Inter a partir do plugin (sem pedidos a servidores externos)</label></td></tr>';
 		echo '</table>';
 		submit_button( 'Guardar definições' );
@@ -185,7 +224,7 @@ class Admin {
 
 		self::guia_stripe();
 
-		echo '<h2>Tarefas diárias</h2><p>Correm uma vez por dia: aplicar mudanças de canal, emitir quotas do mês, marcar atrasos, enviar lembretes, avisar dívidas perto dos 90 dias, faturar o mês anterior e terminar experiências.</p>';
+		echo '<h2>Tarefas diárias</h2><p>Correm uma vez por dia: aplicar mudanças de canal, emitir quotas do mês, marcar atrasos, enviar lembretes, avisar dívidas perto dos 90 dias, faturar o mês anterior e terminar experiências. A emissão, os lembretes e os alertas só correm nos condomínios de empresas em experiência ou ativas.</p>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		wp_nonce_field( 'condu_admin_diario' );
 		echo '<input type="hidden" name="action" value="condu_admin_diario">';
@@ -226,7 +265,7 @@ class Admin {
 	}
 
 	public static function page_empresas(): void {
-		echo '<div class="wrap condu-admin"><h1>Empresas</h1><table class="widefat striped"><thead><tr><th>Empresa</th><th>NIF</th><th>Condomínios</th><th>Frações ativas</th><th>Subscrição</th><th>Estado</th><th>Experiência até</th><th></th></tr></thead><tbody>';
+		echo '<div class="wrap condu-admin"><h1>Empresas</h1><table class="widefat striped"><thead><tr><th>Empresa</th><th>NIF</th><th>Condomínios</th><th>Frações ativas</th><th>Subscrição</th><th>Estado</th><th>Experiência até</th><th><span class="screen-reader-text">Ações</span></th></tr></thead><tbody>';
 		$rows = Db::where( 'empresas', array(), 'criado_em DESC' );
 		if ( ! $rows ) {
 			echo '<tr><td colspan="8">Ainda não há empresas registadas.</td></tr>';

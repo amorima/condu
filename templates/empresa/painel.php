@@ -167,7 +167,7 @@ echo Frontend::hero( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEs
 		<p><?php echo condu_button( 'Ver conta e subscrição', 'secundario', array( 'href' => condu_url( array( 'vista' => 'conta' ) ), 'icon' => 'cartao' ) ); // phpcs:ignore ?></p>
 	<?php endif; ?>
 <?php else : ?>
-<details id="novo-condominio" class="condu-card condu-card--destaque condu-disclosure"<?php echo $cards ? '' : ' open'; ?>>
+<details id="novo-condominio" class="condu-card condu-card--destaque condu-disclosure"<?php echo ( $cards && ! condu_form_falhou( 'condominio_criar' ) ) ? '' : ' open'; ?>>
 	<summary class="condu-h5">Novo condomínio</summary>
 	<div class="condu-grid condu-grid--main">
 		<div>
@@ -199,7 +199,7 @@ echo Frontend::hero( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEs
 					?>
 				</fieldset>
 				<div class="condu-actions"><?php echo condu_button( 'Criar condomínio', 'primario', array( 'icon' => 'mais' ) ); // phpcs:ignore ?></div>
-			</form>
+			<?php echo condu_form_close(); // phpcs:ignore ?>
 		</div>
 		<aside>
 			<h3 class="condu-h6">Como começar</h3>

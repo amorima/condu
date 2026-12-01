@@ -19,18 +19,19 @@ class Empresas {
 	public static function registar( array $d ) {
 		$email = sanitize_email( $d['email'] ?? '' );
 		if ( ! is_email( $email ) ) {
-			return new \WP_Error( 'condu', 'Indique um endereço de correio eletrónico válido.' );
+			return new \WP_Error( 'condu', 'Indique um endereço de correio eletrónico válido.', array( 'campo' => 'email' ) );
 		}
+		// Mensagem neutra: não confirma que o endereço tem conta (RN01).
 		if ( email_exists( $email ) ) {
-			return new \WP_Error( 'condu', 'Já existe uma conta com este endereço. Inicie sessão para continuar.' );
+			return new \WP_Error( 'condu', 'Não foi possível criar a conta com este endereço. Se já tem conta no CONDU, entre ou recupere a palavra-passe.', array( 'campo' => 'email' ) );
 		}
 		$nome = sanitize_text_field( $d['nome'] ?? '' );
 		if ( '' === $nome ) {
-			return new \WP_Error( 'condu', 'Indique o nome da empresa.' );
+			return new \WP_Error( 'condu', 'Indique o nome da empresa.', array( 'campo' => 'nome' ) );
 		}
 		$pass = (string) ( $d['password'] ?? '' );
 		if ( strlen( $pass ) < 10 ) {
-			return new \WP_Error( 'condu', 'A palavra-passe tem de ter pelo menos 10 caracteres.' );
+			return new \WP_Error( 'condu', 'A palavra-passe tem de ter pelo menos 10 caracteres.', array( 'campo' => 'password' ) );
 		}
 		$login = sanitize_user( strstr( $email, '@', true ), true ) ?: 'empresa';
 		$base  = $login;
@@ -48,7 +49,8 @@ class Empresas {
 			)
 		);
 		if ( is_wp_error( $user_id ) ) {
-			return $user_id;
+			// O texto do WordPress pode revelar contas existentes ou vir noutra língua.
+			return new \WP_Error( 'condu', 'Não foi possível criar a conta. Confirme os dados e tente de novo.' );
 		}
 		$s  = condu_settings();
 		$id = Db::insert(

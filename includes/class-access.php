@@ -84,18 +84,26 @@ class Access {
 
 	/**
 	 * Registos de condómino ativos do utilizador (uma pessoa pode ter várias frações).
+	 * Só contam as frações ativas: uma fração desativada pela empresa deixa de dar
+	 * acesso ao condomínio, e volta a dá-lo se for reativada (RN23).
 	 */
 	public static function condominos_do_utilizador( int $user_id = 0 ): array {
+		global $wpdb;
 		$user_id = $user_id ?: get_current_user_id();
-		return $user_id ? Db::where( 'condominos', array( 'user_id' => $user_id, 'ativo' => 1 ), 'id ASC' ) : array();
+		if ( ! $user_id ) {
+			return array();
+		}
+		$tc = condu_table( 'condominos' );
+		$tf = condu_table( 'fracoes' );
+		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT c.* FROM {$tc} c INNER JOIN {$tf} f ON f.id = c.fracao_id WHERE c.user_id = %d AND c.ativo = 1 AND f.ativa = 1 ORDER BY c.id ASC", $user_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**
-	 * Frações do utilizador como condómino.
+	 * Frações ativas do utilizador como condómino.
 	 */
 	public static function fracoes_do_utilizador( int $user_id = 0 ): array {
 		$ids = array_map( static fn( $c ) => (int) $c->fracao_id, self::condominos_do_utilizador( $user_id ) );
-		return $ids ? Db::where( 'fracoes', array( 'id' => $ids ), 'designacao ASC' ) : array();
+		return $ids ? Db::where( 'fracoes', array( 'id' => $ids, 'ativa' => 1 ), 'designacao ASC' ) : array();
 	}
 
 	public static function condominios_do_condomino( int $user_id = 0 ): array {

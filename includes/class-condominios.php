@@ -88,6 +88,20 @@ class Condominios {
 	}
 
 	/**
+	 * Fração ativa do condomínio com esta designação, para evitar frações
+	 * repetidas. A comparação segue a colação da tabela (sem distinguir
+	 * maiúsculas nem acentos).
+	 *
+	 * @param int $exceto Fração a ignorar (a que está a ser editada ou reativada).
+	 */
+	public static function fracao_por_designacao( int $condominio_id, string $designacao, int $exceto = 0 ): ?object {
+		global $wpdb;
+		$t   = condu_table( 'fracoes' );
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE condominio_id = %d AND ativa = 1 AND designacao = %s AND id <> %d ORDER BY id ASC LIMIT 1", $condominio_id, trim( $designacao ), $exceto ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return $row ?: null;
+	}
+
+	/**
 	 * Verifica se o condomínio pode passar ao regime pedido.
 	 *
 	 * @return string[] Lista de impedimentos; vazia quando a mudança é válida.

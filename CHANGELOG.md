@@ -2,6 +2,31 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.4.0] - 2026-12-01
+
+Desempenho, cobrança, frações e formulários. A versão da base de dados passa a 3: ao atualizar, o plugin acrescenta as colunas novas e reorganiza os anexos antigos das ocorrências. Não se perdem dados.
+
+- **Desempenho.** O painel da empresa, as quotas, o resumo, os documentos, as convocatórias e o painel do condómino usam consultas agregadas em SQL, sem uma consulta por linha, para caberem nos 128 MB e 30 s do servidor. O painel da empresa passa de 52 consultas para 3. A exportação escreve cada CSV por blocos e o estado da conta Stripe fica guardado 5 minutos. A pesquisa de documentos ignora os acentos.
+- **Frações e condóminos.**
+  - É possível associar um condómino a uma fração que não tem nenhum.
+  - A importação por CSV deixa de duplicar frações: procura cada uma pela designação, atualiza a permilagem, associa o condómino em falta e indica quantas linhas foram criadas, atualizadas e ignoradas, e quais.
+  - Uma fração sem quotas por pagar pode ser desativada e reativada mais tarde. Enquanto está desativada não conta para as quotas, a permilagem e a subscrição, nem dá acesso ao condómino.
+  - Já não é possível ter duas frações ativas com a mesma designação.
+- **Quotas e cobrança.**
+  - Quando uma quota fica paga, online ou à mão, é emitido um recibo numerado por condomínio, arquivado nos documentos da fração e com ligação na conta corrente e na lista de quotas. Uma confirmação repetida do mesmo pagamento já não gera um segundo recibo.
+  - Os pagamentos registados à mão por engano podem ser anulados; a quota volta a ficar por pagar e o recibo fica marcado como anulado.
+  - O pagamento manual não pode passar da dívida da quota, salvo se for marcado como adiantado. Valores como «12.000» passam a ser lidos como doze mil.
+- **Assembleias.** As convocatórias por email que falham são reenviadas e passam a papel à segunda falha, com o estado «Falhou o envio». Cada pedido envia no máximo 40 emails. Não é possível marcar assembleias no passado; com menos de 10 dias de antecedência é preciso confirmar, e o envio das convocatórias nessas condições mostra um aviso.
+- **Tarefa diária.** A emissão de quotas, os lembretes e os alertas dos 90 dias só correm em condomínios de empresas em experiência ou ativas. A execução manual indica quantos foram ignorados.
+- **Ocorrências.** Os anexos deixam de aparecer no arquivo de todo o prédio: numa ocorrência de uma fração ficam nos documentos dessa fração; nas partes comuns só se abrem pela ficha, a quem reportou e à empresa. Só quem reportou, os condóminos da fração, o responsável de prédio e a empresa acrescentam notas. A empresa pode escrever notas internas, que os condóminos não veem.
+- **Mural.** Quem publicou pode remover a sua publicação e a empresa pode remover qualquer uma; as removidas ficam registadas, mas deixam de aparecer e de ser enviadas por email. A empresa pode fixar avisos oficiais no topo.
+- **Formulários.** Um envio recusado volta preenchido (exceto palavras-passe e ficheiros), aberto e com o foco no campo errado, que fica assinalado e com a mensagem por baixo, também para leitores de ecrã. Os orçamentos são validados antes de gravar o ficheiro.
+- **Acessibilidade.** Com o menu lateral recolhido, o nome de cada item aparece numa dica ao passar o rato e ao navegar pelo teclado. O condómino com vários condomínios tem um botão que expande o menu e o leva ao seletor. As colunas de botões das tabelas têm o cabeçalho «Ações».
+- **Entrada.** Com o email ou a palavra-passe errados, a página volta à área CONDU com o aviso e o email preenchido. A recuperação e a definição da palavra-passe fazem-se em páginas do CONDU; o email de recuperação e o convite apontam para elas, e quem define a palavra-passe fica logo com sessão iniciada. O pedido de recuperação mostra sempre a mesma mensagem, exista ou não a conta.
+- **Registo.** Proteção contra registos automáticos (campo armadilha, tempo mínimo de preenchimento e limite de 5 registos por hora por endereço) e ligações para a política de privacidade e para a página de termos, escolhida em CONDU › Definições.
+- **Exportação.** O ZIP passa a incluir as notas das ocorrências e o mural.
+- **Segurança.** Um pedido que juntasse objetos de condomínios diferentes (por exemplo, uma fração de um e um pagamento de outro) passava a verificação de permissões. Agora é recusado.
+
 ## [0.3.1] - 2026-12-01
 
 Correções de segurança e privacidade.
@@ -31,6 +56,7 @@ Primeira versão no GitHub.
 - Conta Stripe de teste por condomínio e confirmação de pagamentos sem webhook.
 - Redesenho do frontend e README com os fluxos.
 
+[0.4.0]: https://github.com/amorima/condu/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/amorima/condu/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/amorima/condu/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/amorima/condu/releases/tag/v0.2.0

@@ -8,6 +8,7 @@
  */
 
 use Condu\Db;
+use Condu\Documentos;
 use Condu\Frontend;
 use Condu\Quotas;
 use Condu\Stripe;
@@ -42,6 +43,8 @@ $online = Stripe::disponivel( $cond );
 		foreach ( $q_divida ? Db::where( 'pagamentos', array( 'quota_id' => $q_divida, 'origem' => 'stripe', 'estado' => array( 'pendente', 'processamento' ) ) ) : array() as $p ) {
 			$em_curso[ (int) $p->quota_id ] = $em_curso[ (int) $p->quota_id ] ?? $p;
 		}
+		// Recibos das quotas pagas, também numa só consulta.
+		$recibos = Quotas::recibos( array_map( static fn( $q ) => (int) $q->id, array_filter( $cc['quotas'], static fn( $q ) => 'paga' === $q->estado ) ) );
 		foreach ( $cc['quotas'] as $q ) {
 			$acao = '';
 			// Pagamento online em curso: o condómino pode pedir ao Stripe o estado
@@ -54,6 +57,8 @@ $online = Stripe::disponivel( $cond );
 				$acao = condu_form_open( 'quota_pagar', array( 'c' => $cond->id, 'quota' => $q->id ) ) . condu_button( 'Pagar ' . condu_money( $q->divida ), 'primario', array( 'icon' => 'cartao' ) ) . '</form>' . $verificar;
 			} elseif ( $verificar ) {
 				$acao = condu_badge( 'pendente' ) . $verificar;
+			} elseif ( isset( $recibos[ (int) $q->id ] ) ) {
+				$acao = condu_button( 'Recibo', 'fantasma', array( 'icon' => 'documento', 'href' => Documentos::url( $recibos[ (int) $q->id ] ), 'target' => '_blank', 'rel' => 'noopener' ) );
 			}
 			$rows[] = array(
 				esc_html( ucfirst( Stripe::periodo_legivel( $q->periodo ) ) ),
@@ -63,7 +68,7 @@ $online = Stripe::disponivel( $cond );
 				$acao,
 			);
 		}
-		echo Frontend::table( array( 'Mês', 'Valor', 'Vencimento', 'Estado', '' ), $rows, 'Ainda não há quotas emitidas.', array( 'num' => array( 1 ), 'ilustracao' => 'quotas' ) ); // phpcs:ignore
+		echo Frontend::table( array( 'Mês', 'Valor', 'Vencimento', 'Estado', 'Ações' ), $rows, 'Ainda não há quotas emitidas.', array( 'num' => array( 1 ), 'ilustracao' => 'quotas' ) ); // phpcs:ignore
 		?>
 		<details class="condu-disclosure condu-disclosure--inline">
 			<summary>Declaração de encargos para venda da fração</summary>

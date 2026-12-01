@@ -31,7 +31,7 @@ $eu  = get_current_user_id();
 			$acao   = (int) $r->user_id === $eu ? condu_form_open( 'reserva_cancelar', array( 'c' => $cid, 'reserva' => $r->id ) ) . condu_button( 'Cancelar', 'fantasma', array( 'icon' => 'fechar' ) ) . '</form>' : '';
 			$rows[] = array( esc_html( $r->espaco ), esc_html( condu_date( $r->inicio, true ) ), esc_html( condu_date( $r->fim, true ) ), esc_html( 'Fração ' . $f->designacao ), $acao );
 		}
-		echo Frontend::table( array( 'Espaço', 'Início', 'Fim', 'Quem', '' ), $rows, 'Sem reservas marcadas.', array( 'ilustracao' => 'calendario' ) ); // phpcs:ignore
+		echo Frontend::table( array( 'Espaço', 'Início', 'Fim', 'Quem', 'Ações' ), $rows, 'Sem reservas marcadas.', array( 'ilustracao' => 'calendario' ) ); // phpcs:ignore
 		?>
 		<?php foreach ( $esp as $e ) : ?>
 			<?php if ( $e->regras ) : ?>

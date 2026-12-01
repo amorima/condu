@@ -9,6 +9,7 @@
 
 use Condu\Condominios;
 use Condu\Db;
+use Condu\Documentos;
 use Condu\Frontend;
 use Condu\Quotas;
 use Condu\Stripe;
@@ -84,11 +85,15 @@ $online = Stripe::disponivel( $cond );
 	$cd_map  = Condominios::condominos_atuais( array_map( static fn( $q ) => (int) $q->fracao_id, $quotas ) );
 	$pag_map = array();
 	$pg_map  = array();
+	$rec_map = array();
 	$qids    = array_map( static fn( $q ) => (int) $q->id, $quotas );
-	foreach ( $qids ? Db::where( 'pagamentos', array( 'quota_id' => $qids ) ) : array() as $p ) {
+	foreach ( $qids ? Db::where( 'pagamentos', array( 'quota_id' => $qids ), 'id ASC' ) : array() as $p ) {
 		$pag_map[ (int) $p->quota_id ][] = $p;
 		if ( 'confirmado' === $p->estado ) {
 			$pg_map[ (int) $p->quota_id ] = ( $pg_map[ (int) $p->quota_id ] ?? 0 ) + (float) $p->valor;
+			if ( (int) $p->documento_id > 0 ) {
+				$rec_map[ (int) $p->quota_id ] = (int) $p->documento_id;
+			}
 		}
 	}
 	$rows = array();
@@ -99,21 +104,31 @@ $online = Stripe::disponivel( $cond );
 		$div    = Quotas::divida_quota( $q, $pago );
 		$pags   = $pag_map[ (int) $q->id ] ?? array();
 		$meios  = array();
+		$anular = '';
 		foreach ( $pags as $p ) {
 			if ( in_array( $p->estado, array( 'confirmado', 'processamento' ), true ) ) {
-				$meios[] = esc_html( $p->meio ) . ( 'processamento' === $p->estado ? ' ' . condu_badge( 'processamento' ) : '' );
+				$meios[] = esc_html( Quotas::MEIOS[ $p->meio ] ?? $p->meio ) . ' <span class="condu-small condu-muted">' . esc_html( condu_money( $p->valor ) ) . '</span>' . ( 'processamento' === $p->estado ? ' ' . condu_badge( 'processamento' ) : '' );
+			}
+			// Só os pagamentos registados à mão se anulam aqui; os do Stripe só o Stripe confirma (RN15).
+			if ( $rw && 'manual' === $p->origem && 'confirmado' === $p->estado ) {
+				$anular .= condu_form_open( 'pagamento_anular', array( 'c' => $cid, 'pagamento' => $p->id ) ) . condu_button( 'Anular pagamento de ' . condu_money( $p->valor ), 'fantasma', array( 'icon' => 'fechar', 'data-confirm' => 'Anular o pagamento de ' . condu_money( $p->valor ) . ' registado a ' . condu_date( $p->criado_em ) . '? A quota volta a ficar por pagar e o recibo, se existir, fica anulado.' ) ) . '</form>';
 			}
 		}
 		$acoes = '';
+		if ( isset( $rec_map[ (int) $q->id ] ) ) {
+			$acoes .= condu_button( 'Recibo', 'fantasma', array( 'icon' => 'documento', 'href' => Documentos::url( $rec_map[ (int) $q->id ] ), 'target' => '_blank', 'rel' => 'noopener' ) );
+		}
 		if ( $rw && $div > 0 && 'anulada' !== $q->estado ) {
 			$acoes .= '<details class="condu-disclosure condu-disclosure--inline"><summary>Registar pagamento</summary>' . condu_form_open( 'pagamento_manual', array( 'c' => $cid, 'quota' => $q->id ) )
-				. condu_field( array( 'name' => 'valor', 'label' => 'Valor (€)', 'value' => number_format( $div, 2, ',', '' ), 'sufixo' => '€', 'attrs' => array( 'inputmode' => 'decimal' ) ) )
+				. condu_field( array( 'name' => 'valor', 'label' => 'Valor (€)', 'value' => number_format( $div, 2, ',', '' ), 'sufixo' => '€', 'help' => 'No máximo ' . condu_money( $div ) . ', o valor em dívida.', 'attrs' => array( 'inputmode' => 'decimal' ) ) )
 				. condu_field( array( 'name' => 'meio', 'label' => 'Meio', 'type' => 'select', 'options' => array( 'transferencia' => 'Transferência', 'balcao' => 'Balcão', 'numerario' => 'Numerário', 'cheque' => 'Cheque' ) ) )
+				. condu_field( array( 'name' => 'adiantado', 'label' => 'Pagamento adiantado', 'type' => 'checkbox', 'help' => 'Marque para aceitar um valor acima da dívida da quota.' ) )
 				. condu_button( 'Registar', 'secundario', array( 'icon' => 'visto' ) ) . '</form></details>';
 			if ( $pago <= 0 ) {
 				$acoes .= condu_form_open( 'quota_anular', array( 'c' => $cid, 'quota' => $q->id ) ) . condu_button( 'Anular', 'fantasma', array( 'icon' => 'fechar', 'data-confirm' => 'Anular esta quota?' ) ) . '</form>';
 			}
 		}
+		$acoes .= $anular;
 		$rows[] = array(
 			esc_html( $f ? $f->designacao : '—' ),
 			esc_html( $cd ? $cd->nome : '—' ),
@@ -124,6 +139,6 @@ $online = Stripe::disponivel( $cond );
 			$acoes,
 		);
 	}
-	echo Frontend::table( array( 'Fração', 'Condómino', 'Valor', 'Vencimento', 'Estado', 'Pagamentos', '' ), $rows, 'Não há quotas emitidas neste mês.', array( 'num' => array( 2 ), 'ilustracao' => 'quotas' ) ); // phpcs:ignore
+	echo Frontend::table( array( 'Fração', 'Condómino', 'Valor', 'Vencimento', 'Estado', 'Pagamentos', 'Ações' ), $rows, 'Não há quotas emitidas neste mês.', array( 'num' => array( 2 ), 'ilustracao' => 'quotas' ) ); // phpcs:ignore
 	?>
 </div>

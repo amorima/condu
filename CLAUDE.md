@@ -68,8 +68,14 @@ assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas
   1. acrescenta o nome a `Actions::GESTAO` (precisa de `pode_escrever` sobre o condomínio, validado em `dispatch()`) ou a `Actions::GERAIS` (só exige sessão iniciada; as permissões verificam-se dentro do método);
   2. cria `private static function a_acao(): void`;
   3. termina com `self::back( 'Mensagem', 'sucesso|erro|aviso|info', $url_opcional )`. Se o método não sair, `dispatch()` devolve "Guardado.".
+
+  As ações que correm sem sessão (registo, recuperação e definição da palavra-passe) ficam em `Actions::PUBLICAS`. Num erro de validação, usa `self::back( 'Mensagem', 'erro', '', 'nome_do_campo' )` ou um `WP_Error` com `array( 'campo' => … )`: o formulário volta preenchido (transiente `condu_old_<id>`, até 64 KB, sem palavras-passe nem ficheiros), aberto e com o campo assinalado. Só os campos feitos com `condu_field` são repostos; fecha formulários longos com `condu_form_close()` e abre o `<details>` à volta com `condu_form_falhou()`.
 - **Mensagens**: `Actions::back()` grava-as num transiente com `condu_flash_url()` e redireciona com `?condu_flash=<id>`. `condu_flash()` mostra-as uma vez e só ao mesmo utilizador.
-- **Permissões**: nunca confies no ID que vem do formulário. Usa `Access::pode_gerir()`, `pode_escrever()`, `pode_ver()`, `e_condomino_de()`, `e_dono_fracao()`. `Actions::condominio_de_objeto()` deduz o condomínio a partir do objeto (fração, quota, ocorrência, etc.) e recusa se não bater com o `c` enviado.
+- **Permissões**: nunca confies no ID que vem do formulário. Usa `Access::pode_gerir()`, `pode_escrever()`, `pode_ver()`, `e_condomino_de()`, `e_dono_fracao()`. `Actions::condominio_de_objeto()` deduz o condomínio a partir de todos os objetos enviados (fração, quota, pagamento, publicação, ocorrência, etc.) e recusa se apontarem para condomínios diferentes ou não baterem com o `c` enviado. Um objeto novo que uma ação de `GESTAO` receba tem de entrar nesse mapa.
+- **Frações desativadas** (`fracoes.ativa = 0`) não contam para quotas, permilagem, subscrição nem acesso: `Access::condominos_do_utilizador()` só junta frações ativas.
+- **Entrada**: `Condu\Entrada` (`includes/class-entrada.php`) trata da entrada falhada, da recuperação e da definição da palavra-passe em vistas do CONDU (`vista=recuperar`, `vista=definir-palavra-passe`). Uma ligação para definir a palavra-passe usa sempre `Entrada::url_definir()`, nunca `wp-login.php?action=rp`. A página de termos fica em `condu_settings` (`pagina_termos`).
+- **Listas e consultas**: para não fazer uma consulta por linha, usa `Quotas::pagos()`, `Quotas::recibos()`, `Condominios::condominos_atuais()`, os contadores agregados (`Condominios::contar_fracoes`, `Ocorrencias::contar_por_condominio`, `Quotas::dividas_por_condominio`) e `Db::por_blocos()` para percorrer muitas linhas. `Db::count()` faz `SELECT COUNT(*)`.
+- **Recibos**: `Quotas::confirmar_pagamento()` usa um UPDATE condicional e só a primeira confirmação chama `Documentos::emitir_recibo()`, que numera por condomínio e arquiva um HTML na pasta privada. `Quotas::anular_pagamento()` só serve para pagamentos manuais.
 - **Estados da empresa**: `experiencia` (30 dias, sem cartão), `ativa`, `consulta` (só leitura, depois da experiência), `cancelada`. Só `experiencia` e `ativa` podem escrever.
 - **Frontend**: tudo vive em três shortcodes, `[condu_area]`, `[condu_registo]` e `[condu_simulador]`, criados como páginas na ativação. Os IDs das páginas ficam em `condu_settings` (`pagina_area`, `pagina_registo`, `pagina_simulador`). A navegação usa `condu_url( array( 'vista' => …, 'c' => …, 'tab' => … ) )`.
 - **Documento próprio e shell**: nas páginas com os shortcodes, `Frontend::template_app()` (filtro `template_include`) troca o template do tema por `templates/app.php`, sem cabeçalho nem rodapé do tema; a barra de administração fica escondida e as folhas de estilo que não começam por `condu` são retiradas (exceções no filtro `condu_estilos_permitidos`). Todas as vistas usam `Frontend::shell()` (`partials/shell`, `shell-barra`, `shell-nav`, `shell-utilizador`): barra superior com o menu do utilizador e Sair, menu lateral recolhível (estado em `localStorage` `condu-nav`) e gaveta em ecrãs estreitos. Os ecrãs bloqueantes usam `Frontend::bloqueio()`. `Access::deny()` mostra uma página completa do CONDU (`templates/documento.php`) fora do wp-admin. Para acrescentar uma vista à empresa, junta a chave a `$vistas` e um item a `$grupos` em `templates/empresa/layout.php`; as secções do condomínio estão em `Frontend::seccoes_condominio()`.
@@ -178,7 +184,7 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
 
 **Limites do servidor que afetam o código:**
 
-- **Memória PHP de 128 MB nos pedidos públicos, REST e cron.** O painel mostra 256 MB porque o WordPress sobe o limite sozinho no wp-admin. Os pedidos fora do wp-admin esgotam a memória com frequência (registo de erros com `Allowed memory size of 134217728 bytes exhausted`). Evita carregar tabelas inteiras para memória; filtra em SQL. Repara que `Db::count()` carrega todas as linhas para as contar: troca por `SELECT COUNT(*)` se for preciso.
+- **Memória PHP de 128 MB nos pedidos públicos, REST e cron.** O painel mostra 256 MB porque o WordPress sobe o limite sozinho no wp-admin. Os pedidos fora do wp-admin esgotam a memória com frequência (registo de erros com `Allowed memory size of 134217728 bytes exhausted`). Evita carregar tabelas inteiras para memória; filtra em SQL.
 - Upload máximo de 2 MB e `post_max_size` de 8 MB. `Documentos::limite()` devolve o menor entre `MAX_BYTES` (10 MB) e `wp_max_upload_size()`. Os campos de ficheiro usam-no em `data-maxbytes` e na ajuda (`Documentos::limite_texto()`), por isso mostram o limite real do servidor. Verifica sempre `$_FILES[...]['error']`.
 - Tempo máximo de execução de 30 s e `max_input_vars` de 1000 (formulários grandes de frações podem perder campos).
 - **O WordPress não escreve diretamente nos ficheiros** (o sistema de ficheiros cai para FTP sem credenciais). As atualizações automáticas e as instalações pelo painel falham. Não escrevas código que dependa de `WP_Filesystem` com método direto.
@@ -203,13 +209,21 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
    - Se o registo `fatal-errors-*` mostrar `Allowed memory size` em `admin-post.php`, o remendo menos frágil é, no topo de `condu.php`, `if ( function_exists( 'wp_raise_memory_limit' ) ) { wp_raise_memory_limit( 'condu' ); }`. Sobe até `WP_MAX_MEMORY_LIMIT` e é preferível a `@ini_set`.
    - A correção certa é o administrador do servidor subir o `memory_limit`.
 
-4. `Db::count()` carrega todas as linhas; `Billing::fracoes_ativas()` faz uma consulta por condomínio. Aceitável com poucos dados, mas a evitar.
+4. **Resolvido na 0.4.0: consultas por linha.** `Db::count()` usa `SELECT COUNT(*)` e `Billing::fracoes_ativas()` faz uma só consulta. Ainda fazem uma consulta por devedor ou quota `Quotas::alertas_90_dias` e `lembretes`; `tab-despesas`, `tab-sinistros` e as listas de ocorrências carregam todas as ocorrências do condomínio.
 
 5. Não há tradução: `languages/` está vazia e os textos estão escritos diretamente. Não é prioritário.
 
 6. **Pagamentos.**
    - O gestor ainda não tem um botão «Verificar estado» em `tab-quotas.php`, embora a ação `pagamento_verificar` já o aceite.
    - O MCC 6513 usado na conta de teste está por validar.
+   - As quotas pagas antes da 0.4.0 não têm recibo, e os reembolsos no Stripe não anulam o recibo.
+
+7. **Por decidir com o grupo (revisão da 0.4.0).**
+   - O registo ainda deixa perceber se um email já tem conta (mensagem própria nesse caso). Opções: contar essas recusas num limite por IP ou confirmar o email antes de criar a conta.
+   - Os recibos e os anexos de ocorrências ficam ligados à fração. Depois de uma venda, o novo condómino abre os do anterior, com o NIF dele. Opção: ligar o documento ao condómino e filtrar em `Documentos::pode_abrir()`.
+   - O responsável de prédio comenta ocorrências das partes comuns, mas não abre os anexos enviados por outros; qualquer condómino lê a descrição e as notas públicas de ocorrências de outras frações (RN23).
+   - Uma linha do CSV com a designação de uma fração desativada cria uma fração nova; depois, reativar a antiga é recusado.
+   - Os limites por IP do registo (5 por hora) e da recuperação (10 por hora) são partilhados por quem está atrás do NAT da faculdade.
 
 ## Como testar
 
@@ -223,6 +237,13 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
    3. paga com `4242 4242 4242 4242`, com o IBAN SEPA `PT50000201231234567890154` ou com Multibanco usando um email com `succeed_immediately`.
 6. Para mudar o estado de uma empresa (por exemplo, simular o fim da experiência), usa CONDU › Empresas no wp-admin.
 7. Para correr a tarefa diária sem esperar pelo cron, usa o botão em CONDU › Definições.
+8. Desde a 0.4.0:
+   - cria um condomínio com um NIF de 8 algarismos: o formulário volta preenchido, aberto e com o foco no NIF;
+   - importa duas vezes o mesmo CSV: a segunda vez atualiza, não duplica;
+   - desativa uma fração sem quotas por pagar e reativa-a;
+   - regista um pagamento manual: o recibo aparece na lista de quotas e em Documentos; depois anula-o;
+   - numa janela anónima, entra com a palavra-passe errada: volta à área com o email preenchido; experimenta «Esqueceu-se da palavra-passe?»;
+   - envia o registo em menos de 3 segundos: tem de ser recusado.
 
 Não existe ambiente local configurado. Se for preciso, propõe um (por exemplo, wp-env ou LocalWP) **instalado numa subpasta**, para reproduzir o problema dos URLs.
 

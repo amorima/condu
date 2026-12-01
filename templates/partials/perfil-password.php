@@ -18,5 +18,5 @@ defined( 'ABSPATH' ) || exit;
 		?>
 		<div class="condu-actions"><?php echo condu_button( 'Mudar palavra-passe', 'secundario', array( 'icon' => 'cadeado' ) ); // phpcs:ignore ?></div>
 	</form>
-	<p class="condu-small"><a href="<?php echo esc_url( wp_lostpassword_url( condu_url() ) ); ?>">Não se lembra da palavra-passe atual? Peça uma ligação para a redefinir.</a></p>
+	<p class="condu-small"><a href="<?php echo esc_url( \Condu\Entrada::url_recuperar() ); ?>">Não se lembra da palavra-passe atual? Peça uma ligação para a redefinir.</a></p>
 </div>

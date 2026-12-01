@@ -11,6 +11,18 @@ defined( 'ABSPATH' ) || exit;
 
 class Quotas {
 
+	/** Meios de pagamento, com o nome mostrado nas listas e nos recibos. */
+	public const MEIOS = array(
+		'transferencia' => 'Transferência bancária',
+		'balcao'        => 'Balcão',
+		'numerario'     => 'Numerário',
+		'cheque'        => 'Cheque',
+		'cartao'        => 'Cartão',
+		'multibanco'    => 'Referência Multibanco',
+		'sepa'          => 'Débito direto SEPA',
+		'stripe'        => 'Pagamento online',
+	);
+
 	public static function init(): void {
 		add_action( 'condu_diario', array( __CLASS__, 'diario' ) );
 		if ( ! wp_next_scheduled( 'condu_diario' ) ) {
@@ -26,26 +38,56 @@ class Quotas {
 
 	/**
 	 * Tarefas diárias: canais pendentes, emissão do mês, atrasos, lembretes, faturação.
+	 *
+	 * A emissão, os alertas de 90 dias e os lembretes só correm nos condomínios
+	 * ativos de empresas em experiência ou ativas: uma empresa em consulta ou
+	 * cancelada já não pode editar nada e o serviço deixou de ser pago (RN02,
+	 * RN04). Os condomínios ignorados ficam contados no resultado.
 	 */
 	public static function diario(): array {
-		$out = array(
-			'canais'   => Condominios::aplicar_canais_pendentes(),
-			'emitidas' => 0,
-			'atraso'   => 0,
-			'alertas'  => 0,
+		$servico = self::condominios_em_servico();
+		$out     = array(
+			'canais'    => Condominios::aplicar_canais_pendentes(),
+			'emitidas'  => 0,
+			'atraso'    => 0,
+			'alertas'   => 0,
+			'ignorados' => self::condominios_fora_de_servico(),
 		);
 		$periodo = substr( condu_today(), 0, 7 );
-		foreach ( Db::where( 'condominios', array( 'ativo' => 1 ) ) as $c ) {
-			$out['emitidas'] += self::emitir( (int) $c->id, $periodo );
+		foreach ( $servico as $cid ) {
+			$out['emitidas'] += self::emitir( $cid, $periodo );
 		}
 		$out['atraso']  = self::marcar_atrasos();
-		$out['alertas'] = self::alertas_90_dias();
+		$out['alertas'] = self::alertas_90_dias( $servico );
 		Billing::faturar_mes_anterior();
 		Empresas::rever_experiencias();
 		// Fica no fim: cada pedido ao Stripe pode demorar até 30 s e, se o Stripe
 		// falhar ou o pedido for interrompido, as tarefas acima já correram (RN15).
 		$out['stripe'] = self::verificar_pagamentos_stripe();
 		return $out;
+	}
+
+	/**
+	 * Condomínios ativos de empresas em experiência ou ativas, filtrados em SQL.
+	 *
+	 * @return int[]
+	 */
+	public static function condominios_em_servico(): array {
+		global $wpdb;
+		$tc = condu_table( 'condominios' );
+		$te = condu_table( 'empresas' );
+		return array_map( 'intval', (array) $wpdb->get_col( "SELECT c.id FROM {$tc} c INNER JOIN {$te} e ON e.id = c.empresa_id WHERE c.ativo = 1 AND e.estado IN ('experiencia', 'ativa') ORDER BY c.id ASC" ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/**
+	 * Número de condomínios ativos que a tarefa diária ignora, por a empresa
+	 * estar em consulta, cancelada ou já não existir.
+	 */
+	public static function condominios_fora_de_servico(): int {
+		global $wpdb;
+		$tc = condu_table( 'condominios' );
+		$te = condu_table( 'empresas' );
+		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$tc} c LEFT JOIN {$te} e ON e.id = c.empresa_id WHERE c.ativo = 1 AND ( e.id IS NULL OR e.estado NOT IN ('experiencia', 'ativa') )" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**
@@ -239,23 +281,104 @@ class Quotas {
 		if ( ! $p || 'confirmado' === $p->estado ) {
 			return;
 		}
+		global $wpdb;
 		$s        = condu_settings();
 		$comissao = 'stripe' === $p->origem ? round( (float) $p->valor * (float) $s['comissao_pct'] / 100, 2 ) : 0; // RN16.
-		Db::update(
-			'pagamentos',
-			$pagamento_id,
-			array(
-				'estado'        => 'confirmado',
-				'comissao'      => $comissao,
-				'confirmado_em' => condu_now(),
-			)
-		);
+		$tp       = condu_table( 'pagamentos' );
+		// UPDATE condicional: se o webhook e o regresso do Checkout confirmarem o mesmo
+		// pagamento ao mesmo tempo, só um continua, e não saem dois recibos (RN15).
+		$mudou = $wpdb->query( $wpdb->prepare( "UPDATE {$tp} SET estado = 'confirmado', comissao = %f, confirmado_em = %s WHERE id = %d AND estado <> 'confirmado'", $comissao, condu_now(), $pagamento_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $mudou ) {
+			return;
+		}
 		$q = Db::get( 'quotas', (int) $p->quota_id );
 		if ( $q && self::em_divida( $q ) <= 0 ) {
-			Db::update( 'quotas', (int) $q->id, array( 'estado' => 'paga', 'paga_em' => condu_now() ) );
-			Emails::recibo( (int) $q->id, $pagamento_id );
+			$tq   = condu_table( 'quotas' );
+			$paga = $wpdb->query( $wpdb->prepare( "UPDATE {$tq} SET estado = 'paga', paga_em = %s WHERE id = %d AND estado <> 'paga'", condu_now(), (int) $q->id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( $paga ) {
+				// O recibo fica arquivado antes do email, que remete para ele.
+				Documentos::emitir_recibo( (int) $q->id, $pagamento_id );
+				Emails::recibo( (int) $q->id, $pagamento_id );
+			}
 		}
 		Db::log( (int) $p->condominio_id, 'pagamento_confirmado', $p->meio . ' · ' . condu_money( $p->valor ) );
+	}
+
+	/**
+	 * Recibos em vigor de várias quotas, numa só consulta.
+	 *
+	 * @param int[] $ids Identificadores das quotas.
+	 * @return array quota_id => documento_id (só as quotas com recibo).
+	 */
+	public static function recibos( array $ids ): array {
+		global $wpdb;
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+		if ( ! $ids ) {
+			return array();
+		}
+		$t    = condu_table( 'pagamentos' );
+		$in   = implode( ',', $ids );
+		$rows = $wpdb->get_results( "SELECT quota_id, MAX(documento_id) AS documento_id FROM {$t} WHERE estado = 'confirmado' AND documento_id > 0 AND quota_id IN ({$in}) GROUP BY quota_id" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$out  = array();
+		foreach ( (array) $rows as $r ) {
+			$out[ (int) $r->quota_id ] = (int) $r->documento_id;
+		}
+		return $out;
+	}
+
+	/**
+	 * Anula um pagamento registado à mão por engano. O pagamento passa a
+	 * 'anulado' e fica no registo; a quota volta a ficar por pagar (emitida ou em
+	 * atraso) se o que resta não chegar, e o recibo que existia é anulado. Se a
+	 * quota continuar paga, emite-se um recibo novo com os pagamentos que ficam.
+	 * Os pagamentos do Stripe não se anulam aqui: só o Stripe os confirma (RN15).
+	 *
+	 * @return string|\WP_Error Mensagem para mostrar.
+	 */
+	public static function anular_pagamento( int $pagamento_id ) {
+		$p = Db::get( 'pagamentos', $pagamento_id );
+		if ( ! $p || 'manual' !== $p->origem ) {
+			return new \WP_Error( 'condu', 'Só é possível anular pagamentos registados à mão.' );
+		}
+		if ( 'confirmado' !== $p->estado ) {
+			return new \WP_Error( 'condu', 'Este pagamento já não está confirmado.' );
+		}
+		$q = Db::get( 'quotas', (int) $p->quota_id );
+		if ( ! $q ) {
+			return new \WP_Error( 'condu', 'Quota inexistente.' );
+		}
+		// Recibos em vigor da quota, lidos antes de o pagamento deixar de contar.
+		$com_recibo = array_filter( Db::where( 'pagamentos', array( 'quota_id' => (int) $q->id, 'estado' => 'confirmado' ), 'id ASC' ), static fn( $r ) => (int) $r->documento_id > 0 );
+		Db::update( 'pagamentos', $pagamento_id, array( 'estado' => 'anulado' ) );
+		$anulados = 0;
+		foreach ( $com_recibo as $r ) {
+			Documentos::anular_recibo( (int) $r->documento_id, 'Pagamento de ' . condu_money( $p->valor ) . ' anulado a ' . wp_date( 'd/m/Y' ) . '.' );
+			Db::update( 'pagamentos', (int) $r->id, array( 'documento_id' => 0 ) );
+			++$anulados;
+		}
+		$msg = 'Pagamento anulado.';
+		if ( 'anulada' !== $q->estado ) {
+			$divida = round( (float) $q->valor_total - self::pago( (int) $q->id ), 2 );
+			if ( $divida > 0.004 ) {
+				Db::update(
+					'quotas',
+					(int) $q->id,
+					array(
+						'estado'  => $q->vencimento < condu_today() ? 'atraso' : 'emitida',
+						'paga_em' => null,
+					)
+				);
+				$msg .= ' A quota voltou a ficar por pagar' . ( $anulados ? ' e o recibo foi anulado.' : '.' );
+			} elseif ( $anulados ) {
+				// Continua paga com os outros pagamentos: recibo novo com o que fica.
+				$ultimo = Db::first( 'pagamentos', array( 'quota_id' => (int) $q->id, 'estado' => 'confirmado' ), 'id DESC' );
+				if ( $ultimo && Documentos::emitir_recibo( (int) $q->id, (int) $ultimo->id ) ) {
+					$msg .= ' A quota continua paga com os outros pagamentos e foi emitido um recibo novo.';
+				}
+			}
+		}
+		Db::log( (int) $q->condominio_id, 'pagamento_anulado', '#' . $pagamento_id . ' · ' . $q->periodo . ' · ' . ( self::MEIOS[ $p->meio ] ?? $p->meio ) . ' · ' . condu_money( $p->valor ) );
+		return $msg;
 	}
 
 	/**
@@ -362,26 +485,67 @@ class Quotas {
 	}
 
 	/**
+	 * Valor por pagar de várias frações, incluindo as quotas emitidas que ainda
+	 * não venceram, numa só consulta. Serve para saber que frações podem ser
+	 * desativadas sem se perder dívida.
+	 *
+	 * @param int[] $fracao_ids Identificadores das frações.
+	 * @return array fracao_id => valor por pagar (só as frações com dívida).
+	 */
+	public static function por_pagar_por_fracao( array $fracao_ids ): array {
+		global $wpdb;
+		$fracao_ids = array_values( array_unique( array_filter( array_map( 'intval', $fracao_ids ) ) ) );
+		if ( ! $fracao_ids ) {
+			return array();
+		}
+		$tq   = condu_table( 'quotas' );
+		$tp   = condu_table( 'pagamentos' );
+		$in   = implode( ',', $fracao_ids );
+		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			"SELECT d.fracao_id, SUM(d.divida) AS divida
+			FROM (
+				SELECT q.id, q.fracao_id, q.valor_total - COALESCE(SUM(p.valor), 0) AS divida
+				FROM {$tq} q
+				LEFT JOIN {$tp} p ON p.quota_id = q.id AND p.estado = 'confirmado'
+				WHERE q.fracao_id IN ({$in}) AND q.estado NOT IN ('paga', 'anulada')
+				GROUP BY q.id, q.fracao_id, q.valor_total
+			) d
+			WHERE d.divida > 0.004
+			GROUP BY d.fracao_id"
+		);
+		$out = array();
+		foreach ( (array) $rows as $r ) {
+			$out[ (int) $r->fracao_id ] = round( (float) $r->divida, 2 );
+		}
+		return $out;
+	}
+
+	/**
 	 * Aviso à empresa quando a dívida se aproxima dos 90 dias (RN17). Considera o IAS
 	 * definido nas definições: abaixo desse valor a lei não obriga à ação judicial.
+	 *
+	 * @param int[]|null $condominios Condomínios a rever; por omissão, os de
+	 *                                empresas em experiência ou ativas.
 	 */
-	public static function alertas_90_dias(): int {
+	public static function alertas_90_dias( ?array $condominios = null ): int {
 		$s   = condu_settings();
 		$ias = (float) $s['ias'];
 		$n   = 0;
-		foreach ( Db::where( 'condominios', array( 'ativo' => 1 ) ) as $c ) {
-			foreach ( self::devedores( (int) $c->id ) as $d ) {
+		// Só condomínios de empresas em experiência ou ativas (ver diario()).
+		$ids = null === $condominios ? self::condominios_em_servico() : array_map( 'intval', $condominios );
+		foreach ( $ids as $cid ) {
+			foreach ( self::devedores( $cid ) as $d ) {
 				if ( $d->dias < 75 || ( $ias > 0 && $d->divida < $ias ) ) {
 					continue;
 				}
 				$q = Db::first( 'quotas', array( 'fracao_id' => $d->fracao_id, 'estado' => 'atraso' ), 'vencimento ASC' );
 				if ( $q && ! $q->alerta_90 ) {
 					Db::update( 'quotas', (int) $q->id, array( 'alerta_90' => 1 ) );
-					Emails::alerta_divida( (int) $c->id, $d );
+					Emails::alerta_divida( $cid, $d );
 					++$n;
 				}
 			}
-			self::lembretes( (int) $c->id );
+			self::lembretes( $cid );
 		}
 		return $n;
 	}

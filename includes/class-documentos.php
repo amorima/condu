@@ -63,9 +63,11 @@ class Documentos {
 	/**
 	 * Guarda um ficheiro enviado. Valida extensão, tipo real e tamanho e explica o erro.
 	 *
+	 * @param int $ocorrencia_id Ocorrência a que o anexo pertence: abre-se também
+	 *                           pela ficha dela, a quem pode intervir (RN23).
 	 * @return int|\WP_Error ID do documento.
 	 */
-	public static function upload( array $file, int $condominio_id, string $categoria, string $titulo = '', int $fracao_id = 0, bool $visivel = true ) {
+	public static function upload( array $file, int $condominio_id, string $categoria, string $titulo = '', int $fracao_id = 0, bool $visivel = true, int $ocorrencia_id = 0 ) {
 		if ( empty( $file['tmp_name'] ) || UPLOAD_ERR_OK !== (int) ( $file['error'] ?? UPLOAD_ERR_NO_FILE ) ) {
 			$code = (int) ( $file['error'] ?? UPLOAD_ERR_NO_FILE );
 			if ( in_array( $code, array( UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE ), true ) ) {
@@ -89,10 +91,10 @@ class Documentos {
 		if ( ! $ok ) {
 			return new \WP_Error( 'condu', 'Não foi possível guardar o ficheiro no servidor.' );
 		}
-		return self::registar( $condominio_id, $categoria, $titulo ?: pathinfo( $file['name'], PATHINFO_FILENAME ), $condominio_id . '/' . $name, $check['type'], (int) $file['size'], $fracao_id, $visivel );
+		return self::registar( $condominio_id, $categoria, $titulo ?: pathinfo( $file['name'], PATHINFO_FILENAME ), $condominio_id . '/' . $name, $check['type'], (int) $file['size'], $fracao_id, $visivel, $ocorrencia_id );
 	}
 
-	public static function registar( int $condominio_id, string $categoria, string $titulo, string $rel, string $mime, int $size, int $fracao_id = 0, bool $visivel = true ): int {
+	public static function registar( int $condominio_id, string $categoria, string $titulo, string $rel, string $mime, int $size, int $fracao_id = 0, bool $visivel = true, int $ocorrencia_id = 0 ): int {
 		$id = Db::insert(
 			'documentos',
 			array(
@@ -105,6 +107,7 @@ class Documentos {
 				'tamanho'       => $size,
 				'visivel'       => $visivel ? 1 : 0,
 				'enviado_por'   => get_current_user_id(),
+				'ocorrencia_id' => $ocorrencia_id,
 				'criado_em'     => condu_now(),
 			)
 		);
@@ -112,14 +115,33 @@ class Documentos {
 		return $id;
 	}
 
+	/**
+	 * Quem gere vê tudo. O condómino vê os documentos visíveis, gerais ou das suas
+	 * frações. Os anexos de uma ocorrência abrem-se também, pela ficha dela, a quem
+	 * a reportou, aos condóminos da fração dela e a quem os enviou, mesmo quando
+	 * não estão no arquivo do prédio (RN23). Os anexos de notas internas não têm
+	 * ocorrência associada e ficam só para a empresa.
+	 */
 	public static function pode_abrir( object $doc ): bool {
-		if ( Access::pode_gerir( (int) $doc->condominio_id ) ) {
+		$cid = (int) $doc->condominio_id;
+		if ( Access::pode_gerir( $cid ) ) {
 			return true;
 		}
-		if ( ! $doc->visivel || ! Access::e_condomino_de( (int) $doc->condominio_id ) ) {
+		if ( ! Access::e_condomino_de( $cid ) ) {
 			return false;
 		}
-		return ! $doc->fracao_id || Access::e_dono_fracao( (int) $doc->fracao_id );
+		if ( $doc->visivel && ( ! $doc->fracao_id || Access::e_dono_fracao( (int) $doc->fracao_id ) ) ) {
+			return true;
+		}
+		if ( empty( $doc->ocorrencia_id ) ) {
+			return false;
+		}
+		$o = Db::get( 'ocorrencias', (int) $doc->ocorrencia_id );
+		if ( ! $o || (int) $o->condominio_id !== $cid ) {
+			return false;
+		}
+		$eu = get_current_user_id();
+		return ( $eu && (int) $doc->enviado_por === $eu ) || Ocorrencias::e_interveniente( $o );
 	}
 
 	public static function url( int $id ): string {
@@ -260,5 +282,108 @@ class Documentos {
 			)
 		);
 		return $doc;
+	}
+
+	/* ---------------------------------------------------------------------
+	 * Recibos de quotas
+	 * ------------------------------------------------------------------ */
+
+	/**
+	 * Gera o recibo de uma quota paga e arquiva-o como documento da fração,
+	 * visível ao condómino. O número é sequencial por condomínio e nunca se
+	 * reutiliza, mesmo quando um recibo é anulado. O documento fica ligado ao
+	 * pagamento que fechou a quota (RN15: só depois da confirmação do pagamento).
+	 *
+	 * @return int ID do documento, ou 0 se não foi possível gerar.
+	 */
+	public static function emitir_recibo( int $quota_id, int $pagamento_id ): int {
+		global $wpdb;
+		$q = Db::get( 'quotas', $quota_id );
+		if ( ! $q || 'paga' !== $q->estado ) {
+			return 0;
+		}
+		$pags = Db::where( 'pagamentos', array( 'quota_id' => $quota_id, 'estado' => 'confirmado' ), 'id ASC' );
+		foreach ( $pags as $pg ) {
+			if ( (int) $pg->documento_id > 0 ) {
+				return (int) $pg->documento_id; // A quota já tem recibo em vigor.
+			}
+		}
+		$p    = Db::get( 'pagamentos', $pagamento_id );
+		$f    = Db::get( 'fracoes', (int) $q->fracao_id );
+		$cond = Db::get( 'condominios', (int) $q->condominio_id );
+		if ( ! $p || (int) $p->quota_id !== $quota_id || ! $f || ! $cond ) {
+			return 0;
+		}
+		$emp    = Db::get( 'empresas', (int) $cond->empresa_id );
+		$cdm    = Condominios::condomino_atual( (int) $f->id );
+		$t      = condu_table( 'pagamentos' );
+		$numero = 1 + (int) $wpdb->get_var( $wpdb->prepare( "SELECT MAX(recibo_numero) FROM {$t} WHERE condominio_id = %d", (int) $cond->id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$html   = condu_template(
+			'partials/recibo',
+			array(
+				'q'      => $q,
+				'f'      => $f,
+				'cond'   => $cond,
+				'emp'    => $emp,
+				'cdm'    => $cdm,
+				'pags'   => $pags,
+				'numero' => $numero,
+			)
+		);
+		$dir = Install::private_dir() . '/' . $cond->id;
+		wp_mkdir_p( $dir );
+		$name = 'recibo-' . $numero . '-' . sanitize_file_name( $f->designacao ) . '-' . $q->periodo . '-' . wp_generate_password( 6, false ) . '.html';
+		if ( false === file_put_contents( $dir . '/' . $name, $html ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+			Db::log( (int) $cond->id, 'recibo_falhou', $q->periodo . ' · fração ' . $f->designacao );
+			return 0;
+		}
+		$titulo = 'Recibo n.º ' . $numero . ' · fração ' . $f->designacao . ' · ' . Stripe::periodo_legivel( $q->periodo );
+		$doc    = self::registar( (int) $cond->id, 'fatura', $titulo, $cond->id . '/' . $name, 'text/html', strlen( $html ), (int) $f->id );
+		if ( $doc ) {
+			Db::update(
+				'pagamentos',
+				$pagamento_id,
+				array(
+					'documento_id'  => $doc,
+					'recibo_numero' => $numero,
+				)
+			);
+		}
+		return $doc;
+	}
+
+	/**
+	 * Marca um recibo como anulado: o documento fica no arquivo, com o título e o
+	 * conteúdo a indicar a anulação e o motivo, e deixa de aparecer na conta
+	 * corrente.
+	 */
+	public static function anular_recibo( int $documento_id, string $motivo ): void {
+		$doc = Db::get( 'documentos', $documento_id );
+		if ( ! $doc || 'fatura' !== $doc->categoria ) {
+			return;
+		}
+		$path  = Install::private_dir() . '/' . $doc->ficheiro;
+		$html  = is_readable( $path ) ? (string) file_get_contents( $path ) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$aviso = '<p class="anulado">Recibo anulado. ' . esc_html( $motivo ) . '</p>';
+		$tam   = (int) $doc->tamanho;
+		if ( '' !== $html && false === strpos( $html, 'Recibo anulado.' ) ) {
+			$html = preg_replace( '/<body([^>]*)>/', '<body$1>' . $aviso, $html, 1 );
+			if ( false !== file_put_contents( $path, $html ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+				$tam = strlen( $html );
+			}
+		}
+		$titulo = $doc->titulo;
+		if ( false === strpos( $titulo, '(anulado)' ) ) {
+			$titulo = mb_substr( $titulo, 0, 178 ) . ' (anulado)';
+		}
+		Db::update(
+			'documentos',
+			$documento_id,
+			array(
+				'titulo'  => $titulo,
+				'tamanho' => $tam,
+			)
+		);
+		Db::log( (int) $doc->condominio_id, 'recibo_anulado', $doc->titulo );
 	}
 }

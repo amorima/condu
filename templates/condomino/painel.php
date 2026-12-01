@@ -9,7 +9,7 @@
  */
 
 use Condu\Assembleias;
-use Condu\Db;
+use Condu\Comunicacao;
 use Condu\Frontend;
 use Condu\Ocorrencias;
 use Condu\Quotas;
@@ -32,7 +32,7 @@ $r      = Quotas::resumo( $cid );
 // Contagem e lista curta em SQL, sem carregar todas as ocorrências do prédio.
 $n_ocs  = Ocorrencias::contar_por_condominio( array( $cid ), array( 'fechada' ) )[ $cid ] ?? 0;
 $ocs    = Ocorrencias::em_curso( $cid, 5 );
-$avisos = Db::where( 'mural', array( 'condominio_id' => $cid, 'oficial' => 1 ), 'criado_em DESC', 3 );
+$avisos = Comunicacao::mural( $cid, 3, true );
 $prox_a = Assembleias::proxima( $cid );
 ?>
 <?php

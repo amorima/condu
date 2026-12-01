@@ -45,8 +45,9 @@ class Emails {
 		if ( is_wp_error( $key ) ) {
 			return false;
 		}
-		$url = network_site_url( 'wp-login.php?action=rp&key=' . $key . '&login=' . rawurlencode( $u->user_login ), 'login' );
-		return self::send( $u->user_email, 'Acesso à área do condómino', 'Bem-vindo ao CONDU', self::p( 'A empresa que administra o seu condomínio criou-lhe um acesso à área do condómino.', 'Defina a sua palavra-passe para consultar a conta corrente, pagar quotas, reportar ocorrências e ler os documentos do prédio.' ), 'Definir palavra-passe', $url );
+		// A ligação abre a vista do CONDU, não o ecrã do wp-login.php.
+		$url = Entrada::url_definir( (string) $key, $u->user_login );
+		return self::send( $u->user_email, 'Acesso à área do condómino', 'Bem-vindo ao CONDU', self::p( 'A empresa que administra o seu condomínio criou-lhe um acesso à área do condómino.', 'Defina a sua palavra-passe para consultar a conta corrente, pagar quotas, reportar ocorrências e ler os documentos do prédio. A ligação é válida durante 24 horas; depois, use «Esqueceu-se da palavra-passe?» na página de entrada.' ), 'Definir palavra-passe', $url );
 	}
 
 	public static function boas_vindas_empresa( int $empresa_id ): bool {
@@ -76,7 +77,11 @@ class Emails {
 			return false;
 		}
 		$to = self::email_fracao( (int) $q->fracao_id );
-		return $to ? self::send( $to, 'Recibo de quota', 'Pagamento recebido', self::p( 'Recebemos o pagamento da quota de ' . Stripe::periodo_legivel( $q->periodo ) . ', no valor de ' . condu_money( $q->valor_total ) . '.', 'O recibo fica disponível na conta corrente da fração.' ), 'Ver conta corrente', condu_url( array( 'vista' => 'quotas' ) ) ) : false;
+		// O recibo é gerado antes deste email (Quotas::confirmar_pagamento); se
+		// não foi possível gerá-lo, o email não o promete.
+		$recibo = Quotas::recibos( array( (int) $q->id ) );
+		$nota   = $recibo ? 'O recibo está disponível na conta corrente da fração e nos documentos.' : 'A quota está paga e o pagamento aparece na conta corrente da fração.';
+		return $to ? self::send( $to, 'Recibo de quota', 'Pagamento recebido', self::p( 'Recebemos o pagamento da quota de ' . Stripe::periodo_legivel( $q->periodo ) . ', no valor de ' . condu_money( $q->valor_total ) . '.', $nota ), 'Ver conta corrente', condu_url( array( 'vista' => 'quotas' ) ) ) : false;
 	}
 
 	public static function lembrete_quota( int $quota_id ): bool {
@@ -137,7 +142,7 @@ class Emails {
 
 	public static function aviso_mural( int $id ): int {
 		$m = Db::get( 'mural', $id );
-		if ( ! $m ) {
+		if ( ! $m || ! empty( $m->removido ) ) {
 			return 0;
 		}
 		$n = 0;

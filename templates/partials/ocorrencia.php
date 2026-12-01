@@ -24,7 +24,8 @@ $cond   = Db::get( 'condominios', $cid );
 $gestor = Access::pode_gerir( $cid );
 $rw     = Access::pode_escrever( $cid );
 $resp   = Access::e_responsavel( $cid );
-$notas  = Db::where( 'ocorrencia_notas', array( 'ocorrencia_id' => $oid ), 'criado_em ASC' );
+// As notas internas só aparecem a quem gere o condomínio.
+$notas  = Ocorrencias::notas( $oid, $gestor );
 $orcs   = Db::where( 'orcamentos', array( 'ocorrencia_id' => $oid ), 'valor ASC' );
 $desp   = Db::where( 'despesas', array( 'ocorrencia_id' => $oid ), 'data DESC' );
 $sin    = Db::first( 'sinistros', array( 'ocorrencia_id' => $oid ) );
@@ -76,8 +77,8 @@ $hide   = array( 'c' => $cid, 'ocorrencia' => $oid );
 			<h2 class="condu-h5"><?php echo condu_icon( 'relogio', 20 ); // phpcs:ignore ?>Histórico</h2>
 			<ol class="condu-timeline">
 				<?php foreach ( $notas as $n ) : ?>
-					<li>
-						<p class="condu-small condu-muted"><?php echo esc_html( Frontend::user_name( (int) $n->user_id ) . ' · ' . condu_date( $n->criado_em, true ) ); ?> <?php echo $n->estado_novo ? condu_badge( $n->estado_novo ) : ''; // phpcs:ignore ?></p>
+					<li<?php echo $n->interna ? ' class="condu-timeline__interna"' : ''; ?>>
+						<p class="condu-small condu-muted"><?php echo esc_html( Frontend::user_name( (int) $n->user_id ) . ' · ' . condu_date( $n->criado_em, true ) ); ?> <?php echo $n->estado_novo ? condu_badge( $n->estado_novo ) : ''; // phpcs:ignore ?> <?php echo $n->interna ? condu_badge( 'nota_interna' ) : ''; // phpcs:ignore ?></p>
 						<p class="condu-pre">
 						<?php
 						$txt = esc_html( $n->texto );
@@ -100,11 +101,16 @@ $hide   = array( 'c' => $cid, 'ocorrencia' => $oid );
 			</ol>
 			<?php if ( ! Access::pode_participar( $cid ) ) : ?>
 				<p class="condu-small condu-muted">A conta está em modo de consulta. Pode ler, mas não escrever.</p>
+			<?php elseif ( ! Ocorrencias::pode_comentar( $o ) ) : ?>
+				<p class="condu-small condu-muted">Só quem reportou a ocorrência, os condóminos da fração, o responsável de prédio e a empresa acrescentam notas.</p>
 			<?php else : ?>
 			<?php echo condu_form_open( 'ocorrencia_nota', $hide, true ); // phpcs:ignore ?>
 				<?php
 				echo condu_field( array( 'name' => 'texto', 'label' => 'Acrescentar nota', 'type' => 'textarea' ) ); // phpcs:ignore
-				echo condu_field( array( 'name' => 'anexo', 'label' => 'Fotografia ou documento', 'type' => 'file', 'help' => 'PDF, JPG, PNG, DOCX ou XLSX, até ' . \Condu\Documentos::limite_texto() . '.', 'attrs' => array( 'accept' => '.pdf,.jpg,.jpeg,.png,.docx,.xlsx', 'data-maxbytes' => \Condu\Documentos::limite() ) ) ); // phpcs:ignore
+				echo condu_field( array( 'name' => 'anexo', 'label' => 'Fotografia ou documento', 'type' => 'file', 'help' => 'PDF, JPG, PNG, DOCX ou XLSX, até ' . \Condu\Documentos::limite_texto() . '.' . ( $o->fracao_id ? ' Fica também nos documentos da fração.' : ' Só se abre a partir desta ocorrência.' ), 'attrs' => array( 'accept' => '.pdf,.jpg,.jpeg,.png,.docx,.xlsx', 'data-maxbytes' => \Condu\Documentos::limite() ) ) ); // phpcs:ignore
+				if ( $rw ) {
+					echo condu_field( array( 'name' => 'interna', 'label' => 'Nota interna (só a empresa vê)', 'type' => 'checkbox', 'help' => 'Não aparece aos condóminos nem segue por email. O anexo fica só no arquivo da empresa.' ) ); // phpcs:ignore
+				}
 				?>
 				<div class="condu-actions"><?php echo condu_button( 'Enviar nota', 'secundario', array( 'icon' => 'mensagem' ) ); // phpcs:ignore ?></div>
 			</form>
@@ -127,10 +133,10 @@ $hide   = array( 'c' => $cid, 'ocorrencia' => $oid );
 					$doc    = $b->documento_id ? '<a href="' . esc_url( Documentos::url( (int) $b->documento_id ) ) . '">Ver</a>' : '—';
 					$rows[] = array( esc_html( $b->fornecedor ) . ( $b->nif ? '<br><span class="condu-small condu-muted">NIF ' . esc_html( $b->nif ) . '</span>' : '' ), esc_html( condu_money( $b->valor ) ), esc_html( $b->prazo ?: '—' ), $doc, $b->escolhido ? condu_badge( 'aprovada' ) : $acao );
 				}
-				echo Frontend::table( array( 'Fornecedor', 'Valor', 'Prazo', 'Documento', '' ), $rows, 'Sem orçamentos.', array( 'num' => array( 1 ), 'ilustracao' => 'documentos' ) ); // phpcs:ignore
+				echo Frontend::table( array( 'Fornecedor', 'Valor', 'Prazo', 'Documento', 'Ações' ), $rows, 'Sem orçamentos.', array( 'num' => array( 1 ), 'ilustracao' => 'documentos' ) ); // phpcs:ignore
 				?>
 				<?php if ( $rw && ! in_array( $o->estado, array( 'concluida', 'fechada' ), true ) ) : ?>
-					<details class="condu-disclosure condu-disclosure--inline">
+					<details class="condu-disclosure condu-disclosure--inline"<?php echo condu_form_falhou( 'orcamento_adicionar', $hide ) ? ' open' : ''; ?>>
 						<summary>Acrescentar orçamento</summary>
 						<?php echo condu_form_open( 'orcamento_adicionar', $hide, true ); // phpcs:ignore ?>
 							<div class="condu-grid condu-grid--2">
@@ -143,7 +149,7 @@ $hide   = array( 'c' => $cid, 'ocorrencia' => $oid );
 							</div>
 							<?php echo condu_field( array( 'name' => 'documento', 'label' => 'Orçamento (ficheiro)', 'type' => 'file', 'help' => 'PDF, JPG, PNG, DOCX ou XLSX, até ' . \Condu\Documentos::limite_texto() . '.', 'attrs' => array( 'accept' => '.pdf,.jpg,.jpeg,.png,.docx,.xlsx', 'data-maxbytes' => \Condu\Documentos::limite() ) ) ); // phpcs:ignore ?>
 							<div class="condu-actions"><?php echo condu_button( 'Guardar orçamento', 'secundario', array( 'icon' => 'upload' ) ); // phpcs:ignore ?></div>
-						</form>
+						<?php echo condu_form_close(); // phpcs:ignore ?>
 					</details>
 				<?php endif; ?>
 			</div>

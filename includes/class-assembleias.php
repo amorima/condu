@@ -11,6 +11,15 @@ defined( 'ABSPATH' ) || exit;
 
 class Assembleias {
 
+	/**
+	 * Máximo de convocatórias enviadas por email num pedido. O envio é síncrono
+	 * (wp_mail) e tem de caber nos 30 s de execução do servidor.
+	 */
+	public const MAX_ENVIOS = 40;
+
+	/** Antecedência mínima da convocatória, em dias (Código Civil, art. 1432.º). */
+	public const ANTECEDENCIA_DIAS = 10;
+
 	public static function init(): void {
 		add_action( 'template_redirect', array( __CLASS__, 'rececao' ) );
 	}
@@ -32,16 +41,33 @@ class Assembleias {
 		$data = sanitize_text_field( $d['data'] ?? '' );
 		$ts   = strtotime( str_replace( 'T', ' ', $data ) );
 		if ( ! $ts ) {
-			return new \WP_Error( 'condu', 'Indique a data e a hora da assembleia.' );
+			return new \WP_Error( 'condu', 'Indique a data e a hora da assembleia.', array( 'campo' => 'data' ) );
+		}
+		// A data é escrita na hora local, tal como condu_now().
+		$agora = strtotime( condu_now() );
+		if ( $ts <= $agora ) {
+			return new \WP_Error( 'condu', 'A data da assembleia já passou. Indique uma data futura.', array( 'campo' => 'data' ) );
+		}
+		if ( $ts - $agora < self::ANTECEDENCIA_DIAS * DAY_IN_SECONDS && empty( $d['antecedencia_curta'] ) ) {
+			$dias = (int) floor( ( $ts - $agora ) / DAY_IN_SECONDS );
+			return new \WP_Error(
+				'condu',
+				sprintf(
+					'A assembleia é daqui a %s. O Código Civil (art. 1432.º) exige que as convocatórias sejam enviadas com pelo menos %d dias de antecedência. Escolha uma data mais tarde ou marque a confirmação de antecedência curta.',
+					0 === $dias ? 'menos de um dia' : ( 1 === $dias ? '1 dia' : $dias . ' dias' ),
+					self::ANTECEDENCIA_DIAS
+				),
+				array( 'campo' => 'data' )
+			);
 		}
 		$modalidade = 'distancia' === ( $d['modalidade'] ?? '' ) ? 'distancia' : 'presencial';
 		$meios      = ! empty( $d['meios_assegurados'] );
 		if ( 'distancia' === $modalidade && ! Condominios::pode_reuniao_distancia( $condominio_id, $meios ) ) {
-			return new \WP_Error( 'condu', 'Há condóminos sem meios para participar à distância. Marque a reunião presencial ou confirme que a empresa assegura esses meios.' );
+			return new \WP_Error( 'condu', 'Há condóminos sem meios para participar à distância. Marque a reunião presencial ou confirme que a empresa assegura esses meios.', array( 'campo' => 'meios_assegurados' ) );
 		}
 		$ot = sanitize_textarea_field( $d['ordem_trabalhos'] ?? '' );
 		if ( '' === trim( $ot ) ) {
-			return new \WP_Error( 'condu', 'A convocatória tem de indicar a ordem de trabalhos.' );
+			return new \WP_Error( 'condu', 'A convocatória tem de indicar a ordem de trabalhos.', array( 'campo' => 'ordem_trabalhos' ) );
 		}
 		$id = Db::insert(
 			'assembleias',
@@ -65,19 +91,49 @@ class Assembleias {
 	/**
 	 * Gera e envia as convocatórias. Correio eletrónico só para quem deu consentimento
 	 * registado em ata; os restantes recebem carta (RN06).
+	 *
+	 * Pode ser chamada várias vezes: cria as convocatórias que faltam e volta a
+	 * tentar as de email que ainda não seguiram. À segunda falha, a convocatória
+	 * passa a papel, para seguir por carta. Envia no máximo MAX_ENVIOS emails por
+	 * pedido, por causa do limite de 30 s.
+	 *
+	 * @return array email (enviadas agora), papel (novas em papel, incluindo as
+	 *               que passaram a papel), falhadas (falharam pela primeira vez),
+	 *               passaram_papel e por_enviar (ficaram para o pedido seguinte).
 	 */
 	public static function convocar( int $assembleia_id ): array {
 		$a   = Db::get( 'assembleias', $assembleia_id );
-		$out = array( 'email' => 0, 'papel' => 0 );
+		$out = array(
+			'email'          => 0,
+			'papel'          => 0,
+			'falhadas'       => 0,
+			'passaram_papel' => 0,
+			'por_enviar'     => 0,
+		);
 		if ( ! $a ) {
 			return $out;
 		}
-		foreach ( Condominios::condominos( (int) $a->condominio_id ) as $c ) {
-			if ( Db::first( 'convocatorias', array( 'assembleia_id' => $assembleia_id, 'condomino_id' => (int) $c->id ) ) ) {
+		$cid = (int) $a->condominio_id;
+		// Convocatórias já criadas e frações carregadas de uma vez, em mapas por id.
+		$existentes = array();
+		foreach ( Db::where( 'convocatorias', array( 'assembleia_id' => $assembleia_id ), 'id ASC' ) as $cv ) {
+			$existentes[ (int) $cv->condomino_id ] = $cv;
+		}
+		$fracoes = array();
+		foreach ( Condominios::fracoes( $cid, false ) as $f ) {
+			$fracoes[ (int) $f->id ] = $f;
+		}
+		$fila = array();
+		foreach ( Condominios::condominos( $cid ) as $c ) {
+			$cv = $existentes[ (int) $c->id ] ?? null;
+			if ( $cv ) {
+				if ( 'email' === $cv->canal && ! $cv->enviada_em ) {
+					$fila[] = $cv;
+				}
 				continue;
 			}
-			$f     = Db::get( 'fracoes', (int) $c->fracao_id );
-			$email = $c->email && $c->consent_email && $c->consent_email_ata && 'digital' === $f->canal;
+			$f     = $fracoes[ (int) $c->fracao_id ] ?? null;
+			$email = $c->email && $c->consent_email && $c->consent_email_ata && $f && 'digital' === $f->canal;
 			$id    = Db::insert(
 				'convocatorias',
 				array(
@@ -85,18 +141,53 @@ class Assembleias {
 					'condomino_id'  => (int) $c->id,
 					'canal'         => $email ? 'email' : 'papel',
 					'token'         => $email ? wp_generate_password( 40, false ) : '',
-					'enviada_em'    => $email ? null : null,
 				)
 			);
-			if ( $email && Emails::convocatoria( $id ) ) {
-				Db::update( 'convocatorias', $id, array( 'enviada_em' => condu_now() ) );
-				++$out['email'];
-			} elseif ( ! $email ) {
+			if ( ! $id ) {
+				continue;
+			}
+			if ( $email ) {
+				$fila[] = (object) array(
+					'id'         => $id,
+					'tentativas' => 0,
+				);
+			} else {
 				++$out['papel'];
 			}
 		}
+		$inicio   = microtime( true );
+		$tentados = 0;
+		foreach ( $fila as $i => $cv ) {
+			if ( $tentados >= self::MAX_ENVIOS || microtime( true ) - $inicio > 20 ) {
+				$out['por_enviar'] = count( $fila ) - $i;
+				break;
+			}
+			++$tentados;
+			if ( Emails::convocatoria( (int) $cv->id ) ) {
+				Db::update( 'convocatorias', (int) $cv->id, array( 'enviada_em' => condu_now() ) );
+				++$out['email'];
+				continue;
+			}
+			$tentativas = (int) $cv->tentativas + 1;
+			if ( $tentativas >= 2 ) {
+				// Segunda falha: segue por carta e entra na lista para imprimir (RN06).
+				Db::update(
+					'convocatorias',
+					(int) $cv->id,
+					array(
+						'canal'      => 'papel',
+						'tentativas' => $tentativas,
+					)
+				);
+				++$out['passaram_papel'];
+				++$out['papel'];
+			} else {
+				Db::update( 'convocatorias', (int) $cv->id, array( 'tentativas' => $tentativas ) );
+				++$out['falhadas'];
+			}
+		}
 		Db::update( 'assembleias', $assembleia_id, array( 'estado' => 'convocada' ) );
-		Db::log( (int) $a->condominio_id, 'convocatorias', 'email ' . $out['email'] . ' · papel ' . $out['papel'] );
+		Db::log( $cid, 'convocatorias', 'email ' . $out['email'] . ' · papel ' . $out['papel'] . ' · falhadas ' . $out['falhadas'] . ' · por enviar ' . $out['por_enviar'] );
 		return $out;
 	}
 

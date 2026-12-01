@@ -33,6 +33,7 @@ final class Plugin {
 		Frontend::init();
 		Emails::init();
 		Perfil::init();
+		Entrada::init();
 
 		if ( is_admin() ) {
 			Admin::init();
@@ -70,7 +71,9 @@ final class Plugin {
 
 	public function login_redirect( $redirect_to, $requested, $user ) {
 		if ( $user instanceof \WP_User && ! $user->has_cap( 'edit_posts' ) && ( $user->has_cap( 'condu_gerir' ) || $user->has_cap( 'condu_condomino' ) ) ) {
-			return condu_url();
+			// Uma página da área pedida antes de entrar (por exemplo, a ligação de
+			// um email) mantém-se; qualquer outro destino passa à entrada da área.
+			return Entrada::destino_seguro( (string) $requested );
 		}
 		return $redirect_to;
 	}

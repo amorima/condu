@@ -169,7 +169,11 @@ class Ocorrencias {
 		return '';
 	}
 
-	public static function nota( int $id, string $texto, string $estado = '' ): int {
+	/**
+	 * Acrescenta uma nota ao histórico. As notas internas só aparecem a quem gere
+	 * o condomínio e nunca seguem por email.
+	 */
+	public static function nota( int $id, string $texto, string $estado = '', bool $interna = false ): int {
 		return Db::insert(
 			'ocorrencia_notas',
 			array(
@@ -177,9 +181,51 @@ class Ocorrencias {
 				'user_id'       => get_current_user_id(),
 				'texto'         => sanitize_textarea_field( $texto ),
 				'estado_novo'   => $estado,
+				'interna'       => $interna ? 1 : 0,
 				'criado_em'     => condu_now(),
 			)
 		);
+	}
+
+	/**
+	 * Histórico de uma ocorrência por ordem cronológica, com as notas internas só
+	 * quando $internas for true (quem gere o condomínio).
+	 */
+	public static function notas( int $id, bool $internas = false ): array {
+		$where = array( 'ocorrencia_id' => $id );
+		if ( ! $internas ) {
+			$where['interna'] = 0;
+		}
+		return Db::where( 'ocorrencia_notas', $where, 'criado_em ASC, id ASC' );
+	}
+
+	/**
+	 * Quem reportou a ocorrência ou é condómino da fração dela, enquanto for
+	 * condómino do prédio. Pode abrir os anexos que não estão no arquivo (RN23).
+	 */
+	public static function e_interveniente( object $o, int $user_id = 0 ): bool {
+		$user_id = $user_id ?: get_current_user_id();
+		$cid     = (int) $o->condominio_id;
+		if ( ! $user_id || ! Access::e_condomino_de( $cid, $user_id ) ) {
+			return false;
+		}
+		return (int) $o->autor_user_id === $user_id || ( $o->fracao_id && Access::e_dono_fracao( (int) $o->fracao_id, $user_id ) );
+	}
+
+	/**
+	 * Pode acrescentar notas e anexos: a empresa com escrita, quem reportou, os
+	 * condóminos da fração da ocorrência e o responsável de prédio (RN09). Os
+	 * restantes vizinhos só leem.
+	 */
+	public static function pode_comentar( object $o ): bool {
+		$cid = (int) $o->condominio_id;
+		if ( Access::pode_gerir( $cid ) ) {
+			return Access::pode_escrever( $cid );
+		}
+		if ( ! Access::e_condomino_de( $cid ) ) {
+			return false;
+		}
+		return self::e_interveniente( $o ) || Access::e_responsavel( $cid );
 	}
 
 	public static function classificar( int $id, string $tipo, string $dispensa ): void {

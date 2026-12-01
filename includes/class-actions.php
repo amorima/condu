@@ -16,28 +16,46 @@ class Actions {
 	private const GESTAO = array(
 		'condominio_guardar', 'condominio_regime', 'condominio_pagamentos', 'stripe_ligar',
 		'fracao_guardar', 'fracoes_importar', 'condomino_guardar', 'fracao_transmitir',
-		'quotas_emitir', 'quota_anular', 'pagamento_manual',
+		'condomino_adicionar', 'fracao_desativar', 'fracao_reativar',
+		'quotas_emitir', 'quota_anular', 'pagamento_manual', 'pagamento_anular',
 		'ocorrencia_classificar', 'orcamento_adicionar', 'orcamento_escolher', 'despesa_adicionar',
 		'sinistro_guardar', 'assembleia_criar', 'assembleia_convocar', 'convocatoria_entregue',
 		'ata_arquivar', 'documento_enviar', 'declaracao_emitir', 'espaco_guardar',
-		'stripe_conta_teste', 'stripe_conta_teste_apagar',
+		'stripe_conta_teste', 'stripe_conta_teste_apagar', 'mural_fixar',
 	);
 
 	/** Ações de qualquer utilizador autenticado com acesso ao condomínio. */
 	private const GERAIS = array(
 		'quota_pagar', 'ocorrencia_criar', 'ocorrencia_nota', 'ocorrencia_estado', 'declaracao_pedir',
-		'canal_pedir', 'contactos_consentimento', 'mensagem_enviar', 'mural_publicar',
+		'canal_pedir', 'contactos_consentimento', 'mensagem_enviar', 'mural_publicar', 'mural_apagar',
 		'reserva_criar', 'reserva_cancelar', 'empresa_subscrever', 'empresa_cancelar', 'exportar',
 		'condominio_criar', 'pagamento_verificar',
 		'perfil_guardar', 'perfil_avatar', 'perfil_avatar_remover', 'perfil_password', 'empresa_dados_guardar',
 	);
 
+	/**
+	 * Ações públicas, também sem sessão iniciada (admin_post_nopriv): registo
+	 * da empresa, pedido de recuperação e definição da palavra-passe.
+	 */
+	private const PUBLICAS = array( 'registo_empresa', 'recuperar_password', 'definir_password' );
+
+	/** Registos de empresa por hora a partir do mesmo endereço IP (RN01). */
+	private const LIMITE_REGISTOS = 5;
+
+	/** Pedidos de recuperação da palavra-passe por hora e endereço IP. */
+	private const LIMITE_RECUPERAR = 10;
+
+	/** Tempo mínimo, em segundos, entre abrir o formulário de registo e enviá-lo. */
+	private const REGISTO_MIN_SEGUNDOS = 3;
+
 	public static function init(): void {
 		foreach ( array_merge( self::GESTAO, self::GERAIS ) as $a ) {
 			add_action( 'admin_post_condu_' . $a, array( __CLASS__, 'dispatch' ) );
 		}
-		add_action( 'admin_post_nopriv_condu_registo_empresa', array( __CLASS__, 'dispatch' ) );
-		add_action( 'admin_post_condu_registo_empresa', array( __CLASS__, 'dispatch' ) );
+		foreach ( self::PUBLICAS as $a ) {
+			add_action( 'admin_post_nopriv_condu_' . $a, array( __CLASS__, 'dispatch' ) );
+			add_action( 'admin_post_condu_' . $a, array( __CLASS__, 'dispatch' ) );
+		}
 		add_action( 'admin_post', array( __CLASS__, 'pedido_grande' ) );
 		add_action( 'admin_post_nopriv', array( __CLASS__, 'pedido_grande' ) );
 	}
@@ -66,7 +84,7 @@ class Actions {
 		if ( ! isset( $_POST['_condu_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_condu_nonce'] ) ), $action ) ) {
 			self::back( 'A sessão do formulário expirou. Tente de novo.', 'erro' );
 		}
-		if ( 'registo_empresa' !== $name && ! is_user_logged_in() ) {
+		if ( ! in_array( $name, self::PUBLICAS, true ) && ! is_user_logged_in() ) {
 			Access::deny();
 		}
 		if ( in_array( $name, self::GESTAO, true ) ) {
@@ -99,14 +117,37 @@ class Actions {
 	}
 
 	/**
-	 * Número escrito à portuguesa ("1.234,50") ou com ponto decimal ("1234.50").
+	 * Número escrito à portuguesa ("1.234,50", "12.000") ou com ponto decimal
+	 * ("1234.50"). Com $milhares a false, um ponto sem vírgula é sempre decimal,
+	 * o que serve para permilagens e percentagens ("83.333" ‰).
 	 */
-	private static function num( string $k ): float {
-		$v = str_replace( array( ' ', "\u{00A0}", '€', '%' ), '', self::str( $k ) );
+	private static function num( string $k, bool $milhares = true ): float {
+		return (float) self::normalizar_numero( self::str( $k ), $milhares );
+	}
+
+	/**
+	 * Texto de um número sem espaços nem símbolos, com ponto decimal. Os pontos
+	 * só em grupos de três algarismos e sem vírgula ("12.000", "1.234.567") são
+	 * separadores de milhares, salvo com $milhares a false ou quando o número
+	 * começa por zero ("0.500" fica 0,5).
+	 */
+	private static function normalizar_numero( string $v, bool $milhares = true ): string {
+		$v = str_replace( array( ' ', "\u{00A0}", '€', '%' ), '', trim( $v ) );
 		if ( false !== strpos( $v, ',' ) ) {
 			$v = str_replace( array( '.', ',' ), array( '', '.' ), $v );
+		} elseif ( $milhares && preg_match( '/^-?[1-9]\d{0,2}(\.\d{3})+$/', $v ) ) {
+			$v = str_replace( '.', '', $v );
 		}
-		return (float) $v;
+		return $v;
+	}
+
+	/**
+	 * Número lido de um texto (por exemplo, uma coluna de CSV), com as mesmas
+	 * regras de num(). Devolve null quando o texto não é um número.
+	 */
+	private static function numero( string $v, bool $milhares = true ): ?float {
+		$v = self::normalizar_numero( $v, $milhares );
+		return is_numeric( $v ) ? (float) $v : null;
 	}
 
 	private static function bool( string $k ): bool {
@@ -129,17 +170,110 @@ class Actions {
 	}
 
 	/**
-	 * Redireciona para a página de origem com uma mensagem.
+	 * Campo indicado num WP_Error com array( 'campo' => nome ) nos dados, para
+	 * back() o assinalar no formulário.
 	 */
-	public static function back( string $msg, string $tipo = 'sucesso', string $url = '' ): void {
+	private static function campo_de( \WP_Error $e ): string {
+		$d = $e->get_error_data();
+		return is_array( $d ) && isset( $d['campo'] ) ? (string) $d['campo'] : '';
+	}
+
+	/**
+	 * Redireciona para a página de origem com uma mensagem.
+	 *
+	 * Num erro, guarda o que foi escrito (ver guardar_formulario()) para o
+	 * formulário voltar preenchido, aberto e com o foco no campo errado.
+	 *
+	 * @param string $msg   Mensagem.
+	 * @param string $tipo  sucesso, erro, aviso ou info.
+	 * @param string $url   Endereço de regresso (por omissão, a página do formulário).
+	 * @param string $campo Nome do campo com o erro, para aria-invalid e a mensagem junto dele.
+	 */
+	public static function back( string $msg, string $tipo = 'sucesso', string $url = '', string $campo = '' ): void {
 		$url = $url ?: ( isset( $_POST['_condu_back'] ) ? esc_url_raw( wp_unslash( $_POST['_condu_back'] ) ) : condu_url() ); // phpcs:ignore
 		$url = wp_validate_redirect( $url, condu_url() );
+		if ( 'erro' === $tipo ) {
+			$url = self::guardar_formulario( $url, $msg, $campo );
+		}
 		wp_safe_redirect( condu_flash_url( $url, $msg, $tipo ) );
 		exit;
 	}
 
 	/**
-	 * Descobre o condomínio a partir do objeto do formulário, para validar permissões.
+	 * Guarda os campos enviados, já sanitizados, num transiente de 5 minutos
+	 * ligado ao utilizador (ou, sem sessão, ao endereço IP), como
+	 * condu_flash_url(). O URL leva só o identificador (condu_old) e a âncora do
+	 * formulário. Ficam de fora as palavras-passe, o nonce, os campos internos
+	 * (começados por _), a ação e os ficheiros, que o navegador nunca repõe.
+	 */
+	private static function guardar_formulario( string $url, string $msg, string $campo ): string {
+		$chave = isset( $_POST['_condu_form'] ) ? preg_replace( '/[^a-f0-9]/', '', (string) wp_unslash( $_POST['_condu_form'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		if ( '' === $chave || strlen( $chave ) > 32 ) {
+			return $url;
+		}
+		$campos = array();
+		$n      = 0;
+		foreach ( (array) wp_unslash( $_POST ) as $k => $v ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			$k = (string) $k;
+			if ( '' === $k || '_' === $k[0] || 'action' === $k || preg_match( '/pass|senha|palavra|pwd|token|nonce|cartao|cvc/i', $k ) ) {
+				continue;
+			}
+			if ( ++$n > 200 ) {
+				break;
+			}
+			$campos[ sanitize_text_field( $k ) ] = self::limpar_valor( $v );
+		}
+		// Também corre sem sessão (registo, entrada) e antes do nonce: um envio
+		// enorme não pode encher a tabela de opções. Acima do limite, o formulário
+		// volta vazio, só com a mensagem.
+		if ( strlen( (string) wp_json_encode( $campos ) ) > 64 * KB_IN_BYTES ) {
+			return $url;
+		}
+		$id = wp_generate_password( 20, false );
+		set_transient(
+			'condu_old_' . $id,
+			array(
+				'form'   => $chave,
+				'acao'   => isset( $_POST['action'] ) ? sanitize_key( wp_unslash( $_POST['action'] ) ) : '', // phpcs:ignore WordPress.Security.NonceVerification.Missing
+				'campos' => $campos,
+				'campo'  => sanitize_text_field( $campo ),
+				'msg'    => $msg,
+				'quem'   => condu_form_quem(),
+			),
+			5 * MINUTE_IN_SECONDS
+		);
+		$url = preg_replace( '/#.*$/', '', $url );
+		return add_query_arg( 'condu_old', $id, remove_query_arg( 'condu_old', $url ) ) . '#condu-f-' . $chave;
+	}
+
+	/**
+	 * Valor de um campo para guardar: texto sanitizado e curto, também dentro de
+	 * listas (até dois níveis).
+	 *
+	 * @param mixed $v     Valor enviado (já sem barras).
+	 * @param int   $nivel Profundidade atual.
+	 * @return string|array
+	 */
+	private static function limpar_valor( $v, int $nivel = 0 ) {
+		if ( is_array( $v ) ) {
+			if ( $nivel >= 2 ) {
+				return array();
+			}
+			$out = array();
+			foreach ( array_slice( $v, 0, 200, true ) as $k => $x ) {
+				$out[ sanitize_text_field( (string) $k ) ] = self::limpar_valor( $x, $nivel + 1 );
+			}
+			return $out;
+		}
+		return mb_substr( sanitize_textarea_field( (string) $v ), 0, 5000 );
+	}
+
+	/**
+	 * Descobre o condomínio a partir dos objetos do formulário, para validar
+	 * permissões. Todos os objetos enviados têm de ser do mesmo condomínio: um
+	 * campo a mais (por exemplo, uma fração do condomínio A junto com um
+	 * pagamento ou uma publicação do B) não pode servir para passar a
+	 * verificação de dispatch() e agir sobre outro condomínio (RN23).
 	 */
 	private static function condominio_de_objeto( string $name ): int {
 		$map = array(
@@ -148,39 +282,120 @@ class Actions {
 			'ocorrencia'  => 'ocorrencias',
 			'assembleia'  => 'assembleias',
 			'declaracao'  => 'declaracoes',
+			'pagamento'   => 'pagamentos',
+			'publicacao'  => 'mural',
 		);
+		$cids = array();
 		foreach ( $map as $campo => $tabela ) {
 			$id = self::int( $campo );
 			if ( $id ) {
-				$row = Db::get( $tabela, $id );
-				return $row ? (int) $row->condominio_id : 0;
+				$row    = Db::get( $tabela, $id );
+				$cids[] = $row ? (int) $row->condominio_id : 0;
 			}
 		}
 		if ( self::int( 'orcamento' ) ) {
-			$o  = Db::get( 'orcamentos', self::int( 'orcamento' ) );
-			$oc = $o ? Db::get( 'ocorrencias', (int) $o->ocorrencia_id ) : null;
-			return $oc ? (int) $oc->condominio_id : 0;
+			$o      = Db::get( 'orcamentos', self::int( 'orcamento' ) );
+			$oc     = $o ? Db::get( 'ocorrencias', (int) $o->ocorrencia_id ) : null;
+			$cids[] = $oc ? (int) $oc->condominio_id : 0;
 		}
 		if ( self::int( 'convocatoria' ) ) {
-			$cv = Db::get( 'convocatorias', self::int( 'convocatoria' ) );
-			$a  = $cv ? Db::get( 'assembleias', (int) $cv->assembleia_id ) : null;
-			return $a ? (int) $a->condominio_id : 0;
+			$cv     = Db::get( 'convocatorias', self::int( 'convocatoria' ) );
+			$a      = $cv ? Db::get( 'assembleias', (int) $cv->assembleia_id ) : null;
+			$cids[] = $a ? (int) $a->condominio_id : 0;
 		}
 		if ( self::int( 'condomino' ) ) {
-			$cd = Db::get( 'condominos', self::int( 'condomino' ) );
-			$f  = $cd ? Db::get( 'fracoes', (int) $cd->fracao_id ) : null;
-			return $f ? (int) $f->condominio_id : 0;
+			$cd     = Db::get( 'condominos', self::int( 'condomino' ) );
+			$f      = $cd ? Db::get( 'fracoes', (int) $cd->fracao_id ) : null;
+			$cids[] = $f ? (int) $f->condominio_id : 0;
 		}
-		return 0;
+		$cids = array_values( array_unique( array_filter( $cids ) ) );
+		if ( count( $cids ) > 1 ) {
+			Access::deny();
+		}
+		return $cids ? $cids[0] : 0;
 	}
 
 	/* ---------------------------------------------------------------------
 	 * Empresa
 	 * ------------------------------------------------------------------ */
 
+	/**
+	 * Endereço IP do pedido (REMOTE_ADDR, sem confiar em cabeçalhos de proxy),
+	 * ou texto vazio quando não é um IP válido.
+	 */
+	private static function ip(): string {
+		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		return false !== filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '';
+	}
+
+	/** Nome do transiente que conta os pedidos de um tipo a partir deste IP. */
+	private static function chave_limite( string $tipo ): string {
+		return 'condu_lim_' . $tipo . '_' . substr( wp_hash( self::ip() ), 0, 20 );
+	}
+
+	/** Diz se este IP já chegou ao limite de pedidos do tipo na última hora. */
+	private static function excede_limite( string $tipo, int $max ): bool {
+		$d = get_transient( self::chave_limite( $tipo ) );
+		return is_array( $d ) && (int) ( $d['n'] ?? 0 ) >= $max;
+	}
+
+	/**
+	 * Conta mais um pedido do tipo para este IP. A janela de uma hora começa no
+	 * primeiro pedido e não se prolonga com os seguintes.
+	 */
+	private static function contar_limite( string $tipo ): void {
+		$k = self::chave_limite( $tipo );
+		$d = get_transient( $k );
+		$t = time();
+		if ( ! is_array( $d ) || (int) ( $d['desde'] ?? 0 ) + HOUR_IN_SECONDS <= $t ) {
+			$d = array(
+				'n'     => 0,
+				'desde' => $t,
+			);
+		}
+		++$d['n'];
+		set_transient( $k, $d, max( 60, (int) $d['desde'] + HOUR_IN_SECONDS - $t ) );
+	}
+
+	/**
+	 * Carimbo temporal assinado do formulário de registo: hora de abertura e
+	 * assinatura com wp_hash(), para recusar envios automáticos imediatos.
+	 */
+	public static function carimbo_registo(): string {
+		$t = (string) time();
+		return $t . '.' . wp_hash( 'condu_registo|' . $t );
+	}
+
+	/**
+	 * Verifica o campo armadilha e o carimbo temporal do registo. Devolve falso
+	 * quando o envio parece automático.
+	 */
+	private static function registo_humano(): bool {
+		if ( '' !== self::str( 'website' ) ) {
+			return false;
+		}
+		$v = self::str( '_condu_t' );
+		if ( ! preg_match( '/^(\d{9,11})\.([a-f0-9]{32,64})$/', $v, $m ) ) {
+			return false;
+		}
+		if ( ! hash_equals( wp_hash( 'condu_registo|' . $m[1] ), $m[2] ) ) {
+			return false;
+		}
+		$idade = time() - (int) $m[1];
+		return $idade >= self::REGISTO_MIN_SEGUNDOS && $idade <= 2 * DAY_IN_SECONDS;
+	}
+
 	private static function a_registo_empresa(): void {
+		// RN01: proteção contra registos automáticos, com mensagens que não
+		// explicam o que falhou.
+		if ( ! self::registo_humano() ) {
+			self::back( 'Não foi possível concluir o registo. Confirme os dados e tente de novo.', 'erro' );
+		}
+		if ( self::excede_limite( 'registo', self::LIMITE_REGISTOS ) ) {
+			self::back( 'Não foi possível concluir o registo neste momento. Tente de novo mais tarde.', 'erro' );
+		}
 		if ( ! self::bool( 'termos' ) ) {
-			self::back( 'Aceite os termos e a política de privacidade para continuar.', 'erro' );
+			self::back( 'Aceite os termos e a política de privacidade para continuar.', 'erro', '', 'termos' );
 		}
 		$r = Empresas::registar(
 			array(
@@ -194,12 +409,59 @@ class Actions {
 			)
 		);
 		if ( is_wp_error( $r ) ) {
-			self::back( $r->get_error_message(), 'erro' );
+			self::back( $r->get_error_message(), 'erro', '', self::campo_de( $r ) );
 		}
+		self::contar_limite( 'registo' );
 		$e = Db::get( 'empresas', $r );
 		wp_set_current_user( (int) $e->owner_user_id );
 		wp_set_auth_cookie( (int) $e->owner_user_id );
 		self::back( 'Conta criada. Tem 30 dias de experiência.', 'sucesso', condu_url() );
+	}
+
+	/**
+	 * Pedido do email para definir uma nova palavra-passe. A mensagem é sempre a
+	 * mesma, exista ou não a conta, e mesmo depois do limite por IP (que só
+	 * deixa de enviar emails).
+	 */
+	private static function a_recuperar_password(): void {
+		$login = self::str( 'login' );
+		if ( '' === $login ) {
+			self::back( 'Indique o email ou o nome de utilizador da conta.', 'erro', Entrada::url_recuperar(), 'login' );
+		}
+		if ( ! self::excede_limite( 'recuperar', self::LIMITE_RECUPERAR ) ) {
+			self::contar_limite( 'recuperar' );
+			Entrada::recuperar( $login );
+		}
+		self::back( 'Se existir uma conta com estes dados, enviámos um email com uma ligação para definir uma nova palavra-passe. A ligação é válida durante 24 horas. Se não o receber, veja a pasta de correio não desejado.', 'info', Entrada::url_recuperar() );
+	}
+
+	/**
+	 * Define a palavra-passe com a chave do email de recuperação ou do convite.
+	 * Sem outra sessão aberta, a pessoa fica logo com sessão iniciada.
+	 */
+	private static function a_definir_password(): void {
+		$chave = preg_replace( '/[^A-Za-z0-9]/', '', self::str( '_chave' ) );
+		$login = self::str( 'conta' );
+		$user  = Entrada::definir(
+			$chave,
+			$login,
+			isset( $_POST['password'] ) ? (string) wp_unslash( $_POST['password'] ) : '', // phpcs:ignore
+			isset( $_POST['password_confirmar'] ) ? (string) wp_unslash( $_POST['password_confirmar'] ) : '' // phpcs:ignore
+		);
+		if ( is_wp_error( $user ) ) {
+			if ( 'condu_chave' === $user->get_error_code() ) {
+				self::back( $user->get_error_message(), 'erro', Entrada::url_recuperar() );
+			}
+			self::back( $user->get_error_message(), 'erro', Entrada::url_definir( $chave, $login ), self::campo_de( $user ) );
+		}
+		$atual = get_current_user_id();
+		if ( $atual && $atual !== (int) $user->ID ) {
+			self::back( 'Palavra-passe definida. Para entrar com essa conta, termine primeiro a sessão atual.', 'sucesso', condu_url() );
+		}
+		wp_set_current_user( (int) $user->ID );
+		wp_set_auth_cookie( (int) $user->ID, false, is_ssl() );
+		Db::log( 0, 'palavra_passe_definida', 'Pela ligação enviada por email.' );
+		self::back( 'Palavra-passe definida. Já tem sessão iniciada no CONDU.', 'sucesso', condu_url() );
 	}
 
 	private static function a_empresa_subscrever(): void {
@@ -373,12 +635,12 @@ class Actions {
 	 * ------------------------------------------------------------------ */
 
 	private static function dados_condominio(): array {
-		$fcr = self::num( 'fcr_pct' );
+		$fcr = self::num( 'fcr_pct', false );
 		if ( $fcr < 10 ) {
-			self::back( 'A percentagem do fundo comum de reserva não pode ser inferior a 10 %.', 'erro' );
+			self::back( 'A percentagem do fundo comum de reserva não pode ser inferior a 10 %.', 'erro', '', 'fcr_pct' );
 		}
 		if ( $fcr > 100 ) {
-			self::back( 'A percentagem do fundo comum de reserva não pode passar de 100 %.', 'erro' );
+			self::back( 'A percentagem do fundo comum de reserva não pode passar de 100 %.', 'erro', '', 'fcr_pct' );
 		}
 		return array(
 			'nome'            => self::str( 'nome' ),
@@ -404,7 +666,7 @@ class Actions {
 			$eid = self::int( 'empresa_id' );
 			$e   = $eid ? Db::get( 'empresas', $eid ) : null;
 			if ( ! $e ) {
-				self::back( 'Escolha a empresa gestora do condomínio.', 'erro', $painel );
+				self::back( 'Escolha a empresa gestora do condomínio.', 'erro', $painel, 'empresa_id' );
 			}
 		}
 		if ( ! $e ) {
@@ -416,16 +678,16 @@ class Actions {
 		$_POST['_condu_back'] = $painel; // Os erros de dados_condominio() também regressam ao painel.
 		$d = self::dados_condominio();
 		if ( '' === $d['nome'] ) {
-			self::back( 'Indique o nome do condomínio.', 'erro', $painel );
+			self::back( 'Indique o nome do condomínio.', 'erro', $painel, 'nome' );
 		}
 		if ( mb_strlen( $d['nome'] ) > 190 ) {
-			self::back( 'O nome do condomínio tem no máximo 190 caracteres.', 'erro', $painel );
+			self::back( 'O nome do condomínio tem no máximo 190 caracteres.', 'erro', $painel, 'nome' );
 		}
 		if ( '' !== $d['nif'] && 9 !== strlen( $d['nif'] ) ) {
-			self::back( 'O NIF do condomínio tem 9 algarismos.', 'erro', $painel );
+			self::back( 'O NIF do condomínio tem 9 algarismos.', 'erro', $painel, 'nif' );
 		}
 		if ( strlen( $d['iban'] ) > 34 ) {
-			self::back( 'O IBAN tem no máximo 34 caracteres.', 'erro', $painel );
+			self::back( 'O IBAN tem no máximo 34 caracteres.', 'erro', $painel, 'iban' );
 		}
 		$d['morada'] = mb_substr( $d['morada'], 0, 255 );
 		$id          = Db::insert( 'condominios', $d + array( 'empresa_id' => (int) $e->id, 'regime' => 'tradicional', 'criado_em' => condu_now() ) );
@@ -569,10 +831,18 @@ class Actions {
 		$data = array(
 			'designacao' => self::str( 'designacao' ),
 			'andar'      => self::str( 'andar' ),
-			'permilagem' => max( 0, self::num( 'permilagem' ) ),
+			'permilagem' => max( 0, self::num( 'permilagem', false ) ),
 		);
 		if ( '' === $data['designacao'] ) {
-			self::back( 'Indique a designação da fração.', 'erro' );
+			self::back( 'Indique a designação da fração.', 'erro', '', 'designacao' );
+		}
+		$atual = $id ? Db::get( 'fracoes', $id ) : null;
+		if ( $id && ( ! $atual || ! (int) $atual->ativa ) ) {
+			self::back( 'Esta fração está desativada. Reative-a antes de a editar.', 'erro' );
+		}
+		$c = $atual ? (int) $atual->condominio_id : $c;
+		if ( Condominios::fracao_por_designacao( $c, $data['designacao'], $id ) ) {
+			self::back( sprintf( 'Já existe uma fração com a designação %s neste condomínio.', $data['designacao'] ), 'erro', '', 'designacao' );
 		}
 		if ( $id ) {
 			Db::update( 'fracoes', $id, $data );
@@ -604,6 +874,13 @@ class Actions {
 
 	/**
 	 * Importação de frações por CSV: designação; permilagem; nome; email; telefone; NIF.
+	 *
+	 * Procura cada fração pela designação entre as frações ativas do condomínio:
+	 * se existir, atualiza a permilagem (quando a linha a traz) e associa o
+	 * condómino se a fração ainda não tiver nenhum; se não existir, cria-a. Assim,
+	 * importar o mesmo ficheiro duas vezes não duplica frações. Os condóminos já
+	 * associados nunca são alterados por aqui: a venda e as correções têm
+	 * formulário próprio (RN08).
 	 */
 	private static function a_fracoes_importar(): void {
 		$c    = self::int( 'c' );
@@ -614,49 +891,145 @@ class Actions {
 		if ( ! $file || UPLOAD_ERR_OK !== (int) $file['error'] || ! is_uploaded_file( $file['tmp_name'] ) || $file['size'] > 1048576 ) {
 			self::back( 'Escolha um ficheiro CSV com menos de 1 MB.', 'erro' );
 		}
-		$fh  = fopen( $file['tmp_name'], 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$fh = fopen( $file['tmp_name'], 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 		if ( ! $fh ) {
 			self::back( 'Não foi possível ler o ficheiro CSV.', 'erro' );
 		}
-		$n   = 0;
-		$sep = ';';
+		$sep   = ';';
 		$first = fgets( $fh );
 		if ( $first && substr_count( $first, ',' ) > substr_count( $first, ';' ) ) {
 			$sep = ',';
 		}
 		rewind( $fh );
-		while ( ( $row = fgetcsv( $fh, 0, $sep ) ) !== false ) {
-			$row = array_map( static fn( $v ) => trim( (string) preg_replace( '/^\xEF\xBB\xBF/', '', (string) $v ) ), $row );
-			if ( ! $row[0] || 0 === stripos( $row[0], 'design' ) ) {
+
+		// Frações ativas e respetivos condóminos, carregados uma só vez.
+		$chave      = static fn( string $d ): string => strtolower( remove_accents( trim( $d ) ) );
+		$existentes = array();
+		foreach ( Condominios::fracoes( $c ) as $f ) {
+			$existentes[ $chave( (string) $f->designacao ) ] ??= $f;
+		}
+		$ocupadas = Condominios::condominos_atuais( array_map( static fn( $f ) => (int) $f->id, $existentes ) );
+
+		$criadas   = 0;
+		$alteradas = 0;
+		$iguais    = 0;
+		$ignoradas = array();
+		$mantidos  = 0;
+		$gestao    = 0;
+		$linha     = 0;
+		while ( ( $row = fgetcsv( $fh, 0, $sep, '"', '' ) ) !== false ) {
+			++$linha;
+			$row = array_map( static fn( $v ) => trim( (string) preg_replace( '/^\xEF\xBB\xBF/', '', (string) $v ) ), (array) $row );
+			if ( '' === implode( '', $row ) || 0 === stripos( $row[0], 'design' ) ) {
+				continue; // Linha vazia ou de títulos.
+			}
+			$designacao = sanitize_text_field( $row[0] );
+			$perm_txt   = $row[1] ?? '';
+			$permilagem = '' === $perm_txt ? null : self::numero( $perm_txt, false );
+			if ( '' === $designacao || mb_strlen( $designacao ) > 40 || ( '' !== $perm_txt && ( null === $permilagem || $permilagem < 0 || $permilagem >= 100000 ) ) ) {
+				$ignoradas[] = $linha;
 				continue;
 			}
-			$fid = Db::insert(
-				'fracoes',
-				array(
-					'condominio_id' => $c,
-					'designacao'    => sanitize_text_field( $row[0] ),
-					'permilagem'    => (float) str_replace( ',', '.', $row[1] ?? '0' ),
-					'canal'         => 'presencial',
-				)
-			);
-			if ( ! $fid ) {
-				continue;
-			}
-			if ( ! empty( $row[2] ) ) {
-				Condominios::criar_condomino(
-					$fid,
+			$k     = $chave( $designacao );
+			$f     = $existentes[ $k ] ?? null;
+			$nova  = false;
+			$mudou = false;
+			if ( $f ) {
+				if ( null !== $permilagem && abs( (float) $f->permilagem - $permilagem ) > 0.0005 ) {
+					Db::update( 'fracoes', (int) $f->id, array( 'permilagem' => $permilagem ) );
+					$f->permilagem = $permilagem;
+					$mudou         = true;
+				}
+			} else {
+				$fid = Db::insert(
+					'fracoes',
 					array(
-						'nome'     => $row[2],
-						'email'    => $row[3] ?? '',
-						'telefone' => $row[4] ?? '',
-						'nif'      => $row[5] ?? '',
+						'condominio_id' => $c,
+						'designacao'    => $designacao,
+						'permilagem'    => (float) $permilagem,
+						'canal'         => 'presencial',
 					)
 				);
+				$f = $fid ? Db::get( 'fracoes', $fid ) : null;
+				if ( ! $f ) {
+					$ignoradas[] = $linha;
+					continue;
+				}
+				$existentes[ $k ] = $f;
+				$nova             = true;
 			}
-			++$n;
+			$nome = sanitize_text_field( $row[2] ?? '' );
+			if ( '' !== $nome ) {
+				$atual = $ocupadas[ (int) $f->id ] ?? null;
+				if ( $atual ) {
+					if ( 0 !== strcasecmp( remove_accents( $nome ), remove_accents( (string) $atual->nome ) ) ) {
+						++$mantidos;
+					}
+				} else {
+					$email = $row[3] ?? '';
+					$novo  = Condominios::criar_condomino(
+						(int) $f->id,
+						array(
+							'nome'     => $nome,
+							'email'    => $email,
+							'telefone' => $row[4] ?? '',
+							'nif'      => $row[5] ?? '',
+						)
+					);
+					if ( $novo ) {
+						$ocupadas[ (int) $f->id ] = (object) array( 'nome' => $nome );
+						$mudou                    = true;
+						if ( Condominios::email_de_gestao( $email ) ) {
+							++$gestao;
+						}
+					}
+				}
+			}
+			if ( $nova ) {
+				++$criadas;
+			} elseif ( $mudou ) {
+				++$alteradas;
+			} else {
+				++$iguais;
+			}
 		}
 		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions
-		self::back( sprintf( '%d frações importadas.', $n ) );
+
+		if ( ! $criadas && ! $alteradas && ! $iguais && ! $ignoradas ) {
+			self::back( 'O ficheiro não tem linhas de frações. Use uma linha por fração: designação;permilagem;nome;email;telefone;NIF.', 'erro' );
+		}
+		if ( $criadas || $alteradas ) {
+			Db::log( $c, 'fracoes_importadas', sprintf( '%d criadas, %d atualizadas, %d ignoradas.', $criadas, $alteradas, count( $ignoradas ) ) );
+		}
+		$partes = array(
+			sprintf( '%d %s', $criadas, 1 === $criadas ? 'criada' : 'criadas' ),
+			sprintf( '%d %s', $alteradas, 1 === $alteradas ? 'atualizada' : 'atualizadas' ),
+		);
+		if ( $iguais ) {
+			$partes[] = sprintf( '%d sem alterações', $iguais );
+		}
+		$n_ign = count( $ignoradas );
+		$ign   = sprintf( '%d %s', $n_ign, 1 === $n_ign ? 'ignorada' : 'ignoradas' );
+		if ( $n_ign ) {
+			$limite = 10; // Mensagem curta: as primeiras linhas chegam para encontrar o problema.
+			$lista  = implode( ', ', array_slice( $ignoradas, 0, $limite ) );
+			if ( $n_ign > $limite ) {
+				$lista .= sprintf( ' e mais %d', $n_ign - $limite );
+			}
+			$ign .= sprintf( ' (%s %s)', 1 === $n_ign ? 'linha' : 'linhas', $lista );
+		}
+		$partes[] = $ign;
+		$msg      = 'Frações: ' . implode( ', ', $partes ) . '.';
+		if ( $n_ign ) {
+			$msg .= ' Nessas linhas, confirme a designação (até 40 caracteres) e a permilagem.';
+		}
+		if ( $mantidos ) {
+			$msg .= sprintf( ' %s já %s condómino e %s; para o mudar, edite a fração ou registe a venda.', 1 === $mantidos ? '1 fração' : $mantidos . ' frações', 1 === $mantidos ? 'tinha' : 'tinham', 1 === $mantidos ? 'manteve-o' : 'mantiveram-no' );
+		}
+		if ( $gestao ) {
+			$msg .= sprintf( ' %d %s a contas de gestão da plataforma e não %s ligados às frações.', $gestao, 1 === $gestao ? 'email pertence' : 'emails pertencem', 1 === $gestao ? 'ficou' : 'ficaram' );
+		}
+		self::back( $msg, ( $n_ign || $mantidos || $gestao ) ? 'aviso' : 'sucesso' );
 	}
 
 	private static function a_condomino_guardar(): void {
@@ -668,11 +1041,11 @@ class Actions {
 		$consent = self::bool( 'consent_email' );
 		$ata     = self::str( 'consent_email_ata' );
 		if ( $consent && '' === $ata ) {
-			self::back( 'O consentimento para convocatórias por correio eletrónico tem de ficar registado em ata.', 'erro' );
+			self::back( 'O consentimento para convocatórias por correio eletrónico tem de ficar registado em ata.', 'erro', '', 'consent_email_ata' );
 		}
 		$email = sanitize_email( self::str( 'email' ) );
 		if ( '' !== self::str( 'email' ) && '' === $email ) {
-			self::back( 'Indique um endereço de correio eletrónico válido.', 'erro' );
+			self::back( 'Indique um endereço de correio eletrónico válido.', 'erro', '', 'email' );
 		}
 		// Também conta como mudança quando a conta ligada tem outro email: apanha os
 		// registos corrigidos antes da versão 0.3.1, que ficaram com a conta antiga.
@@ -726,8 +1099,11 @@ class Actions {
 	}
 
 	private static function a_fracao_transmitir(): void {
-		$fr  = Db::get( 'fracoes', self::int( 'fracao' ) );
-		$cnd = $fr ? Db::get( 'condominios', (int) $fr->condominio_id ) : null;
+		$fr = Db::get( 'fracoes', self::int( 'fracao' ) );
+		if ( ! $fr || ! (int) $fr->ativa ) {
+			self::back( 'Esta fração não existe ou está desativada.', 'erro' );
+		}
+		$cnd = Db::get( 'condominios', (int) $fr->condominio_id );
 		$rsp = $cnd ? (int) $cnd->responsavel_user_id : 0;
 		Condominios::transmitir(
 			self::int( 'fracao' ),
@@ -750,6 +1126,119 @@ class Actions {
 		self::back( $msg, 'aviso' );
 	}
 
+	/**
+	 * Associa um condómino a uma fração que não tem nenhum (por exemplo, criada
+	 * sem nome ou importada sem a coluna do condómino). Não é uma venda: para
+	 * substituir um condómino existe a transmissão (RN08).
+	 */
+	private static function a_condomino_adicionar(): void {
+		$f = Db::get( 'fracoes', self::int( 'fracao' ) );
+		if ( ! $f || ! (int) $f->ativa ) {
+			self::back( 'Esta fração não existe ou está desativada.', 'erro' );
+		}
+		if ( Condominios::condomino_atual( (int) $f->id ) ) {
+			self::back( 'Esta fração já tem condómino. Para o substituir, registe a venda da fração.', 'erro' );
+		}
+		$nome = self::str( 'nome' );
+		if ( '' === $nome ) {
+			self::back( 'Indique o nome do condómino.', 'erro', '', 'nome' );
+		}
+		// O consentimento para convocatórias por correio eletrónico só vale registado em ata (RN06).
+		$consent = self::bool( 'consent_email' );
+		$ata     = self::str( 'consent_email_ata' );
+		if ( $consent && '' === $ata ) {
+			self::back( 'O consentimento para convocatórias por correio eletrónico tem de ficar registado em ata.', 'erro', '', 'consent_email_ata' );
+		}
+		$email = sanitize_email( self::str( 'email' ) );
+		if ( '' !== self::str( 'email' ) && '' === $email ) {
+			self::back( 'Indique um endereço de correio eletrónico válido.', 'erro', '', 'email' );
+		}
+		$id = Condominios::criar_condomino(
+			(int) $f->id,
+			array(
+				'nome'              => $nome,
+				'email'             => $email,
+				'telefone'          => self::str( 'telefone' ),
+				'nif'               => self::str( 'nif' ),
+				'consent_email'     => $consent,
+				'consent_email_ata' => $consent ? $ata : '',
+				'sem_meios'         => self::bool( 'sem_meios' ),
+				'convidar'          => false, // O convite segue abaixo, também para contas que já existiam.
+			)
+		);
+		if ( ! $id ) {
+			$erro = Db::last_error();
+			self::back( 'Não foi possível associar o condómino.' . ( Access::is_admin() && $erro ? ' Erro da base de dados: ' . $erro : '' ), 'erro' );
+		}
+		if ( ! $consent && 'digital' === $f->canal ) {
+			Db::update( 'fracoes', (int) $f->id, array( 'canal' => 'presencial', 'canal_pendente' => '' ) );
+		}
+		Db::log( (int) $f->condominio_id, 'condomino_associado', sprintf( 'Fração %s: condómino #%d.', $f->designacao, $id ) );
+		$cd      = Db::get( 'condominos', $id );
+		$user_id = $cd ? (int) $cd->user_id : 0;
+		$avisos  = array();
+		if ( Condominios::email_de_gestao( $email ) ) {
+			$avisos[] = 'O email indicado pertence a uma conta de gestão da plataforma e não ficou ligado à fração. Use o email pessoal do condómino.';
+		} elseif ( self::bool( 'convidar' ) ) {
+			if ( $user_id ) {
+				Emails::convite( $user_id );
+			} else {
+				$avisos[] = 'O convite de acesso não foi enviado porque falta um email válido.';
+			}
+		}
+		$msg = sprintf( 'Condómino associado à fração %s.', $f->designacao );
+		self::back( $avisos ? $msg . ' ' . implode( ' ', $avisos ) : $msg, $avisos ? 'aviso' : 'sucesso' );
+	}
+
+	/**
+	 * Desativa uma fração criada por engano ou que deixou de existir. Só sem
+	 * quotas por pagar, para não se perder dívida. A fração deixa de contar para
+	 * as quotas, a permilagem e a subscrição (RN03), e deixa de dar acesso ao
+	 * condomínio (RN23). O histórico fica guardado e a fração pode ser reativada.
+	 */
+	private static function a_fracao_desativar(): void {
+		$f = Db::get( 'fracoes', self::int( 'fracao' ) );
+		if ( ! $f ) {
+			self::back( 'Esta fração não existe.', 'erro' );
+		}
+		if ( ! (int) $f->ativa ) {
+			self::back( sprintf( 'A fração %s já está desativada.', $f->designacao ), 'info' );
+		}
+		$divida = Quotas::por_pagar_por_fracao( array( (int) $f->id ) )[ (int) $f->id ] ?? 0;
+		if ( $divida > 0 ) {
+			self::back( sprintf( 'A fração %s tem %s em quotas por pagar. Registe o pagamento ou anule essas quotas antes de a desativar.', $f->designacao, condu_money( $divida ) ), 'erro' );
+		}
+		$cid = (int) $f->condominio_id;
+		Db::update( 'fracoes', (int) $f->id, array( 'ativa' => 0, 'canal_pendente' => '' ) );
+		Db::log( $cid, 'fracao_desativada', $f->designacao );
+		$msg = sprintf( 'Fração %s desativada. Deixa de contar para as quotas, a permilagem e a subscrição, e o condómino deixa de ter acesso por esta fração. O histórico fica guardado.', $f->designacao );
+		$cd  = Condominios::condomino_atual( (int) $f->id );
+		if ( $cd && (int) $cd->user_id && Condominios::desligar_conta( (int) $cd->user_id, $cid ) ) {
+			$msg .= ' O condómino era o responsável de prédio. Designe um novo responsável em Definições.';
+		}
+		self::back( $msg );
+	}
+
+	/**
+	 * Volta a ativar uma fração desativada, desde que não exista outra fração
+	 * ativa com a mesma designação.
+	 */
+	private static function a_fracao_reativar(): void {
+		$f = Db::get( 'fracoes', self::int( 'fracao' ) );
+		if ( ! $f ) {
+			self::back( 'Esta fração não existe.', 'erro' );
+		}
+		if ( (int) $f->ativa ) {
+			self::back( sprintf( 'A fração %s já está ativa.', $f->designacao ), 'info' );
+		}
+		if ( Condominios::fracao_por_designacao( (int) $f->condominio_id, (string) $f->designacao, (int) $f->id ) ) {
+			self::back( sprintf( 'Já existe uma fração ativa com a designação %s. Mude a designação dessa fração antes de reativar esta.', $f->designacao ), 'erro' );
+		}
+		Db::update( 'fracoes', (int) $f->id, array( 'ativa' => 1 ) );
+		Db::log( (int) $f->condominio_id, 'fracao_reativada', $f->designacao );
+		self::back( sprintf( 'Fração %s reativada. Volta a contar para as quotas, a permilagem e a subscrição.', $f->designacao ) );
+	}
+
 	/* ---------------------------------------------------------------------
 	 * Quotas e pagamentos
 	 * ------------------------------------------------------------------ */
@@ -770,9 +1259,41 @@ class Actions {
 		self::back( 'Só é possível anular quotas sem pagamentos.', 'erro' );
 	}
 
+	/**
+	 * Pagamento registado pela empresa. O valor não pode passar da dívida da
+	 * quota, salvo quando se marca que é um pagamento adiantado.
+	 */
 	private static function a_pagamento_manual(): void {
-		$id = Quotas::registar_manual( self::int( 'quota' ), self::num( 'valor' ), self::str( 'meio' ) );
-		self::back( $id ? 'Pagamento registado.' : 'Indique um valor válido.', $id ? 'sucesso' : 'erro' );
+		$q = Db::get( 'quotas', self::int( 'quota' ) );
+		if ( ! $q || in_array( $q->estado, array( 'paga', 'anulada' ), true ) ) {
+			self::back( 'Esta quota já não aceita pagamentos.', 'erro' );
+		}
+		$valor = round( self::num( 'valor' ), 2 );
+		if ( $valor <= 0 ) {
+			self::back( 'Indique um valor válido.', 'erro' );
+		}
+		$divida = Quotas::em_divida( $q );
+		if ( $valor - $divida > 0.004 && ! self::bool( 'adiantado' ) ) {
+			self::back( sprintf( 'O valor indicado (%s) é superior à dívida da quota (%s). Corrija o valor ou marque «Pagamento adiantado» se o condómino pagou a mais.', condu_money( $valor ), condu_money( $divida ) ), 'erro' );
+		}
+		$id = Quotas::registar_manual( (int) $q->id, $valor, self::str( 'meio' ) );
+		if ( ! $id ) {
+			self::back( 'Não foi possível registar o pagamento.', 'erro' );
+		}
+		$q = Db::get( 'quotas', (int) $q->id );
+		self::back( $q && 'paga' === $q->estado ? ( Quotas::recibos( array( (int) $q->id ) ) ? 'Pagamento registado. A quota ficou paga e o recibo foi arquivado nos documentos da fração.' : 'Pagamento registado. A quota ficou paga.' ) : 'Pagamento registado.' );
+	}
+
+	/**
+	 * Anula um pagamento registado à mão por engano (o condomínio é validado em
+	 * dispatch() a partir do pagamento).
+	 */
+	private static function a_pagamento_anular(): void {
+		$r = Quotas::anular_pagamento( self::int( 'pagamento' ) );
+		if ( is_wp_error( $r ) ) {
+			self::back( $r->get_error_message(), 'erro' );
+		}
+		self::back( $r );
 	}
 
 	private static function a_quota_pagar(): void {
@@ -802,8 +1323,13 @@ class Actions {
 			self::back( 'Dê um título à ocorrência.', 'erro' );
 		}
 		$fracao = self::int( 'fracao_id' );
-		if ( $fracao && ! Access::pode_gerir( $c ) && ! Access::e_dono_fracao( $fracao ) ) {
-			$fracao = 0;
+		if ( $fracao ) {
+			// A fração tem de ser deste condomínio e estar ativa; o condómino só
+			// indica as suas (RN23).
+			$fr = Db::get( 'fracoes', $fracao );
+			if ( ! $fr || (int) $fr->condominio_id !== $c || ! $fr->ativa || ( ! Access::pode_gerir( $c ) && ! Access::e_dono_fracao( $fracao ) ) ) {
+				$fracao = 0;
+			}
 		}
 		$id = Ocorrencias::criar(
 			$c,
@@ -817,7 +1343,9 @@ class Actions {
 		);
 		$file = self::file( 'anexo' );
 		if ( $file ) {
-			$doc = Documentos::upload( $file, $c, 'ocorrencia', 'Ocorrência #' . $id . ' · anexo' );
+			// Com fração, o anexo fica no arquivo dessa fração; sem fração, só se abre
+			// pela ficha da ocorrência, e não no arquivo de todo o prédio (RN23).
+			$doc = Documentos::upload( $file, $c, 'ocorrencia', 'Ocorrência #' . $id . ' · anexo', $fracao, $fracao > 0, $id );
 			if ( is_wp_error( $doc ) ) {
 				self::back( 'Ocorrência registada, mas o anexo não foi aceite: ' . $doc->get_error_message(), 'aviso', condu_url( array( 'vista' => 'ocorrencia', 'id' => $id ) ) );
 			}
@@ -834,22 +1362,39 @@ class Actions {
 		return $o;
 	}
 
+	/**
+	 * Notas e anexos: só a empresa com escrita, quem reportou, os condóminos da
+	 * fração da ocorrência e o responsável de prédio (RN09, RN23). A empresa pode
+	 * marcar a nota como interna: não aparece aos condóminos nem segue por email.
+	 */
 	private static function a_ocorrencia_nota(): void {
 		$o = self::ocorrencia_acessivel();
-		self::exigir_participacao( (int) $o->condominio_id );
+		$c = (int) $o->condominio_id;
+		self::exigir_participacao( $c );
+		if ( ! Ocorrencias::pode_comentar( $o ) ) {
+			self::back( 'Só quem reportou a ocorrência, os condóminos da fração, o responsável de prédio e a empresa podem acrescentar notas.', 'erro' );
+		}
 		if ( '' === self::text( 'texto' ) && ! self::file( 'anexo' ) ) {
 			self::back( 'Escreva a nota ou junte um ficheiro.', 'erro' );
 		}
-		$texto = self::text( 'texto' );
-		$file  = self::file( 'anexo' );
+		$interna = self::bool( 'interna' ) && Access::pode_escrever( $c );
+		$texto   = self::text( 'texto' );
+		$file    = self::file( 'anexo' );
 		if ( $file ) {
-			$doc = Documentos::upload( $file, (int) $o->condominio_id, 'ocorrencia', 'Ocorrência #' . $o->id . ' · anexo' );
+			$fracao = (int) $o->fracao_id;
+			if ( $interna ) {
+				// Sem fração nem ocorrência associadas e invisível: só a empresa o abre.
+				$doc = Documentos::upload( $file, $c, 'ocorrencia', 'Ocorrência #' . $o->id . ' · anexo interno', 0, false );
+			} else {
+				$doc = Documentos::upload( $file, $c, 'ocorrencia', 'Ocorrência #' . $o->id . ' · anexo', $fracao, $fracao > 0, (int) $o->id );
+			}
 			if ( is_wp_error( $doc ) ) {
 				self::back( $doc->get_error_message(), 'erro' );
 			}
 			$texto .= ( $texto ? "\n" : '' ) . 'Anexo: documento #' . $doc;
 		}
-		Ocorrencias::nota( (int) $o->id, $texto );
+		Ocorrencias::nota( (int) $o->id, $texto, '', $interna );
+		self::back( $interna ? 'Nota interna guardada. Só a empresa a vê.' : 'Nota acrescentada.' );
 	}
 
 	/**
@@ -876,17 +1421,21 @@ class Actions {
 	}
 
 	private static function a_orcamento_adicionar(): void {
-		$o   = self::ocorrencia_acessivel();
-		$doc = 0;
+		$o = self::ocorrencia_acessivel();
+		// Valida antes de gravar o ficheiro, para não deixar documentos soltos no arquivo.
+		if ( '' === self::str( 'fornecedor' ) ) {
+			self::back( 'Indique o fornecedor.', 'erro', '', 'fornecedor' );
+		}
+		if ( self::num( 'valor' ) <= 0 ) {
+			self::back( 'Indique o valor do orçamento.', 'erro', '', 'valor' );
+		}
+		$doc  = 0;
 		$file = self::file( 'documento' );
 		if ( $file ) {
 			$doc = Documentos::upload( $file, (int) $o->condominio_id, 'orcamento', 'Orçamento · ' . self::str( 'fornecedor' ) );
 			if ( is_wp_error( $doc ) ) {
-				self::back( $doc->get_error_message(), 'erro' );
+				self::back( $doc->get_error_message(), 'erro', '', 'documento' );
 			}
-		}
-		if ( '' === self::str( 'fornecedor' ) || self::num( 'valor' ) <= 0 ) {
-			self::back( 'Indique o fornecedor e o valor.', 'erro' );
 		}
 		Db::insert(
 			'orcamentos',
@@ -979,24 +1528,49 @@ class Actions {
 		$r = Assembleias::criar(
 			self::int( 'c' ),
 			array(
-				'tipo'              => self::str( 'tipo' ),
-				'data'              => self::str( 'data' ),
-				'local'             => self::str( 'local' ),
-				'modalidade'        => self::str( 'modalidade' ),
-				'meios_assegurados' => self::bool( 'meios_assegurados' ),
-				'link_reuniao'      => self::str( 'link_reuniao' ),
-				'ordem_trabalhos'   => self::text( 'ordem_trabalhos' ),
+				'tipo'               => self::str( 'tipo' ),
+				'data'               => self::str( 'data' ),
+				'local'              => self::str( 'local' ),
+				'modalidade'         => self::str( 'modalidade' ),
+				'meios_assegurados'  => self::bool( 'meios_assegurados' ),
+				'link_reuniao'       => self::str( 'link_reuniao' ),
+				'ordem_trabalhos'    => self::text( 'ordem_trabalhos' ),
+				'antecedencia_curta' => self::bool( 'antecedencia_curta' ),
 			)
 		);
 		if ( is_wp_error( $r ) ) {
-			self::back( $r->get_error_message(), 'erro' );
+			self::back( $r->get_error_message(), 'erro', '', self::campo_de( $r ) );
 		}
 		self::back( 'Assembleia agendada. Envie as convocatórias quando estiver pronto.' );
 	}
 
 	private static function a_assembleia_convocar(): void {
 		$r = Assembleias::convocar( self::int( 'assembleia' ) );
-		self::back( sprintf( 'Convocatórias: %d por correio eletrónico e %d em papel, para imprimir e enviar por carta registada.', $r['email'], $r['papel'] ) );
+		if ( ! array_filter( $r ) ) {
+			self::back( 'Não há convocatórias em falta: as de correio eletrónico já seguiram e as restantes estão na lista para imprimir.', 'info' );
+		}
+		$msg   = sprintf( 'Convocatórias enviadas por correio eletrónico: %d. Em papel, para imprimir e enviar por carta registada: %d.', $r['email'], $r['papel'] );
+		$tipo  = 'sucesso';
+		$extra = array();
+		if ( $r['passaram_papel'] ) {
+			$extra[] = sprintf( 'Passaram a papel depois de duas falhas de envio: %d.', $r['passaram_papel'] );
+		}
+		if ( $r['falhadas'] ) {
+			$extra[] = sprintf( 'Falhou o envio por correio eletrónico: %d. Carregue de novo em «Enviar convocatórias em falta» para tentar outra vez; à segunda falha passam a papel.', $r['falhadas'] );
+			$tipo    = 'aviso';
+		}
+		if ( $r['por_enviar'] ) {
+			$extra[] = sprintf( 'Por enviar, para não exceder o tempo do pedido: %d. Carregue de novo em «Enviar convocatórias em falta».', $r['por_enviar'] );
+			$tipo    = 'aviso';
+		}
+		// A antecedência mínima conta a partir do envio, não da criação da assembleia.
+		$a  = Db::get( 'assembleias', self::int( 'assembleia' ) );
+		$ts = $a ? strtotime( (string) $a->data ) : 0;
+		if ( $ts && $ts - strtotime( condu_now() ) < Assembleias::ANTECEDENCIA_DIAS * DAY_IN_SECONDS ) {
+			$extra[] = sprintf( 'Atenção: faltam menos de %d dias para a assembleia, a antecedência mínima exigida pelo Código Civil (art. 1432.º).', Assembleias::ANTECEDENCIA_DIAS );
+			$tipo    = 'aviso';
+		}
+		self::back( trim( $msg . ' ' . implode( ' ', $extra ) ), $tipo );
 	}
 
 	private static function a_convocatoria_entregue(): void {
@@ -1086,6 +1660,44 @@ class Actions {
 		$oficial = Access::pode_escrever( $c ) && self::bool( 'oficial' );
 		Comunicacao::publicar( $c, self::str( 'titulo' ), self::text( 'texto' ), $oficial );
 		self::back( 'Publicado no mural.' );
+	}
+
+	/**
+	 * Remove uma publicação do mural (exclusão lógica, com registo): o autor
+	 * remove a sua; a empresa com escrita remove qualquer uma. Uma empresa só de
+	 * consulta não remove, nem as suas (RN02, RN04).
+	 */
+	private static function a_mural_apagar(): void {
+		$p = Db::get( 'mural', self::int( 'publicacao' ) );
+		if ( ! $p || ! Access::pode_ver( (int) $p->condominio_id ) ) {
+			Access::deny();
+		}
+		if ( $p->removido ) {
+			self::back( 'Esta publicação já tinha sido removida.', 'info' );
+		}
+		self::exigir_participacao( (int) $p->condominio_id );
+		if ( ! Comunicacao::pode_remover( $p ) ) {
+			self::back( 'Só o autor ou a empresa podem remover esta publicação.', 'erro' );
+		}
+		Comunicacao::remover( (int) $p->id );
+		self::back( 'Publicação removida do mural.' );
+	}
+
+	/**
+	 * Fixa ou solta um aviso oficial no topo do mural. O condomínio vem da
+	 * publicação e dispatch() já confirmou que a empresa pode escrever.
+	 */
+	private static function a_mural_fixar(): void {
+		$p = Db::get( 'mural', self::int( 'publicacao' ) );
+		if ( ! $p || $p->removido ) {
+			self::back( 'A publicação já não existe.', 'erro' );
+		}
+		if ( ! $p->oficial ) {
+			self::back( 'Só os avisos oficiais podem ficar fixados no topo.', 'erro' );
+		}
+		$fixar = self::bool( 'fixar' );
+		Comunicacao::fixar( (int) $p->id, $fixar );
+		self::back( $fixar ? 'Aviso fixado no topo do mural.' : 'O aviso deixou de estar fixado.' );
 	}
 
 	private static function a_espaco_guardar(): void {
