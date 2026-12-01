@@ -1,0 +1,307 @@
+# CONDU
+
+Plugin WordPress para administrar condomínios. A empresa gestora trata dos prédios numa área privada do site. Os condóminos usam a mesma área para pagar quotas, reportar avarias e ver os documentos do prédio.
+
+É o protótipo do trabalho de grupo da UC Negócio Eletrónico e Cibersegurança, na licenciatura em Tecnologias e Desenvolvimento Web da FMAD (grupo `wp-group01`). Não está pronto para produção: há simplificações assumidas, assinaladas ao longo deste documento.
+
+- Versão 0.2.0, licença GPL-2.0-or-later
+- WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
+- Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
+
+## Índice
+
+1. [Quem usa o quê](#quem-usa-o-quê)
+2. [Instalação](#instalação)
+3. [Fluxos](#fluxos)
+4. [Pagamentos de teste com o Stripe](#pagamentos-de-teste-com-o-stripe)
+5. [Organização do código](#organização-do-código)
+6. [Limitações conhecidas](#limitações-conhecidas)
+
+## Quem usa o quê
+
+| Perfil | Quem é | Onde trabalha |
+|---|---|---|
+| Plataforma | Administrador do WordPress | wp-admin, em CONDU › Definições, Empresas e Faturação |
+| Empresa gestora | Quem administra os prédios | Área CONDU, no frontend |
+| Condómino | Proprietário de uma fração | Área CONDU, no frontend |
+
+O modelo de negócio é simples. A empresa paga à plataforma uma subscrição mensal, calculada pelo número de frações, e uma comissão de 0,5 % sobre as quotas pagas online. O dinheiro das quotas vai diretamente para a conta Stripe de cada condomínio e não passa pela plataforma.
+
+## Instalação
+
+1. Copiar a pasta para `wp-content/plugins/condu` e ativar o plugin.
+2. A ativação cria:
+   - as tabelas `{prefixo}condu_*`;
+   - os papéis "Gestor de condomínios" e "Condómino";
+   - a pasta privada `uploads/condu-private/`;
+   - três páginas: "Área CONDU" (`[condu_area]`), "Registo de empresa" (`[condu_registo]`) e "Simulador de custos" (`[condu_simulador]`).
+3. Em CONDU › Definições, rever os preços e, se for para testar pagamentos, pôr as chaves de teste do Stripe.
+
+Para desinstalar sem perder dados, basta apagar o plugin: as tabelas ficam. Só são apagadas se o `wp-config.php` tiver `define( 'CONDU_REMOVER_DADOS', true );`.
+
+## Fluxos
+
+Cada regra de negócio tem um código, de RN01 a RN23, que aparece também nos comentários do código. Para encontrar onde uma regra é aplicada:
+
+```
+grep -rn "RN14" includes templates
+```
+
+### 1. A empresa adere e experimenta
+
+```mermaid
+stateDiagram-v2
+    [*] --> experiencia: registo (RN01)
+    experiencia --> ativa: subscreve
+    experiencia --> consulta: passam 30 dias (RN02)
+    consulta --> ativa: subscreve
+    ativa --> cancelada: cancela (RN04)
+    cancelada --> ativa: subscreve
+```
+
+1. A empresa regista-se na página "Registo de empresa", com NIF, responsável e uma palavra-passe de pelo menos 10 caracteres. Não é preciso cartão.
+2. Durante 30 dias está em **experiência** e pode fazer tudo. Um alerta no topo da área mostra quantos dias faltam.
+3. Se não subscrever, a tarefa diária passa a conta a **só consulta**: vê tudo, não altera nada.
+4. Ao subscrever (mensal ou anual), passa a **ativa**. No protótipo, este passo não cobra nada.
+5. Ao cancelar, a conta volta a só consulta.
+
+Em qualquer estado, a empresa pode exportar os seus dados em CSV dentro de um ZIP. A exportação nunca fica bloqueada (RN02, RN04).
+
+### 2. Montar um condomínio
+
+1. No painel, a empresa abre **Novo condomínio** e preenche:
+   - nome, morada, NIF e IBAN;
+   - orçamento anual;
+   - fundo comum de reserva, com um mínimo de 10 % (RN11);
+   - dia de vencimento e forma de repartição (permilagem ou partes iguais).
+2. Acrescenta as frações à mão ou importa um CSV com uma fração por linha: `designação;permilagem;nome;email;telefone;NIF`.
+3. Cada fração pode ter um condómino. Se tiver email, a empresa pode enviar-lhe um convite de acesso. O condómino define a palavra-passe e entra na sua área.
+
+O administrador da plataforma não tem empresa própria. Quando cria um condomínio, escolhe no formulário a empresa gestora. Se não houver nenhuma empresa em experiência ou ativa, o formulário não aparece e surge uma ligação para o registo.
+
+### 3. Regimes de serviço e canais
+
+Cada condomínio tem um regime, que define como se fala com os condóminos.
+
+| Regime | Como funciona | Exige |
+|---|---|---|
+| Tradicional | Papel e balcão para todos | Nada |
+| Híbrido | Cada fração escolhe digital ou papel | Ata e responsável de prédio |
+| 100 % digital | Tudo pela área CONDU e por email | Ata, responsável de prédio e consentimento de cada condómino em ata |
+
+- A mudança de regime é decidida em assembleia, por isso pede a referência da ata (RN05).
+- Os regimes digital e híbrido exigem um responsável de prédio (RN09).
+- O email só serve como canal oficial quando o consentimento ficou registado em ata. Quem não deu consentimento recebe carta (RN06).
+- Uma fração que muda de canal só muda no mês seguinte. A tarefa diária aplica a mudança no início do mês (RN07).
+- Quando uma fração é vendida, o condómino anterior perde o acesso. A fração volta ao papel até o novo dono dar consentimento (RN08).
+
+### 4. Quotas
+
+```mermaid
+flowchart LR
+    A[Orçamento anual] --> B[Quota mensal por fração]
+    B --> C{Vencimento}
+    C -->|paga| D[Paga]
+    C -->|passou a data| E[Em atraso]
+    E -->|perto dos 90 dias| F[Alerta à empresa]
+    E -->|paga| D
+```
+
+- **Cálculo** (RN11): a parte base é o orçamento anual a dividir por 12, repartido pela permilagem ou em partes iguais. Soma-se a parcela do fundo de reserva, que é pelo menos 10 % da base.
+- **Emissão**: a tarefa diária emite as quotas do mês em todos os condomínios ativos e ignora as que já existem. A empresa também as pode emitir à mão no separador Quotas.
+- **Vencimento e atraso**: a quota vence no dia escolhido para o condomínio. Depois dessa data passa a "Em atraso".
+- **Alerta dos 90 dias** (RN17): quando a dívida de uma fração se aproxima dos 90 dias, a empresa recebe um aviso. O aviso tem em conta o valor do IAS definido nas definições.
+- **Pagamento ao balcão**: a empresa regista pagamentos em numerário ou transferência à mão. Ficam na conta corrente da fração como qualquer outro.
+
+### 5. Pagamento online
+
+Os pagamentos online só ficam disponíveis depois de aprovados em assembleia. A empresa ativa-os no separador Definições do condomínio e indica a ata (RN14).
+
+```mermaid
+sequenceDiagram
+    participant C as Condómino
+    participant W as CONDU
+    participant S as Stripe
+    C->>W: Pagar quota
+    W->>S: Cria sessão de Checkout na conta do condomínio
+    S-->>C: Página de pagamento (cartão, Multibanco, SEPA)
+    C->>S: Paga
+    S-->>W: Webhook, regresso ao site ou "Verificar estado"
+    W->>S: Confirma o estado da sessão
+    W->>W: Marca a quota como paga e regista a comissão
+```
+
+- **Meios**: cartão, referência Multibanco e débito direto SEPA.
+- **Para onde vai o dinheiro** (RN12): a cobrança é feita na conta Stripe ligada do condomínio.
+- **Tarifas** (RN13): a tarifa do Stripe é descontada ao condomínio e nunca somada ao valor que o condómino paga.
+- **Quando a quota fica paga** (RN15): só quando o Stripe confirma.
+  - O cartão confirma na hora.
+  - O Multibanco confirma quando a referência é paga, até 7 dias depois.
+  - O SEPA confirma cerca de 5 dias úteis depois.
+  - Até lá, a quota aparece como pendente.
+- **Como chega a confirmação**: há três caminhos.
+  - O webhook (`?rest_route=/condu/v1/stripe`).
+  - O regresso do Checkout ao site.
+  - O botão "Verificar estado". A tarefa diária também verifica os pagamentos pendentes dos últimos 14 dias, para o caso de o servidor não receber webhooks.
+- **Comissão** (RN16): cada pagamento online confirmado regista 0,5 % de comissão, faturada depois à empresa.
+
+### 6. Ocorrências, orçamentos e despesas
+
+O condómino reporta uma avaria ou um problema, com fotografias se quiser. A empresa classifica a ocorrência e acompanha-a até ao fim.
+
+```mermaid
+stateDiagram-v2
+    [*] --> aberta
+    aberta --> em_analise
+    em_analise --> aprovada: obra corrente
+    em_analise --> orcamentos
+    orcamentos --> aprovada: obra corrente
+    orcamentos --> assembleia: obra extraordinária ou inovação
+    assembleia --> aprovada
+    aprovada --> em_curso
+    em_curso --> concluida
+    concluida --> em_curso: reaberta
+    concluida --> fechada
+    aberta --> fechada
+    em_analise --> fechada
+    assembleia --> fechada
+```
+
+- As obras de conservação extraordinária e de inovação precisam de três orçamentos de fornecedores diferentes antes de irem a assembleia. A exceção é a dispensa pelo regulamento ou pela assembleia, que fica registada (RN19).
+- A empresa escolhe um dos orçamentos.
+- Cada despesa fica ligada a uma ocorrência, a um contrato ou a uma rubrica do orçamento (RN18).
+- Os sinistros com a seguradora têm um circuito próprio: participado, peritagem, aceite ou recusado, indemnizado.
+
+O condómino vê o estado das suas ocorrências e recebe um email quando o estado muda.
+
+### 7. Assembleias
+
+1. **Marcar**: a empresa marca a assembleia, presencial ou à distância. Só pode ser à distância se todos os condóminos tiverem meios para participar ou se a empresa os assegurar (RN10).
+2. **Convocar**: o plugin separa os condóminos em dois grupos (RN06).
+   - Quem tem consentimento em ata e canal digital recebe a convocatória por email, com uma ligação que regista a receção.
+   - Os outros ficam numa lista para carta. A empresa imprime as convocatórias e as etiquetas e depois marca cada carta como entregue.
+3. **Fechar**: a assembleia só fecha quando a empresa arquiva a ata assinada, com as declarações de voto anexas (RN21).
+
+### 8. Documentos e declaração de encargos
+
+- Os documentos (atas, contratos, apólices, orçamentos, recibos) ficam numa pasta privada, protegida por `.htaccess`. O download passa sempre pelo plugin, que confirma se quem pede pode ver o ficheiro (RN23).
+- O condómino pode pedir a declaração de encargos da sua fração (art. 1424.º-A do Código Civil), por exemplo antes de uma venda.
+  - O pedido tem um prazo de 10 dias (RN20).
+  - A empresa emite a declaração a partir da conta corrente.
+  - A declaração fica arquivada como documento da fração.
+
+### 9. Comunicação entre vizinhos
+
+- **Mural**: avisos do prédio. Os avisos marcados como oficiais vão também por email a quem tem esse canal.
+- **Mensagens**: conversas entre condóminos e com a empresa, dentro do condomínio.
+- **Contactos**: cada condómino decide se o seu contacto fica visível aos vizinhos. Sem autorização, não aparece (RN22).
+- **Reservas**: marcação de espaços comuns, como a sala do condomínio, com verificação de sobreposições.
+
+Cada pessoa só vê o condomínio ou os condomínios onde tem fração (RN23).
+
+### 10. Faturação da plataforma às empresas
+
+A subscrição é calculada por escalões progressivos (RN03):
+
+| Frações | Preço por fração e por mês |
+|---|---|
+| 1 a 500 | 0,30 € |
+| 501 a 2000 | 0,20 € |
+| Acima de 2000 | 0,15 € |
+
+- Há um mínimo de 19 € por mês.
+- O plano anual é faturado de uma vez e equivale a dez meses.
+- A fatura de cada mês junta a subscrição e a comissão de 0,5 % sobre as quotas pagas online nesse mês (RN16).
+- As faturas aparecem em CONDU › Faturação, no wp-admin, e em «Conta e subscrição», na área da empresa.
+
+O "Simulador de custos" mostra estas contas a quem ainda está a decidir se adere.
+
+### 11. Tarefa diária
+
+O WP-Cron corre `condu_diario` todos os dias às 06:00. A tarefa:
+
+1. aplica as mudanças de canal pedidas no mês anterior (RN07);
+2. emite as quotas do mês;
+3. marca as quotas em atraso e envia os alertas dos 90 dias (RN17);
+4. verifica no Stripe os pagamentos ainda pendentes;
+5. fatura o mês anterior às empresas;
+6. passa a só consulta as empresas cuja experiência terminou (RN02).
+
+O WP-Cron depende de visitas ao site. Num site com pouco tráfego, a tarefa pode atrasar-se. Para a correr à mão, há um botão em CONDU › Definições.
+
+## Pagamentos de teste com o Stripe
+
+O plugin fala diretamente com a API do Stripe (`Stripe-Version: 2024-06-20`) e não usa o WooCommerce. Por omissão está em modo de teste.
+
+O plugin não consegue arranjar sozinho uma conta Stripe. Alguém do grupo cria uma conta gratuita, uma vez, e o plugin trata do resto.
+
+**Uma vez, à mão**
+
+1. Criar uma conta em [stripe.com](https://stripe.com), com Portugal como país, e abrir uma sandbox. Os colegas podem ser convidados para a sandbox, o que evita partilhar chaves.
+2. Na sandbox, iniciar o Connect (perfil de plataforma).
+3. Ativar o Multibanco e o débito direto SEPA nos métodos de pagamento.
+4. Copiar a `pk_test_…` e a `sk_test_…` para CONDU › Definições e carregar em **Testar ligação ao Stripe**. A mesma página tem este guia e os dados de teste.
+
+**Em cada condomínio**
+
+1. No separador Definições, ativar os pagamentos online com uma referência de ata (RN14).
+2. Carregar em **Criar conta de teste**. O plugin cria uma conta ligada já verificada, com dados de teste do Stripe, e o dinheiro de teste passa a ir para essa conta.
+3. Quando já não for precisa, carregar em **Apagar conta de teste**.
+
+**Dados de teste**
+
+| Meio | Valor | Resultado |
+|---|---|---|
+| Cartão | `4242 4242 4242 4242`, qualquer data futura e CVC | Pago |
+| Cartão | `4000 0025 0000 3155` | Pede 3D Secure |
+| Cartão | `4000 0000 0000 0002` | Recusado |
+| SEPA | `PT50000201231234567890154` | Pago (passa por "a processar") |
+| SEPA | `PT23000201231234567890155` | Falha |
+| Multibanco | email com `succeed_immediately`, por exemplo `ana.succeed_immediately@exemplo.test` | Pago em segundos |
+| Multibanco | qualquer outro email | Pago ao fim de cerca de 3 minutos |
+
+No Multibanco, o Checkout não devolve o condómino ao site. A confirmação chega pelo webhook, pelo botão "Verificar estado" ou pela tarefa diária.
+
+**Webhook**
+
+O endereço é `https://<site>/index.php?rest_route=/condu/v1/stripe`. Se o servidor não aceitar pedidos de fora da rede da faculdade, pode usar-se a Stripe CLI numa máquina dentro da rede:
+
+```
+stripe listen --forward-to "https://<site>/index.php?rest_route=/condu/v1/stripe" --forward-connect-to "https://<site>/index.php?rest_route=/condu/v1/stripe"
+```
+
+O segredo `whsec_…` que a CLI mostra vai para CONDU › Definições.
+
+As chaves e o segredo do webhook ficam só na base de dados. Não vão para o código nem para o Git.
+
+## Organização do código
+
+```
+condu.php            Cabeçalho, constantes, autoload e ativação
+includes/            Uma classe por área (Condu\Quotas -> class-quotas.php)
+  class-actions.php  Todos os formulários, via admin-post.php
+  class-access.php   Quem pode ver e alterar o quê
+  class-stripe.php   Checkout, Connect e webhook
+  class-install.php  Esquema das tabelas, papéis e páginas
+  functions.php      Auxiliares condu_* e componentes do design system
+templates/           Ecrãs da empresa, do condómino e partes comuns
+assets/              CSS do design system, JS sem dependências, fontes locais
+```
+
+Algumas convenções:
+
+- **Formulários**: abrem com `condu_form_open( 'acao' )` e são tratados em `Actions::a_acao()`.
+- **Permissões**: verificam-se sempre no servidor, com a classe `Access`. Nunca se confia no ID que vem do formulário.
+- **Valores monetários**: ficam em `decimal(…,2)`.
+- **Esquema da base de dados**: para o alterar, muda-se `Install::schema()` e sobe-se `CONDU_DB_VERSION`.
+- **Interface**: usa os componentes `condu_button`, `condu_field`, `condu_alert`, `condu_badge`, `condu_empty`, `condu_icon` e `Frontend::hero/stat/table/tabs`, que correspondem ao Figma do projeto.
+
+O [CLAUDE.md](CLAUDE.md) tem o contexto técnico completo: arquitetura, ambiente do servidor e problemas conhecidos.
+
+## Limitações conhecidas
+
+- **Subscrição**: a subscrição de uma empresa passa-a a ativa sem cobrar nada. É uma simplificação do protótipo.
+- **Divergência com o relatório**: o relatório do grupo prevê WooCommerce para as subscrições e Dokan para os painéis das empresas. O código não usa nenhum dos dois. Falta o grupo decidir.
+- **Limites do servidor da faculdade**: o envio de ficheiros está limitado a 2 MB e a memória a 128 MB fora do wp-admin. A correção destes limites depende do administrador do servidor.
+- **Traduções**: não há. Os textos estão escritos diretamente em português europeu.
+- **Testes automáticos**: não há. Antes de publicar, testa-se à mão um formulário em cada área, no servidor real, que está numa subpasta.

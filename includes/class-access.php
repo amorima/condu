@@ -1,0 +1,129 @@
+<?php
+/**
+ * Controlo de acesso. Cada utilizador só vê o seu condomínio (RN23).
+ *
+ * @package Condu
+ */
+
+namespace Condu;
+
+defined( 'ABSPATH' ) || exit;
+
+class Access {
+
+	/**
+	 * Empresa gerida pelo utilizador (dono ou membro).
+	 */
+	public static function empresa( int $user_id = 0 ): ?object {
+		$user_id = $user_id ?: get_current_user_id();
+		if ( ! $user_id ) {
+			return null;
+		}
+		$e = Db::first( 'empresas', array( 'owner_user_id' => $user_id ) );
+		if ( $e ) {
+			return $e;
+		}
+		$m = Db::first( 'empresa_membros', array( 'user_id' => $user_id ) );
+		return $m ? Db::get( 'empresas', (int) $m->empresa_id ) : null;
+	}
+
+	public static function is_admin(): bool {
+		return current_user_can( 'condu_admin' );
+	}
+
+	/**
+	 * Condomínios que o utilizador pode gerir.
+	 */
+	public static function condominios_geridos(): array {
+		if ( self::is_admin() ) {
+			return Db::where( 'condominios', array(), 'nome ASC' );
+		}
+		$e = self::empresa();
+		return $e ? Db::where( 'condominios', array( 'empresa_id' => (int) $e->id ), 'nome ASC' ) : array();
+	}
+
+	public static function pode_gerir( int $condominio_id ): bool {
+		if ( ! $condominio_id ) {
+			return false;
+		}
+		if ( self::is_admin() ) {
+			return true;
+		}
+		$c = Db::get( 'condominios', $condominio_id );
+		$e = self::empresa();
+		return $c && $e && (int) $c->empresa_id === (int) $e->id;
+	}
+
+	/**
+	 * Escrita bloqueada quando a empresa está em modo de consulta (RN02) ou cancelada.
+	 */
+	public static function pode_escrever( int $condominio_id ): bool {
+		if ( ! self::pode_gerir( $condominio_id ) ) {
+			return false;
+		}
+		if ( self::is_admin() ) {
+			return true;
+		}
+		$e = self::empresa();
+		return $e && in_array( $e->estado, array( 'experiencia', 'ativa' ), true );
+	}
+
+	/**
+	 * Registos de condómino ativos do utilizador (uma pessoa pode ter várias frações).
+	 */
+	public static function condominos_do_utilizador( int $user_id = 0 ): array {
+		$user_id = $user_id ?: get_current_user_id();
+		return $user_id ? Db::where( 'condominos', array( 'user_id' => $user_id, 'ativo' => 1 ), 'id ASC' ) : array();
+	}
+
+	/**
+	 * Frações do utilizador como condómino.
+	 */
+	public static function fracoes_do_utilizador( int $user_id = 0 ): array {
+		$ids = array_map( static fn( $c ) => (int) $c->fracao_id, self::condominos_do_utilizador( $user_id ) );
+		return $ids ? Db::where( 'fracoes', array( 'id' => $ids ), 'designacao ASC' ) : array();
+	}
+
+	public static function condominios_do_condomino( int $user_id = 0 ): array {
+		$ids = array_values( array_unique( array_map( static fn( $f ) => (int) $f->condominio_id, self::fracoes_do_utilizador( $user_id ) ) ) );
+		return $ids ? Db::where( 'condominios', array( 'id' => $ids ), 'nome ASC' ) : array();
+	}
+
+	public static function e_condomino_de( int $condominio_id, int $user_id = 0 ): bool {
+		foreach ( self::fracoes_do_utilizador( $user_id ) as $f ) {
+			if ( (int) $f->condominio_id === $condominio_id ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public static function e_dono_fracao( int $fracao_id, int $user_id = 0 ): bool {
+		foreach ( self::fracoes_do_utilizador( $user_id ) as $f ) {
+			if ( (int) $f->id === $fracao_id ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public static function e_responsavel( int $condominio_id, int $user_id = 0 ): bool {
+		$user_id = $user_id ?: get_current_user_id();
+		$c       = Db::get( 'condominios', $condominio_id );
+		return $c && $user_id && (int) $c->responsavel_user_id === $user_id;
+	}
+
+	/**
+	 * Pode ver dados do condomínio, como gestor ou como condómino.
+	 */
+	public static function pode_ver( int $condominio_id ): bool {
+		return self::pode_gerir( $condominio_id ) || self::e_condomino_de( $condominio_id );
+	}
+
+	/**
+	 * Termina um pedido sem autorização.
+	 */
+	public static function deny(): void {
+		wp_die( esc_html__( 'Não tem permissão para esta operação.', 'condu' ), '', array( 'response' => 403 ) );
+	}
+}

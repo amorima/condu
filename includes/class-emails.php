@@ -1,0 +1,158 @@
+<?php
+/**
+ * Mensagens de correio eletrónico com a identidade do CONDU.
+ *
+ * Só se envia correio a condóminos com canal digital ou que o pediram; os outros
+ * recebem a correspondência em papel gerada pela empresa (RN06).
+ *
+ * @package Condu
+ */
+
+namespace Condu;
+
+defined( 'ABSPATH' ) || exit;
+
+class Emails {
+
+	public static function init(): void {}
+
+	public static function send( string $to, string $assunto, string $titulo, string $corpo, string $botao = '', string $url = '' ): bool {
+		if ( ! is_email( $to ) ) {
+			return false;
+		}
+		$html = condu_template(
+			'partials/email',
+			array(
+				'titulo' => $titulo,
+				'corpo'  => $corpo,
+				'botao'  => $botao,
+				'url'    => $url,
+			)
+		);
+		return (bool) wp_mail( $to, '[CONDU] ' . $assunto, $html, array( 'Content-Type: text/html; charset=UTF-8' ) );
+	}
+
+	private static function p( string ...$paras ): string {
+		return implode( '', array_map( static fn( $t ) => '<p>' . esc_html( $t ) . '</p>', $paras ) );
+	}
+
+	public static function convite( int $user_id ): bool {
+		$u = get_userdata( $user_id );
+		if ( ! $u ) {
+			return false;
+		}
+		$key = get_password_reset_key( $u );
+		if ( is_wp_error( $key ) ) {
+			return false;
+		}
+		$url = network_site_url( 'wp-login.php?action=rp&key=' . $key . '&login=' . rawurlencode( $u->user_login ), 'login' );
+		return self::send( $u->user_email, 'Acesso à área do condómino', 'Bem-vindo ao CONDU', self::p( 'A empresa que administra o seu condomínio criou-lhe um acesso à área do condómino.', 'Defina a sua palavra-passe para consultar a conta corrente, pagar quotas, reportar ocorrências e ler os documentos do prédio.' ), 'Definir palavra-passe', $url );
+	}
+
+	public static function boas_vindas_empresa( int $empresa_id ): bool {
+		$e = Db::get( 'empresas', $empresa_id );
+		return $e ? self::send( $e->email, 'Conta criada', 'A sua experiência de 30 dias começou', self::p( 'A conta de ' . $e->nome . ' está ativa até ' . condu_date( $e->trial_ends ) . ', sem cartão.', 'Comece por criar o primeiro condomínio e importar as frações.' ), 'Abrir o CONDU', condu_url() ) : false;
+	}
+
+	private static function email_fracao( int $fracao_id ): string {
+		$c = Condominios::condomino_atual( $fracao_id );
+		$f = Db::get( 'fracoes', $fracao_id );
+		if ( ! $c || ! $f || 'digital' !== $f->canal ) {
+			return '';
+		}
+		return (string) $c->email;
+	}
+
+	private static function email_empresa( int $condominio_id ): string {
+		$c = Db::get( 'condominios', $condominio_id );
+		$e = $c ? Db::get( 'empresas', (int) $c->empresa_id ) : null;
+		return $e ? (string) $e->email : '';
+	}
+
+	public static function recibo( int $quota_id, int $pagamento_id ): bool {
+		$q = Db::get( 'quotas', $quota_id );
+		$p = Db::get( 'pagamentos', $pagamento_id );
+		if ( ! $q || ! $p ) {
+			return false;
+		}
+		$to = self::email_fracao( (int) $q->fracao_id );
+		return $to ? self::send( $to, 'Recibo de quota', 'Pagamento recebido', self::p( 'Recebemos o pagamento da quota de ' . Stripe::periodo_legivel( $q->periodo ) . ', no valor de ' . condu_money( $q->valor_total ) . '.', 'O recibo fica disponível na conta corrente da fração.' ), 'Ver conta corrente', condu_url( array( 'vista' => 'quotas' ) ) ) : false;
+	}
+
+	public static function lembrete_quota( int $quota_id ): bool {
+		$q  = Db::get( 'quotas', $quota_id );
+		$to = $q ? self::email_fracao( (int) $q->fracao_id ) : '';
+		return $to ? self::send( $to, 'Quota por pagar', 'Tem uma quota em atraso', self::p( 'A quota de ' . Stripe::periodo_legivel( $q->periodo ) . ' venceu a ' . condu_date( $q->vencimento ) . ' e ainda não está paga.', 'Se já pagou por transferência, ignore esta mensagem: a empresa vai registar o pagamento.' ), 'Pagar agora', condu_url( array( 'vista' => 'quotas' ) ) ) : false;
+	}
+
+	public static function alerta_divida( int $condominio_id, object $d ): bool {
+		$to = self::email_empresa( $condominio_id );
+		$f  = Db::get( 'fracoes', (int) $d->fracao_id );
+		$c  = Db::get( 'condominios', $condominio_id );
+		return $to ? self::send( $to, 'Dívida perto dos 90 dias', 'Prazo para ação judicial', self::p( 'A fração ' . $f->designacao . ' do condomínio ' . $c->nome . ' tem ' . condu_money( $d->divida ) . ' em dívida, a primeira quota com ' . $d->dias . ' dias.', 'O Decreto-Lei n.º 268/94, art. 6.º, obriga a instaurar ação judicial no prazo de 90 dias quando a dívida iguala ou ultrapassa o IAS, salvo deliberação da assembleia em contrário.' ), 'Ver devedores', condu_url( array( 'vista' => 'condominio', 'c' => $condominio_id, 'tab' => 'quotas' ) ) ) : false;
+	}
+
+	public static function nova_ocorrencia( int $id ): bool {
+		$o  = Db::get( 'ocorrencias', $id );
+		$to = $o ? self::email_empresa( (int) $o->condominio_id ) : '';
+		return $to ? self::send( $to, 'Nova ocorrência', $o->titulo, self::p( $o->descricao ), 'Abrir ocorrência', condu_url( array( 'vista' => 'ocorrencia', 'id' => $id ) ) ) : false;
+	}
+
+	public static function estado_ocorrencia( int $id ): bool {
+		$o = Db::get( 'ocorrencias', $id );
+		if ( ! $o || ! $o->autor_user_id ) {
+			return false;
+		}
+		$u = get_userdata( (int) $o->autor_user_id );
+		if ( ! $u || $u->has_cap( 'condu_gerir' ) ) {
+			return false;
+		}
+		return self::send( $u->user_email, 'Ocorrência atualizada', $o->titulo, self::p( 'A ocorrência que reportou passou ao estado: ' . ( Ocorrencias::ESTADOS[ $o->estado ] ?? $o->estado ) . '.' ), 'Ver ocorrência', condu_url( array( 'vista' => 'ocorrencia', 'id' => $id ) ) );
+	}
+
+	public static function convocatoria( int $convocatoria_id ): bool {
+		$cv = Db::get( 'convocatorias', $convocatoria_id );
+		$cd = $cv ? Db::get( 'condominos', (int) $cv->condomino_id ) : null;
+		$a  = $cv ? Db::get( 'assembleias', (int) $cv->assembleia_id ) : null;
+		if ( ! $cv || ! $cd || ! $a ) {
+			return false;
+		}
+		$c     = Db::get( 'condominios', (int) $a->condominio_id );
+		$local = 'distancia' === $a->modalidade ? 'Reunião por videoconferência.' : 'Local: ' . $a->local . '.';
+		return self::send(
+			$cd->email,
+			'Convocatória de assembleia',
+			'Assembleia ' . ( 'extraordinaria' === $a->tipo ? 'extraordinária' : 'ordinária' ) . ' de condóminos',
+			self::p( 'Fica convocado para a assembleia do condomínio ' . $c->nome . ', a ' . condu_date( $a->data, true ) . '. ' . $local, 'Ordem de trabalhos:' ) . '<p style="white-space:pre-line">' . esc_html( $a->ordem_trabalhos ) . '</p>' . self::p( 'Ao abrir a ligação abaixo fica registada a receção desta convocatória.' ),
+			'Confirmar receção',
+			Assembleias::url_rececao( $cv->token )
+		);
+	}
+
+	public static function pedido_declaracao( int $id ): bool {
+		$d  = Db::get( 'declaracoes', $id );
+		$to = $d ? self::email_empresa( (int) $d->condominio_id ) : '';
+		return $to ? self::send( $to, 'Pedido de declaração de encargos', 'Prazo: ' . condu_date( $d->prazo ), self::p( 'Um condómino pediu a declaração de encargos da fração. O Código Civil, art. 1424.º-A, fixa o prazo máximo de dez dias.' ), 'Emitir declaração', condu_url( array( 'vista' => 'condominio', 'c' => $d->condominio_id, 'tab' => 'documentos' ) ) ) : false;
+	}
+
+	public static function aviso_mural( int $id ): int {
+		$m = Db::get( 'mural', $id );
+		if ( ! $m ) {
+			return 0;
+		}
+		$n = 0;
+		foreach ( Condominios::condominos( (int) $m->condominio_id ) as $c ) {
+			$f = Db::get( 'fracoes', (int) $c->fracao_id );
+			if ( $c->email && 'digital' === $f->canal && self::send( $c->email, 'Aviso do condomínio', $m->titulo, self::p( $m->texto ), 'Abrir mural', condu_url( array( 'vista' => 'mural' ) ) ) ) {
+				++$n;
+			}
+		}
+		return $n;
+	}
+
+	public static function nova_mensagem( int $id ): bool {
+		$m = Db::get( 'mensagens', $id );
+		$u = $m ? get_userdata( (int) $m->para_user_id ) : null;
+		return $u ? self::send( $u->user_email, 'Nova mensagem', $m->assunto ?: 'Nova mensagem', self::p( 'Recebeu uma nova mensagem na plataforma.' ), 'Ler mensagem', condu_url( array( 'vista' => 'mensagens' ) ) ) : false;
+	}
+}

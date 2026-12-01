@@ -1,0 +1,7 @@
+/* CONDU no wp-admin: só pequenos ajustes à interface do WordPress. */
+.condu-admin h1 { display: flex; align-items: center; gap: 8px; }
+.condu-admin h1::before { content: ""; width: 22px; height: 22px; border-radius: 6px; background: #1F4E79; display: inline-block; }
+.condu-admin .form-table th { width: 280px; }
+.condu-admin code { background: #EEF3F9; }
+.condu-admin .button-primary { background: #1F4E79; border-color: #1F4E79; }
+.condu-admin .button-primary:hover { background: #173B5C; border-color: #173B5C; }

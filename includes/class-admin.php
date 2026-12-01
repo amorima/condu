@@ -1,0 +1,260 @@
+<?php
+/**
+ * Administração da plataforma no wp-admin: definições, empresas e faturação.
+ *
+ * @package Condu
+ */
+
+namespace Condu;
+
+defined( 'ABSPATH' ) || exit;
+
+class Admin {
+
+	public static function init(): void {
+		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'admin_post_condu_admin_definicoes', array( __CLASS__, 'guardar' ) );
+		add_action( 'admin_post_condu_admin_empresa', array( __CLASS__, 'empresa' ) );
+		add_action( 'admin_post_condu_admin_diario', array( __CLASS__, 'diario' ) );
+		add_action( 'admin_post_condu_admin_stripe_testar', array( __CLASS__, 'stripe_testar' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( CONDU_FILE ), array( __CLASS__, 'links' ) );
+	}
+
+	public static function links( array $links ): array {
+		array_unshift( $links, '<a href="' . esc_url( admin_url( 'admin.php?page=condu' ) ) . '">Definições</a>' );
+		return $links;
+	}
+
+	public static function assets( string $hook ): void {
+		if ( false !== strpos( $hook, 'condu' ) ) {
+			wp_enqueue_style( 'condu-admin', CONDU_URL . 'assets/css/admin.css', array(), CONDU_VERSION );
+		}
+	}
+
+	public static function menu(): void {
+		$icon = 'data:image/svg+xml;base64,' . base64_encode( '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path fill="black" fill-rule="evenodd" d="M5 1h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4V5a4 4 0 0 1 4-4Zm5 4.5a2.5 2.5 0 0 0-1.2 4.7L8 14.5h4l-.8-4.3A2.5 2.5 0 0 0 10 5.5Z"/></svg>' );
+		add_menu_page( 'CONDU', 'CONDU', 'condu_admin', 'condu', array( __CLASS__, 'page_definicoes' ), $icon, 56 );
+		add_submenu_page( 'condu', 'Definições', 'Definições', 'condu_admin', 'condu', array( __CLASS__, 'page_definicoes' ) );
+		add_submenu_page( 'condu', 'Empresas', 'Empresas', 'condu_admin', 'condu-empresas', array( __CLASS__, 'page_empresas' ) );
+		add_submenu_page( 'condu', 'Faturação', 'Faturação', 'condu_admin', 'condu-faturacao', array( __CLASS__, 'page_faturacao' ) );
+	}
+
+	private static function check( string $action ): void {
+		if ( ! current_user_can( 'condu_admin' ) || ! check_admin_referer( $action ) ) {
+			Access::deny();
+		}
+	}
+
+	public static function guardar(): void {
+		self::check( 'condu_admin_definicoes' );
+		$s    = condu_settings();
+		$keys = array( 'stripe_pk_teste', 'stripe_sk_teste', 'stripe_whsec_teste', 'stripe_pk_real', 'stripe_sk_real', 'stripe_whsec_real' );
+		foreach ( $keys as $k ) {
+			$v = isset( $_POST[ $k ] ) ? sanitize_text_field( wp_unslash( $_POST[ $k ] ) ) : '';
+			if ( '' !== $v && false === strpos( $v, '•' ) ) {
+				$s[ $k ] = $v;
+			}
+			if ( ! empty( $_POST[ $k . '_limpar' ] ) ) {
+				$s[ $k ] = '';
+			}
+		}
+		$s['stripe_modo']     = ( isset( $_POST['stripe_modo'] ) && 'real' === $_POST['stripe_modo'] ) ? 'real' : 'teste';
+		$s['meios_pagamento'] = array_values( array_intersect( array_keys( Stripe::MEIOS ), array_map( 'sanitize_key', (array) wp_unslash( $_POST['meios_pagamento'] ?? array() ) ) ) );
+		foreach ( array( 'comissao_pct', 'minimo_mensal', 'preco_digital', 'preco_hibrido_digital', 'preco_presencial', 'ias' ) as $k ) {
+			$s[ $k ] = isset( $_POST[ $k ] ) ? (float) str_replace( ',', '.', sanitize_text_field( wp_unslash( $_POST[ $k ] ) ) ) : $s[ $k ];
+		}
+		$s['experiencia_dias'] = isset( $_POST['experiencia_dias'] ) ? max( 0, absint( $_POST['experiencia_dias'] ) ) : 30;
+		$s['carregar_fontes']  = empty( $_POST['carregar_fontes'] ) ? 0 : 1;
+		update_option( 'condu_settings', $s );
+		wp_safe_redirect( admin_url( 'admin.php?page=condu&guardado=1' ) );
+		exit;
+	}
+
+	public static function empresa(): void {
+		self::check( 'condu_admin_empresa' );
+		$id     = isset( $_POST['empresa'] ) ? absint( $_POST['empresa'] ) : 0;
+		$estado = isset( $_POST['estado'] ) ? sanitize_key( $_POST['estado'] ) : '';
+		if ( $id && in_array( $estado, array( 'experiencia', 'ativa', 'consulta', 'cancelada' ), true ) ) {
+			$upd = array( 'estado' => $estado );
+			if ( 'experiencia' === $estado ) {
+				$upd['trial_ends'] = wp_date( 'Y-m-d', strtotime( '+30 days', current_time( 'timestamp' ) ) );
+			}
+			Db::update( 'empresas', $id, $upd );
+		}
+		wp_safe_redirect( admin_url( 'admin.php?page=condu-empresas' ) );
+		exit;
+	}
+
+	public static function diario(): void {
+		self::check( 'condu_admin_diario' );
+		$r = Quotas::diario();
+		wp_safe_redirect( admin_url( 'admin.php?page=condu&diario=' . rawurlencode( wp_json_encode( $r ) ) ) );
+		exit;
+	}
+
+	/**
+	 * Testa as chaves e a ligação ao Stripe (GET balance). O resultado fica num
+	 * transiente do utilizador durante 5 minutos, para não passar no URL.
+	 */
+	public static function stripe_testar(): void {
+		self::check( 'condu_admin_stripe_testar' );
+		set_transient( 'condu_stripe_teste_' . get_current_user_id(), Stripe::testar_ligacao(), 5 * MINUTE_IN_SECONDS );
+		wp_safe_redirect( admin_url( 'admin.php?page=condu&stripe_teste=1' ) );
+		exit;
+	}
+
+	private static function mask( string $v ): string {
+		return $v ? substr( $v, 0, 8 ) . str_repeat( '•', 8 ) . substr( $v, -4 ) : '';
+	}
+
+	public static function page_definicoes(): void {
+		$s = condu_settings();
+		echo '<div class="wrap condu-admin"><h1>CONDU · definições</h1>';
+		if ( isset( $_GET['guardado'] ) ) { // phpcs:ignore
+			echo '<div class="notice notice-success"><p>Definições guardadas.</p></div>';
+		}
+		if ( isset( $_GET['diario'] ) ) { // phpcs:ignore
+			echo '<div class="notice notice-info"><p>Tarefas diárias executadas: <code>' . esc_html( sanitize_text_field( wp_unslash( $_GET['diario'] ) ) ) . '</code></p></div>'; // phpcs:ignore
+		}
+		if ( isset( $_GET['stripe_teste'] ) ) { // phpcs:ignore
+			$teste = get_transient( 'condu_stripe_teste_' . get_current_user_id() );
+			delete_transient( 'condu_stripe_teste_' . get_current_user_id() );
+			if ( is_array( $teste ) && 2 === count( $teste ) ) {
+				$classes = array(
+					'sucesso' => 'success',
+					'aviso'   => 'warning',
+					'erro'    => 'error',
+				);
+				echo '<div class="notice notice-' . esc_attr( $classes[ $teste[0] ] ?? 'info' ) . '"><p><strong>Teste da ligação ao Stripe.</strong> ' . esc_html( (string) $teste[1] ) . '</p></div>';
+			}
+		}
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		wp_nonce_field( 'condu_admin_definicoes' );
+		echo '<input type="hidden" name="action" value="condu_admin_definicoes">';
+
+		echo '<h2>Stripe</h2><table class="form-table"><tr><th>Modo</th><td>';
+		foreach ( array( 'teste' => 'Teste (sandbox)', 'real' => 'Produção' ) as $k => $l ) {
+			echo '<label style="margin-right:16px"><input type="radio" name="stripe_modo" value="' . esc_attr( $k ) . '"' . checked( $s['stripe_modo'], $k, false ) . '> ' . esc_html( $l ) . '</label>';
+		}
+		echo '<p class="description">Em modo de teste use os cartões da documentação do Stripe, por exemplo 4242 4242 4242 4242 com qualquer data futura e qualquer CVC. Sem conta ligada, o condomínio cobra na conta da plataforma, só para testar o fluxo.</p></td></tr>';
+		$campos = array(
+			'stripe_pk_teste'    => 'Chave publicável de teste (pk_test_…)',
+			'stripe_sk_teste'    => 'Chave secreta de teste (sk_test_…)',
+			'stripe_whsec_teste' => 'Segredo do webhook de teste (whsec_…)',
+			'stripe_pk_real'     => 'Chave publicável de produção (pk_live_…)',
+			'stripe_sk_real'     => 'Chave secreta de produção (sk_live_…)',
+			'stripe_whsec_real'  => 'Segredo do webhook de produção (whsec_…)',
+		);
+		foreach ( $campos as $k => $l ) {
+			$secret = false === strpos( $k, '_pk_' );
+			$val    = $secret ? self::mask( (string) $s[ $k ] ) : (string) $s[ $k ];
+			echo '<tr><th><label for="' . esc_attr( $k ) . '">' . esc_html( $l ) . '</label></th><td><input class="regular-text code" type="text" autocomplete="off" id="' . esc_attr( $k ) . '" name="' . esc_attr( $k ) . '" value="' . esc_attr( $val ) . '">';
+			if ( $secret && $s[ $k ] ) {
+				echo ' <label><input type="checkbox" name="' . esc_attr( $k ) . '_limpar" value="1"> apagar</label>';
+			}
+			echo '</td></tr>';
+		}
+		echo '<tr><th>Meios de pagamento</th><td>';
+		foreach ( Stripe::MEIOS as $k => $l ) {
+			list( $pct, $fixo ) = Stripe::TARIFAS[ $k ];
+			echo '<label style="display:block"><input type="checkbox" name="meios_pagamento[]" value="' . esc_attr( $k ) . '"' . checked( in_array( $k, (array) $s['meios_pagamento'], true ), true, false ) . '> ' . esc_html( $l ) . ' <span class="description">(' . esc_html( ( $pct ? number_format( $pct, 2, ',', '' ) . ' % + ' : '' ) . number_format( $fixo, 2, ',', '' ) . ' €' ) . ')</span></label>';
+		}
+		echo '<p class="description">Multibanco e débito direto SEPA têm de estar ativos no painel do Stripe da conta onde se cobra.</p></td></tr>';
+		echo '<tr><th>Endereço do webhook</th><td><code>' . esc_html( rest_url( 'condu/v1/stripe' ) ) . '</code><p class="description">Eventos: checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired. Para contas ligadas, crie o webhook como «Connected accounts».</p></td></tr>';
+		echo '</table>';
+
+		echo '<h2>Modelo de negócio</h2><table class="form-table">';
+		$num = array(
+			'comissao_pct'          => array( 'Comissão sobre quotas pagas online (%)', '' ),
+			'minimo_mensal'         => array( 'Mínimo mensal por empresa (€)', '' ),
+			'experiencia_dias'      => array( 'Dias de experiência', '' ),
+			'preco_digital'         => array( 'Preço de referência, regime digital (€/fração)', 'Simulador' ),
+			'preco_hibrido_digital' => array( 'Preço de referência, híbrido digital (€/fração)', 'Simulador' ),
+			'preco_presencial'      => array( 'Preço de referência, presencial (€/fração)', 'Simulador' ),
+			'ias'                   => array( 'Valor do IAS (€)', 'Atualize em janeiro, conforme a portaria anual.' ),
+		);
+		foreach ( $num as $k => $l ) {
+			echo '<tr><th><label for="' . esc_attr( $k ) . '">' . esc_html( $l[0] ) . '</label></th><td><input type="text" inputmode="decimal" id="' . esc_attr( $k ) . '" name="' . esc_attr( $k ) . '" value="' . esc_attr( (string) $s[ $k ] ) . '" class="small-text"> <span class="description">' . esc_html( $l[1] ) . '</span></td></tr>';
+		}
+		echo '<tr><th>Escalões</th><td>Da 1.ª à 500.ª fração: 0,30 €. Da 501.ª à 2 000.ª: 0,20 €. A partir da 2 001.ª: 0,15 €.<p class="description">Definidos no código; cada escalão aplica-se só às frações que nele cabem.</p></td></tr>';
+		echo '<tr><th>Fontes locais</th><td><label><input type="checkbox" name="carregar_fontes" value="1"' . checked( (bool) $s['carregar_fontes'], true, false ) . '> Carregar Plus Jakarta Sans e Inter a partir do plugin (sem pedidos a servidores externos)</label></td></tr>';
+		echo '</table>';
+		submit_button( 'Guardar definições' );
+		echo '</form>';
+
+		self::guia_stripe();
+
+		echo '<h2>Tarefas diárias</h2><p>Correm uma vez por dia: aplicar mudanças de canal, emitir quotas do mês, marcar atrasos, enviar lembretes, avisar dívidas perto dos 90 dias, faturar o mês anterior e terminar experiências.</p>';
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		wp_nonce_field( 'condu_admin_diario' );
+		echo '<input type="hidden" name="action" value="condu_admin_diario">';
+		submit_button( 'Executar agora', 'secondary' );
+		echo '</form>';
+		echo '<p>Páginas: <a href="' . esc_url( condu_url() ) . '">Área CONDU</a></p></div>';
+	}
+
+	/**
+	 * Botão de teste da ligação e guia para preparar o Stripe em modo de teste.
+	 */
+	private static function guia_stripe(): void {
+		$webhook = rest_url( 'condu/v1/stripe' );
+		echo '<h2>Testar o Stripe</h2>';
+		echo '<p>Confirma que as chaves guardadas são aceites e que o servidor consegue chegar a <code>api.stripe.com</code>. Guarde as definições antes de testar.</p>';
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		wp_nonce_field( 'condu_admin_stripe_testar' );
+		echo '<input type="hidden" name="action" value="condu_admin_stripe_testar">';
+		submit_button( 'Testar ligação ao Stripe', 'secondary', 'submit', false );
+		echo '</form>';
+
+		echo '<h3>Preparar o modo de teste (uma única vez)</h3><ol>';
+		echo '<li>Criar uma conta Stripe gratuita com país Portugal e abrir uma sandbox. Convidar os colegas do grupo para a sandbox, em vez de partilhar as chaves.</li>';
+		echo '<li>Na sandbox, iniciar o Connect como plataforma e aceitar a responsabilidade pelas perdas, necessária para as contas de teste que o CONDU cria.</li>';
+		echo '<li>Nos métodos de pagamento da sandbox, ativar o Multibanco e o débito direto SEPA.</li>';
+		echo '<li>Copiar a chave publicável (<code>pk_test_…</code>) e a chave secreta (<code>sk_test_…</code>) para os campos acima, guardar e carregar em «Testar ligação ao Stripe».</li>';
+		echo '<li>No separador Definições de cada condomínio, usar «Criar conta de teste» e ativar os pagamentos online com a referência da ata.</li>';
+		echo '<li>Opcional, para receber webhooks: numa máquina dentro da rede da faculdade, correr <code>' . esc_html( 'stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired --forward-to "' . $webhook . '" --forward-connect-to "' . $webhook . '"' ) . '</code> e copiar o <code>whsec_…</code> apresentado para o segredo do webhook de teste. Sem isto, os pagamentos confirmam-se no regresso do Checkout, no botão «Verificar estado» e na tarefa diária.</li>';
+		echo '</ol>';
+
+		echo '<h3>Dados de teste</h3><ul>';
+		echo '<li>Cartão aceite: <code>4242 4242 4242 4242</code>, com qualquer data futura e qualquer CVC.</li>';
+		echo '<li>Cartão com autenticação 3D Secure: <code>4000 0025 0000 3155</code>.</li>';
+		echo '<li>Cartão recusado: <code>4000 0000 0000 0002</code>.</li>';
+		echo '<li>Débito direto SEPA: o IBAN <code>PT50000201231234567890154</code> é aceite e o <code>PT23000201231234567890155</code> falha.</li>';
+		echo '<li>Multibanco: o resultado depende do email escrito no Checkout. Um email com <code>succeed_immediately</code> antes do @ (por exemplo, <code>teste.succeed_immediately@example.com</code>) fica pago em segundos; com <code>expire_immediately</code> expira; qualquer outro email fica pago ao fim de cerca de 3 minutos.</li>';
+		echo '</ul>';
+	}
+
+	public static function page_empresas(): void {
+		echo '<div class="wrap condu-admin"><h1>Empresas</h1><table class="widefat striped"><thead><tr><th>Empresa</th><th>NIF</th><th>Condomínios</th><th>Frações ativas</th><th>Subscrição</th><th>Estado</th><th>Experiência até</th><th></th></tr></thead><tbody>';
+		$rows = Db::where( 'empresas', array(), 'criado_em DESC' );
+		if ( ! $rows ) {
+			echo '<tr><td colspan="8">Ainda não há empresas registadas.</td></tr>';
+		}
+		foreach ( $rows as $e ) {
+			$n = Billing::fracoes_ativas( (int) $e->id );
+			echo '<tr><td><strong>' . esc_html( $e->nome ) . '</strong><br><span class="description">' . esc_html( $e->email ) . '</span></td><td>' . esc_html( $e->nif ) . '</td><td>' . (int) Db::count( 'condominios', array( 'empresa_id' => (int) $e->id ) ) . '</td><td>' . (int) $n . '</td><td>' . esc_html( condu_money( Billing::subscricao( $n ) ) ) . ' / mês</td><td>' . esc_html( $e->estado ) . '</td><td>' . esc_html( condu_date( $e->trial_ends ) ) . '</td><td>';
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:flex;gap:4px">';
+			wp_nonce_field( 'condu_admin_empresa' );
+			echo '<input type="hidden" name="action" value="condu_admin_empresa"><input type="hidden" name="empresa" value="' . (int) $e->id . '"><select name="estado">';
+			foreach ( array( 'experiencia', 'ativa', 'consulta', 'cancelada' ) as $st ) {
+				echo '<option value="' . esc_attr( $st ) . '"' . selected( $e->estado, $st, false ) . '>' . esc_html( $st ) . '</option>';
+			}
+			echo '</select><button class="button">Alterar</button></form></td></tr>';
+		}
+		echo '</tbody></table></div>';
+	}
+
+	public static function page_faturacao(): void {
+		echo '<div class="wrap condu-admin"><h1>Faturação</h1><p>Faturas mensais emitidas a cada empresa: subscrição por frações ativas e comissão de 0,5 % sobre as quotas pagas online.</p><table class="widefat striped"><thead><tr><th>Período</th><th>Empresa</th><th>Frações</th><th>Subscrição</th><th>Comissão</th><th>Total</th><th>Estado</th></tr></thead><tbody>';
+		$rows = Db::where( 'faturas', array(), 'periodo DESC, id DESC', 200 );
+		if ( ! $rows ) {
+			echo '<tr><td colspan="7">Sem faturas.</td></tr>';
+		}
+		foreach ( $rows as $f ) {
+			$e = Db::get( 'empresas', (int) $f->empresa_id );
+			echo '<tr><td>' . esc_html( $f->periodo ) . '</td><td>' . esc_html( $e ? $e->nome : '—' ) . '</td><td>' . (int) $f->fracoes_ativas . '</td><td>' . esc_html( condu_money( $f->valor_subscricao ) ) . '</td><td>' . esc_html( condu_money( $f->valor_comissao ) ) . '</td><td><strong>' . esc_html( condu_money( $f->valor_total ) ) . '</strong></td><td>' . esc_html( $f->estado ) . '</td></tr>';
+		}
+		echo '</tbody></table></div>';
+	}
+}

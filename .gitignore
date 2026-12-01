@@ -1,0 +1,42 @@
+# Sistema operativo e editores
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+.vscode/
+*.code-workspace
+
+# Definições locais do Claude Code (o CLAUDE.md fica no repositório)
+.claude/settings.local.json
+
+# Segredos e configuração local. As chaves do Stripe vivem na base de dados,
+# em CONDU › Definições, e nunca no repositório.
+.env
+.env.*
+wp-config.php
+*.pem
+*.key
+
+# Registos e ficheiros temporários
+*.log
+*.tmp
+*.bak
+.cache/
+
+# Dependências e artefactos, caso venham a ser usados
+node_modules/
+vendor/
+/build/
+/dist/
+*.zip
+
+# Dados de teste. Não guardar listas de condóminos reais (RGPD).
+# Exemplos fictícios podem ir para exemplos/.
+*.csv
+!exemplos/*.csv
+
+# Ambiente local de WordPress (wp-env, LocalWP)
+.wp-env.override.json
+/wordpress/

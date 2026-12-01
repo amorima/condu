@@ -1,0 +1,226 @@
+# CONDU: contexto do projeto
+
+Este ficheiro dá ao Claude Code o contexto necessário para trabalhar no plugin CONDU. Lê-o inteiro antes de mexer no código. A informação sobre o servidor foi recolhida a 29 de novembro de 2026 a partir do relatório de estado do WooCommerce e do registo de erros fatais. Se algo aqui contradisser o código, o código manda; atualiza este ficheiro.
+
+## O que é
+
+O CONDU é um plugin WordPress feito à medida para o protótipo de uma plataforma B2B2C de administração de condomínios. É um trabalho de grupo da UC Negócio Eletrónico e Cibersegurança, da licenciatura em Tecnologias e Desenvolvimento Web (TDW) da FMAD (antiga ESMAD). O grupo é o `wp-group01`.
+
+Há três perfis:
+
+- **Plataforma** (administrador do WordPress, capacidade `condu_admin`): define preços, chaves do Stripe e estados das empresas no wp-admin, em CONDU › Definições, Empresas e Faturação.
+- **Empresa gestora** (papel `condu_empresa`, capacidade `condu_gerir`): gere os seus condomínios, frações, condóminos, quotas, ocorrências, assembleias e documentos numa área privada no frontend.
+- **Condómino** (papel `condu_condomino`, capacidade `condu_condomino`): vê e paga quotas, abre ocorrências, consulta documentos e assembleias, usa o mural, as mensagens e as reservas.
+
+Modelo de negócio: a empresa paga uma subscrição mensal por escalões de frações (com mínimo mensal) e uma comissão de 0,5 % sobre as quotas pagas online. O dinheiro das quotas vai diretamente para a conta Stripe ligada de cada condomínio (Stripe Connect) e nunca passa pela plataforma.
+
+## Repositório
+
+- Pasta local: `C:\condu`
+- Remoto: `https://github.com/amorima/condu.git`, ramo `main`
+- Estado do Git: repositório iniciado, **ainda sem nenhum commit**. Todos os ficheiros estão por seguir.
+- Sem Composer, sem npm, sem passo de compilação, sem testes automáticos. O CSS e o JS são servidos tal como estão.
+- A pasta `languages/` está vazia. Os textos estão escritos diretamente em português, sem ficheiros de tradução.
+
+```
+condu.php                 Cabeçalho do plugin, constantes, autoload, ganchos de ativação
+uninstall.php             Só apaga tabelas se CONDU_REMOVER_DADOS for true no wp-config
+includes/
+  functions.php           Auxiliares globais condu_* e componentes do design system
+  class-plugin.php        Arranque: inicializa as classes, bloqueia o wp-admin a não editores
+  class-install.php       Esquema (22 tabelas), papéis, páginas, pasta privada
+  class-db.php            Acesso simples às tabelas (insert, update, get, where, first, count, log)
+  class-access.php        Permissões: empresa do utilizador, pode_gerir, pode_escrever, pode_ver
+  class-actions.php       Todos os formulários do frontend via admin-post.php
+  class-empresas.php      Registo, experiência, subscrição, cancelamento
+  class-condominios.php   Condomínios, frações, condóminos, regimes, canais
+  class-quotas.php        Emissão, conta corrente, pagamentos, atrasos, tarefa diária
+  class-billing.php       Faturação da plataforma às empresas
+  class-stripe.php        Stripe Checkout e Connect por API direta, webhook REST
+  class-ocorrencias.php   Ocorrências, orçamentos, despesas, sinistros
+  class-assembleias.php   Assembleias, convocatórias, receção, atas
+  class-documentos.php    Arquivo privado e declarações de encargos
+  class-comunicacao.php   Mural, mensagens, contactos, reservas de espaços
+  class-emails.php        Correio eletrónico com a identidade do CONDU
+  class-export.php        Exportação CSV em ZIP
+  class-frontend.php      Shortcodes, recursos, tabelas e componentes de interface
+  class-admin.php         Páginas do wp-admin
+templates/
+  login.php, registo.php, simulador.php
+  empresa/                layout, painel, condominio, conta, mensagens, ocorrencia, tab-*
+  condomino/              layout, painel, quotas, ocorrencias, documentos, assembleias, mural, mensagens, reservas, perfil
+  partials/               marca, email, mural, mensagens, ocorrencia, declaracao, convocatorias-papel, form-ocorrencia, cartoes-ocorrencia
+assets/css/               condu.css (design system), admin.css, fontes.css
+assets/js/condu.js        Confirmações, autosubmit, simulador. Sem dependências
+assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas)
+```
+
+## Arquitetura e convenções
+
+- **Namespace** `Condu`. O autoload em `condu.php` converte `Condu\Nome_Classe` em `includes/class-nome-classe.php`. Classes novas seguem essa regra.
+- **Classes estáticas** com `init()` chamado em `Plugin::__construct()`. `Admin::init()` só corre em `is_admin()`.
+- **Base de dados**: tabelas próprias `{$wpdb->prefix}condu_*`, criadas com `dbDelta` em `Install::schema()`. Usa sempre `condu_table()` e a classe `Db`. Para alterar o esquema, muda `schema()` e sobe `CONDU_DB_VERSION` em `condu.php`; `Install::maybe_upgrade()` corre em cada carregamento e reaplica o esquema quando a versão muda.
+- **Valores monetários** em `decimal(…,2)`, não em cêntimos.
+- **Formulários**: abrem com `condu_form_open( 'acao' )`, que envia para `admin-post.php` com `action=condu_acao`, nonce `_condu_nonce` e o URL de regresso em `_condu_back`. O tratamento está em `Actions::a_acao()`. Para criar uma ação nova:
+  1. acrescenta o nome a `Actions::GESTAO` (precisa de `pode_escrever` sobre o condomínio, validado em `dispatch()`) ou a `Actions::GERAIS` (só exige sessão iniciada; as permissões verificam-se dentro do método);
+  2. cria `private static function a_acao(): void`;
+  3. termina com `self::back( 'Mensagem', 'sucesso|erro|aviso|info', $url_opcional )`. Se o método não sair, `dispatch()` devolve "Guardado.".
+- **Mensagens** passam por redirecionamento em `condu_msg` e `condu_tipo` e são mostradas por `condu_flash()`.
+- **Permissões**: nunca confies no ID que vem do formulário. Usa `Access::pode_gerir()`, `pode_escrever()`, `pode_ver()`, `e_condomino_de()`, `e_dono_fracao()`. `Actions::condominio_de_objeto()` deduz o condomínio a partir do objeto (fração, quota, ocorrência, etc.) e recusa se não bater com o `c` enviado.
+- **Estados da empresa**: `experiencia` (30 dias, sem cartão), `ativa`, `consulta` (só leitura, depois da experiência), `cancelada`. Só `experiencia` e `ativa` podem escrever.
+- **Frontend**: tudo vive em três shortcodes, `[condu_area]`, `[condu_registo]` e `[condu_simulador]`, criados como páginas na ativação. Os IDs das páginas ficam em `condu_settings` (`pagina_area`, `pagina_registo`, `pagina_simulador`). A navegação usa `condu_url( array( 'vista' => …, 'c' => …, 'tab' => … ) )`.
+- **Templates** carregados com `condu_template( 'pasta/nome', $vars )`, que faz `extract()` e devolve HTML.
+- **Design system** (versão 0.2.0, estilo SaaS com o azul-marinho da marca). Usa estes componentes em vez de HTML solto. Correspondem ao Figma do projeto, mas os tokens novos da 0.2.0 ainda não foram passados para lá.
+  - `condu_button( $texto, $estilo, $attrs )`: estilos `primario`, `secundario`, `fantasma`, `perigo` e `claro` (para fundos escuros). Chaves `icon` e `icon_fim`.
+  - `condu_field( array )`: chaves `sufixo` ('€', '%') e `largo`. Os ids saem de um contador e são únicos no pedido.
+  - `condu_alert`, com ícone por tipo; `condu_badge`, incluindo `urgente`.
+  - `condu_empty( $titulo, $texto, $ilustracao, $acao_html, $compacto )`, para estados vazios com ilustração SVG (`templates/partials/ilustracao.php`).
+  - `condu_icon( $nome, $tam )`, com ícones SVG de traço em `Condu\Icons` (`includes/class-icons.php`).
+  - `condu_count( $n, $texto_sr )` e `condu_iniciais( $nome )`.
+  - `Frontend::hero( array )`: cabeçalho com gradiente, saudação, progresso, ações e indicadores (`templates/partials/hero.php`).
+  - `Frontend::stat( …, array( 'icone', 'tom' ) )`, com tom `vidro` para o hero; `Frontend::table( …, array( 'num' => índices ) )`; `Frontend::tabs( …, $icones )`.
+  - A entrada e o registo usam `condu--auth` com `templates/partials/auth-marca.php`.
+  - Os tokens semânticos estão dentro de `.condu` e a marca fica fixa em navy. `.condu--tema` faz seguir a paleta do Blocksy.
+  - Na página da área, no Blocksy, convém pôr a largura total e desligar o título da página.
+  - Depois de mudar CSS ou JS, sobe `CONDU_VERSION` para os browsers não usarem a versão em cache.
+- **Definições** em `condu_settings()`, opção `condu_settings`, com valores por omissão no próprio código.
+- **Tarefa diária** `condu_diario` (WP-Cron, 06:00) faz, por esta ordem:
+  1. aplica as mudanças de canal;
+  2. emite as quotas do mês;
+  3. marca os atrasos e envia os alertas de 90 dias;
+  4. fatura o mês anterior e trata do fim das experiências;
+  5. verifica no Stripe os pagamentos pendentes dos últimos 14 dias (`Quotas::verificar_pagamentos_stripe`, `LIMIT 50`, até 15 s). Fica em último lugar para um Stripe lento não travar o resto.
+
+  Pode correr-se à mão em CONDU › Definições, no wp-admin.
+- **Documentos privados** em `wp-content/uploads/condu-private/`, protegidos por `.htaccess`, servidos por `admin-post.php?action=condu_download` depois de verificar quem pede.
+- **Segurança**: sanitiza tudo com os auxiliares `Actions::str/text/int/num/bool/file`, escapa à saída (`esc_html`, `esc_attr`, `esc_url`), usa `$wpdb->prepare`. Os `// phpcs:ignore` existentes marcam pontos já revistos; não acrescentes mais sem razão.
+- **Estilo de código**: WordPress Coding Standards (tabs, espaços dentro de parênteses, `array()`), PHP 8.0 no mínimo, tipos nos parâmetros e retornos.
+
+## Regras de negócio
+
+As regras vêm do relatório do projeto e estão citadas no código como RN01 a RN23. Antes de alterar comportamento, procura a RN correspondente com `grep -rn "RNxx"`.
+
+| RN | Regra | Onde |
+|---|---|---|
+| RN01 | Registo da empresa gestora | `Empresas::registar`, `templates/registo.php` |
+| RN02 | 30 dias de experiência sem cartão; depois só consulta; exportação sempre disponível | `Empresas`, `Access::pode_escrever`, `Export` |
+| RN03 | Subscrição por escalões (0,30 € até 500 frações, 0,20 € até 2000, 0,15 € acima) com mínimo mensal de 19 € | `Billing::subscricao` |
+| RN04 | Cancelamento deixa a conta só de consulta, dados exportáveis | `Empresas::cancelar`, `Export` |
+| RN05 | Regime de serviço deliberado em assembleia, com ata | `Condominios::impedimentos_regime` |
+| RN06 | Correio eletrónico só com consentimento registado em ata; os outros recebem carta | `Assembleias::convocar`, `Emails` |
+| RN07 | Mudança de canal produz efeito no mês seguinte | `Condominios::pedir_canal`, `aplicar_canais_pendentes` |
+| RN08 | Venda da fração termina o condómino anterior e passa a fração ao papel | `Condominios::transmitir` |
+| RN09 | Regimes digital e híbrido exigem responsável de prédio | `Condominios::impedimentos_regime` |
+| RN10 | Assembleia à distância só se todos tiverem meios ou a empresa os assegurar | `Assembleias::criar`, `Condominios::pode_reuniao_distancia` |
+| RN11 | Fundo comum de reserva de pelo menos 10 % | `Actions::dados_condominio`, `Quotas::calcular` |
+| RN12 | Dinheiro liquidado na conta Stripe do condomínio, nunca na plataforma | `Stripe` |
+| RN13 | Tarifa do Stripe descontada ao condomínio, nunca somada ao condómino | `Stripe` |
+| RN14 | Pagamentos online só depois de aprovados em assembleia | `Actions::a_condominio_pagamentos`, `Stripe::disponivel` |
+| RN15 | Quota paga só com confirmação do Stripe | `Stripe::aplicar_sessao`, `Quotas::confirmar_pagamento` |
+| RN16 | Comissão de 0,5 % sobre quotas pagas online | `Quotas::confirmar_pagamento`, `Billing::comissao` |
+| RN17 | Aviso à empresa quando a dívida se aproxima dos 90 dias, considerando o IAS | `Quotas::alertas_90_dias` |
+| RN18 | Despesa ligada a ocorrência, contrato ou rubrica | `Ocorrencias::despesa` |
+| RN19 | Obras extraordinárias e de inovação exigem três orçamentos, salvo dispensa | `Ocorrencias::mudar_estado` |
+| RN20 | Arquivo de documentos e declaração de encargos (art. 1424.º-A do Código Civil, prazo de 10 dias) | `Documentos` |
+| RN21 | Ata assinada com declarações de voto fecha a assembleia | `Assembleias::arquivar_ata` |
+| RN22 | Contactos visíveis aos vizinhos só com autorização | `Comunicacao` |
+| RN23 | Cada utilizador só vê o seu condomínio | `Access`, `templates/condomino/layout.php` |
+
+## Pagamentos
+
+- O `class-stripe.php` fala diretamente com `https://api.stripe.com/v1/` por `wp_remote_request`, com `Stripe-Version: 2024-06-20`. **Não usa o WooCommerce nem o WooCommerce Stripe Gateway.**
+- Meios: cartão, Multibanco e débito direto SEPA. As tarifas usadas nas estimativas estão em `Stripe::TARIFAS`.
+- Chaves e segredo do webhook ficam na opção `condu_settings`, preenchidos no wp-admin. **Nunca escrevas chaves no código nem as ponhas no Git.**
+- Modo de teste por omissão (`stripe_modo = teste`). Sem conta ligada, em teste, cobra na conta da plataforma para se poder experimentar o fluxo.
+- **Conta ligada de teste**: `Stripe::criar_conta_teste()` só corre em modo de teste e com uma chave `sk_test_`. Cria uma conta `type=custom` (PT, individual), já verificada com os dados de teste oficiais do Stripe.
+  - Com `type=custom`, as tarifas das cobranças diretas são pagas pela conta ligada, o que mantém a RN13.
+  - Só serve para testes. Em produção usa-se `ligar_conta()` (onboarding pelo Stripe).
+  - `apagar_conta_teste()` só apaga contas com `metadata[condu_teste]=1`.
+  - O botão está no separador Definições do condomínio, em `#pagamentos`.
+- **Confirmação sem webhook**: há três caminhos, que passam todos por `Stripe::verificar_pagamento()` (RN15).
+  - o regresso do Checkout (`regresso()`);
+  - o botão «Verificar estado» do condómino (ação `pagamento_verificar`);
+  - a tarefa diária.
+- **Sessões de Checkout**: `Stripe::expirar_sessao()` fecha a sessão anterior antes de abrir outra e também quando o condómino cancela, para nunca haver duas sessões pagáveis da mesma quota.
+- **Webhook**: rota REST `condu/v1/stripe`. Como o site está com ligações permanentes simples, o endereço real é `https://trabalhos.esmad.ipp.pt/~tdw/26-27/nec/wp-group01/index.php?rest_route=/condu/v1/stripe`.
+  - Ainda não se confirmou se o servidor aceita pedidos vindos de fora da rede da faculdade. Se não aceitar, usa a Stripe CLI (`stripe listen --forward-to … --forward-connect-to …`) numa máquina dentro da rede, ou confia nos três caminhos acima.
+  - Só há um segredo de webhook: chega para a CLI, mas não para dois endpoints configurados no painel.
+- **Testar ligação**: em CONDU › Definições, o botão «Testar ligação ao Stripe» faz `GET balance`. A mesma página tem o guia de preparação e os dados de teste. A versão para o grupo está no README.
+- `a_empresa_subscrever` passa a empresa a `ativa` sem cobrar nada. É uma simplificação do protótipo.
+
+**Divergência por decidir**: o relatório do grupo (Quadro 12) prevê WooCommerce para as subscrições e Dokan para os painéis das empresas. O código não usa nenhum dos dois. No servidor, o WooCommerce e o WooCommerce Stripe Gateway estão ativos e o Dokan está inativo. Não alinhes um com o outro sem o grupo decidir; assinala a divergência quando for relevante.
+
+## Ambiente de produção (servidor da faculdade)
+
+- URL: `https://trabalhos.esmad.ipp.pt/~tdw/26-27/nec/wp-group01`
+- Caminho no servidor: `/home/tdw/public_html/26-27/nec/wp-group01/`
+- **O site está numa subpasta.** Qualquer URL tem de partir de `home_url()`, `get_permalink()` ou `condu_url()`, nunca de `home_url( $_SERVER['REQUEST_URI'] )`.
+- Ligações permanentes simples (`?page_id=`, `index.php?rest_route=`). A área CONDU está em `?page_id=1502`. Não assumas `/wp-json/`.
+- Apache 2.4.69 (Debian), PHP 8.4.27, MariaDB 11.8.6
+- WordPress 7.1.3 (há 7.1.5; a atualização falha, ver abaixo), idioma `pt_PT_ao90`, `WP_ENVIRONMENT_TYPE=production`, depuração desligada
+- WooCommerce 11.3.1 com HPOS, IVA incluído nos preços, loja em Portugal
+- Tema Blocksy 2.1.63 com tema-filho Blocksy Child (tema clássico)
+- Plugins ativos: Blocksy Companion, CONDU, Stackable 3.20.3, WooCommerce, WooCommerce Stripe Gateway 11.2.0 (modo de teste), WPForms Lite
+- Plugins inativos: Dokan, GreenShift, Loco Translate, Safe SVG, Payment Gateway Based Fees and Discounts, Rank Math, Site Kit, Wordfence, WPS Hide Login, Newsletter, Easy WP SMTP, Google for WooCommerce, NIF field, Turnstile, WP Consent API, Disable Admin Notices
+- O Royal MCP foi removido mas deixou tabelas `wp_royal_mcp_*`. O estado do MCP Adapter oficial está por confirmar.
+
+**Limites do servidor que afetam o código:**
+
+- **Memória PHP de 128 MB nos pedidos públicos, REST e cron.** O painel mostra 256 MB porque o WordPress sobe o limite sozinho no wp-admin. Os pedidos fora do wp-admin esgotam a memória com frequência (registo de erros com `Allowed memory size of 134217728 bytes exhausted`). Evita carregar tabelas inteiras para memória; filtra em SQL. Repara que `Db::count()` carrega todas as linhas para as contar: troca por `SELECT COUNT(*)` se for preciso.
+- Upload máximo de 2 MB e `post_max_size` de 8 MB. `Documentos::limite()` devolve o menor entre `MAX_BYTES` (10 MB) e `wp_max_upload_size()`. Os campos de ficheiro usam-no em `data-maxbytes` e na ajuda (`Documentos::limite_texto()`), por isso mostram o limite real do servidor. Verifica sempre `$_FILES[...]['error']`.
+- Tempo máximo de execução de 30 s e `max_input_vars` de 1000 (formulários grandes de frações podem perder campos).
+- **O WordPress não escreve diretamente nos ficheiros** (o sistema de ficheiros cai para FTP sem credenciais). As atualizações automáticas e as instalações pelo painel falham. Não escrevas código que dependa de `WP_Filesystem` com método direto.
+- O grupo **não tem acesso ao servidor** (sem SSH, sem FTP, sem `wp-config.php`). Mudanças de configuração só através do administrador do servidor. Foi pedido aumento do `memory_limit`, correção de permissões e atualização do WordPress.
+- Como o código chega ao servidor ainda está por confirmar. Pergunta antes de assumir um método de publicação.
+
+**Diagnóstico**: os erros fatais aparecem em WooCommerce › Estado › Registos (`fatal-errors-AAAA-MM-DD.log`). O relatório de estado está em WooCommerce › Estado.
+
+## Problemas conhecidos
+
+1. **Resolvido na 0.2.0: redirecionamentos com a subpasta duplicada.** `condu_current_url()` juntava o `REQUEST_URI` (que já traz `/~tdw/26-27/nec/wp-group01/`) a `home_url()`, e qualquer erro de formulário acabava em "Not Found". Agora junta-o só ao esquema, ao anfitrião e à porta. Além disso, os erros de `a_condominio_criar` regressam sempre ao painel. Ainda falta testar um formulário em cada área no servidor real.
+
+2. **Resolvido na 0.2.0: o administrador não conseguia criar condomínios.**
+   - O formulário mostra ao administrador sem empresa um campo «Empresa gestora», só com empresas em experiência ou ativas. `a_condominio_criar` aplica a RN02 à empresa escolhida.
+   - Sem empresas nesses estados, aparece um alerta com ligação ao registo.
+   - Na página de registo, o administrador vê uma explicação em vez de "Já tem uma conta de empresa".
+   - Empresas em consulta ou canceladas deixam de ver o formulário.
+   - Se `Db::insert` falhar, aparece uma mensagem; o administrador vê também o erro da base de dados, que fica ainda em WooCommerce › Estado › Registos (origem `condu`, através de `Db::last_error()`).
+   - `CONDU_DB_VERSION` subiu para `'2'`, para repor colunas que faltem.
+
+3. **Memória.** O `admin-post.php` também corre com 128 MB, porque só o `wp-admin/admin.php` sobe o limite. Não foi aplicado nenhum remendo.
+   - Se o registo `fatal-errors-*` mostrar `Allowed memory size` em `admin-post.php`, o remendo menos frágil é, no topo de `condu.php`, `if ( function_exists( 'wp_raise_memory_limit' ) ) { wp_raise_memory_limit( 'condu' ); }`. Sobe até `WP_MAX_MEMORY_LIMIT` e é preferível a `@ini_set`.
+   - A correção certa é o administrador do servidor subir o `memory_limit`.
+
+4. `Db::count()` carrega todas as linhas; `Billing::fracoes_ativas()` faz uma consulta por condomínio. Aceitável com poucos dados, mas a evitar.
+
+5. Não há tradução: `languages/` está vazia e os textos estão escritos diretamente. Não é prioritário.
+
+6. **Pagamentos.**
+   - O gestor ainda não tem um botão «Verificar estado» em `tab-quotas.php`, embora a ação `pagamento_verificar` já o aceite.
+   - O MCC 6513 usado na conta de teste está por validar.
+
+## Como testar
+
+1. No wp-admin, em CONDU › Definições, confirma o modo de teste do Stripe e as chaves de teste.
+2. Numa janela anónima, abre a página "Registo de empresa" e cria uma empresa (palavra-passe com 10 ou mais caracteres). Fica em experiência durante 30 dias.
+3. Na área CONDU, cria um condomínio (fundo de reserva de pelo menos 10 %), acrescenta frações à mão ou por CSV (`designação; permilagem; nome; email; telefone; NIF`, até 1 MB) e emite as quotas do mês.
+4. Para testar a área do condómino, associa um email a uma fração com convite e entra com essa conta noutra janela.
+5. Para pagamentos online, segue o guia de CONDU › Definições (ou do README):
+   1. põe as chaves de teste;
+   2. no condomínio, ativa os pagamentos com a referência da ata (RN14) e carrega em «Criar conta de teste»;
+   3. paga com `4242 4242 4242 4242`, com o IBAN SEPA `PT50000201231234567890154` ou com Multibanco usando um email com `succeed_immediately`.
+6. Para mudar o estado de uma empresa (por exemplo, simular o fim da experiência), usa CONDU › Empresas no wp-admin.
+7. Para correr a tarefa diária sem esperar pelo cron, usa o botão em CONDU › Definições.
+
+Não existe ambiente local configurado. Se for preciso, propõe um (por exemplo, wp-env ou LocalWP) **instalado numa subpasta**, para reproduzir o problema dos URLs.
+
+## Regras para o Claude Code
+
+- Escreve todo o texto da interface, comentários e mensagens de commit em português europeu, com a ortografia do Acordo Ortográfico de 1990 (o site usa `pt_PT_ao90`). Tom direto, sem pontos de exclamação nem emojis.
+- Antes de cada alteração de comportamento, confirma a RN em causa e mantém a referência no comentário do código ou na mensagem de commit.
+- **Os códigos RN01 a RN23 nunca aparecem na interface**: nem no frontend, nem no wp-admin, nem nos emails, nem nas mensagens de erro. A regra explica-se por palavras e o código fica só no comentário ao lado.
+- Depois de editar PHP, corre `php -l` nos ficheiros alterados, se o PHP estiver disponível.
+- Não mexas em ficheiros fora desta pasta e não tentes alterar o servidor.
+- Não faças commits nem push sem pedido explícito. Nunca incluas chaves do Stripe, palavras-passe de aplicação ou dados de condóminos reais.
+- Quando uma correção depender do servidor (memória, permissões, limites de upload), diz isso claramente em vez de contornar com código frágil.
+- Mantém este ficheiro atualizado quando resolveres um dos problemas conhecidos ou mudares a arquitetura.

@@ -1,0 +1,419 @@
+<?php
+/**
+ * Funções auxiliares e componentes de interface do design system.
+ *
+ * @package Condu
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Nome completo de uma tabela do plugin.
+ */
+function condu_table( string $name ): string {
+	global $wpdb;
+	return $wpdb->prefix . 'condu_' . $name;
+}
+
+/**
+ * Definições do plugin, com valores por omissão.
+ */
+function condu_settings(): array {
+	$defaults = array(
+		'stripe_modo'          => 'teste',
+		'stripe_pk_teste'      => '',
+		'stripe_sk_teste'      => '',
+		'stripe_whsec_teste'   => '',
+		'stripe_pk_real'       => '',
+		'stripe_sk_real'       => '',
+		'stripe_whsec_real'    => '',
+		'meios_pagamento'      => array( 'card', 'sepa_debit', 'multibanco' ),
+		'comissao_pct'         => 0.5,
+		'escaloes'             => array(
+			array( 'ate' => 500, 'preco' => 0.30 ),
+			array( 'ate' => 2000, 'preco' => 0.20 ),
+			array( 'ate' => 0, 'preco' => 0.15 ),
+		),
+		'minimo_mensal'        => 19,
+		'experiencia_dias'     => 30,
+		'importacao_preco'     => 149,
+		'preco_digital'        => 5.00,
+		'preco_hibrido_digital' => 5.50,
+		'preco_presencial'     => 9.00,
+		'ias'                  => 0,
+		'carregar_fontes'      => 1,
+		'pagina_area'          => 0,
+	);
+	$saved = get_option( 'condu_settings', array() );
+	return wp_parse_args( is_array( $saved ) ? $saved : array(), $defaults );
+}
+
+/**
+ * Formata um valor em euros à maneira portuguesa: 1 234,50 €.
+ */
+function condu_money( $value ): string {
+	return number_format( (float) $value, 2, ',', ' ' ) . ' €';
+}
+
+/**
+ * Formata uma data no formato dd/mm/aaaa.
+ */
+function condu_date( $date, bool $with_time = false ): string {
+	if ( empty( $date ) || '0000-00-00' === substr( (string) $date, 0, 10 ) ) {
+		return '—';
+	}
+	$ts = strtotime( (string) $date );
+	return $ts ? wp_date( $with_time ? 'd/m/Y H:i' : 'd/m/Y', $ts ) : '—';
+}
+
+/**
+ * Data atual no fuso horário do sítio.
+ */
+function condu_today(): string {
+	return current_time( 'Y-m-d' );
+}
+
+function condu_now(): string {
+	return current_time( 'mysql' );
+}
+
+/**
+ * URL da área privada com parâmetros.
+ */
+function condu_url( array $args = array() ): string {
+	$settings = condu_settings();
+	$base     = $settings['pagina_area'] ? get_permalink( (int) $settings['pagina_area'] ) : home_url( '/' );
+	return add_query_arg( array_filter( $args, static fn( $v ) => null !== $v && '' !== $v && 0 !== $v ), $base );
+}
+
+/**
+ * URL de envio de um formulário para admin-post.php.
+ */
+function condu_action_url(): string {
+	return admin_url( 'admin-post.php' );
+}
+
+/**
+ * Campos ocultos comuns a todos os formulários do plugin.
+ */
+function condu_form_fields( string $action, array $extra = array() ): string {
+	$html  = '<input type="hidden" name="action" value="condu_' . esc_attr( $action ) . '">';
+	$html .= wp_nonce_field( 'condu_' . $action, '_condu_nonce', true, false );
+	$html .= '<input type="hidden" name="_condu_back" value="' . esc_attr( condu_current_url() ) . '">';
+	foreach ( $extra as $k => $v ) {
+		$html .= '<input type="hidden" name="' . esc_attr( $k ) . '" value="' . esc_attr( (string) $v ) . '">';
+	}
+	return $html;
+}
+
+/**
+ * URL da página atual. O REQUEST_URI já traz a subpasta do sítio
+ * (por exemplo, /~tdw/26-27/nec/wp-group01/), por isso junta-se só ao esquema,
+ * anfitrião e porta de home_url(), sem voltar a acrescentar o caminho.
+ */
+function condu_current_url(): string {
+	$uri  = isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '/';
+	$home = wp_parse_url( home_url() );
+	$base = ( $home['scheme'] ?? 'https' ) . '://' . ( $home['host'] ?? '' ) . ( isset( $home['port'] ) ? ':' . $home['port'] : '' );
+	return remove_query_arg( array( 'condu_msg', 'condu_tipo' ), $base . '/' . ltrim( $uri, '/' ) );
+}
+
+/* -------------------------------------------------------------------------
+ * Componentes do design system (correspondem aos componentes do Figma)
+ * ---------------------------------------------------------------------- */
+
+/**
+ * Ícone SVG inline do design system (decorativo, aria-hidden).
+ *
+ * @param string $nome   Nome ou alias (ver Condu\Icons).
+ * @param int    $tam    Tamanho em píxeis.
+ * @param string $classe Classes extra.
+ */
+function condu_icon( string $nome, int $tam = 20, string $classe = '' ): string {
+	return \Condu\Icons::svg( $nome, $tam, $classe );
+}
+
+/**
+ * Botão. Estilos: primario, secundario, fantasma, perigo, claro (para fundos escuros).
+ *
+ * Opções especiais em $attrs, que não saem como atributos HTML:
+ * - icon: nome do ícone, mostrado antes do texto;
+ * - icon_fim: true para mostrar o ícone depois do texto.
+ * Um botão só com ícone ($label vazio) precisa de 'aria-label' em $attrs.
+ */
+function condu_button( string $label, string $style = 'primario', array $attrs = array() ): string {
+	$tag      = isset( $attrs['href'] ) ? 'a' : 'button';
+	$icon     = isset( $attrs['icon'] ) ? (string) $attrs['icon'] : '';
+	$icon_fim = ! empty( $attrs['icon_fim'] );
+	$class    = 'condu-btn condu-btn--' . $style . ( '' === $label && $icon ? ' condu-btn--icone' : '' ) . ( isset( $attrs['class'] ) ? ' ' . $attrs['class'] : '' );
+	unset( $attrs['class'], $attrs['icon'], $attrs['icon_fim'] );
+	if ( 'button' === $tag && ! isset( $attrs['type'] ) ) {
+		$attrs['type'] = 'submit';
+	}
+	$out = '<' . $tag . ' class="' . esc_attr( $class ) . '"';
+	foreach ( $attrs as $k => $v ) {
+		if ( true === $v ) {
+			$out .= ' ' . esc_attr( $k );
+		} elseif ( false !== $v && null !== $v ) {
+			$out .= ' ' . esc_attr( $k ) . '="' . ( 'href' === $k ? esc_url( $v ) : esc_attr( (string) $v ) ) . '"';
+		}
+	}
+	$svg  = $icon ? condu_icon( $icon, 18 ) : '';
+	$text = '' !== $label ? '<span class="condu-btn__label">' . esc_html( $label ) . '</span>' : '';
+	if ( ! $svg ) {
+		$text = esc_html( $label );
+	}
+	return $out . '>' . ( $icon_fim ? $text . $svg : $svg . $text ) . '</' . $tag . '>';
+}
+
+/**
+ * Etiqueta de estado. Mapeia estados internos para as variantes do componente.
+ */
+function condu_badge( string $estado ): string {
+	$map = array(
+		'paga'        => array( 'sucesso', 'Paga' ),
+		'emitida'     => array( 'aviso', 'Pendente' ),
+		'pendente'    => array( 'aviso', 'Pendente' ),
+		'atraso'      => array( 'erro', 'Em atraso' ),
+		'anulada'     => array( 'neutro', 'Anulada' ),
+		'aberta'      => array( 'info', 'Aberta' ),
+		'em_analise'  => array( 'info', 'Em análise' ),
+		'orcamentos'  => array( 'aviso', 'A aguardar orçamentos' ),
+		'assembleia'  => array( 'aviso', 'Para assembleia' ),
+		'aprovada'    => array( 'info', 'Aprovada' ),
+		'em_curso'    => array( 'info', 'Em curso' ),
+		'concluida'   => array( 'sucesso', 'Concluída' ),
+		'fechada'     => array( 'neutro', 'Fechada' ),
+		'confirmado'  => array( 'sucesso', 'Confirmado' ),
+		'falhado'     => array( 'erro', 'Falhado' ),
+		'agendada'    => array( 'info', 'Agendada' ),
+		'convocada'   => array( 'aviso', 'Convocada' ),
+		'realizada'   => array( 'sucesso', 'Realizada' ),
+		'cancelada'   => array( 'neutro', 'Cancelada' ),
+		'experiencia' => array( 'info', 'Experiência' ),
+		'ativa'       => array( 'sucesso', 'Ativa' ),
+		'consulta'    => array( 'aviso', 'Só consulta' ),
+		'participado' => array( 'info', 'Participado' ),
+		'peritagem'   => array( 'aviso', 'Peritagem' ),
+		'aceite'      => array( 'sucesso', 'Aceite' ),
+		'recusado'    => array( 'erro', 'Recusado' ),
+		'indemnizado' => array( 'sucesso', 'Indemnizado' ),
+		'emitida_decl' => array( 'sucesso', 'Emitida' ),
+		'digital'     => array( 'info', 'Digital' ),
+		'presencial'  => array( 'neutro', 'Papel e balcão' ),
+		'hibrido'     => array( 'aviso', 'Híbrido' ),
+		'tradicional' => array( 'neutro', 'Tradicional' ),
+		'processamento' => array( 'aviso', 'A confirmar' ),
+		'email'       => array( 'info', 'Email' ),
+		'papel'       => array( 'neutro', 'Papel' ),
+		'fechado'     => array( 'neutro', 'Fechado' ),
+		'mensal'      => array( 'neutro', 'Mensal' ),
+		'interno'     => array( 'neutro', 'Interno' ),
+		'oficial'     => array( 'info', 'Aviso oficial' ),
+		'anual'       => array( 'neutro', 'Anual' ),
+		'urgente'     => array( 'erro', 'Urgente' ),
+	);
+	list( $tone, $label ) = $map[ $estado ] ?? array( 'neutro', ucfirst( str_replace( '_', ' ', $estado ) ) );
+	return '<span class="condu-badge condu-badge--' . esc_attr( $tone ) . '"><span class="condu-badge__dot" aria-hidden="true"></span>' . esc_html( $label ) . '</span>';
+}
+
+/**
+ * Alerta. Tipos: info, sucesso, aviso, erro.
+ */
+function condu_alert( string $tipo, string $titulo, string $mensagem = '' ): string {
+	$icones = array(
+		'info'    => 'info',
+		'sucesso' => 'sucesso',
+		'aviso'   => 'aviso',
+		'erro'    => 'erro',
+	);
+	$role = in_array( $tipo, array( 'erro', 'aviso' ), true ) ? 'alert' : 'status';
+	$out  = '<div class="condu-alert condu-alert--' . esc_attr( $tipo ) . '" role="' . $role . '">';
+	$out .= '<span class="condu-alert__icon">' . condu_icon( $icones[ $tipo ] ?? 'info', 20 ) . '</span>';
+	$out .= '<div class="condu-alert__body"><p class="condu-alert__title">' . esc_html( $titulo ) . '</p>';
+	if ( '' !== $mensagem ) {
+		$out .= '<p class="condu-alert__text">' . esc_html( $mensagem ) . '</p>';
+	}
+	return $out . '</div></div>';
+}
+
+/**
+ * Contador numérico (mensagens por ler, itens por tratar). O número é decorativo
+ * e o texto para leitores de ecrã vai num .condu-sr.
+ *
+ * @param int    $n  Valor; 0 ou menos não mostra nada.
+ * @param string $sr Texto para leitores de ecrã, por exemplo "3 por ler".
+ */
+function condu_count( int $n, string $sr = '' ): string {
+	if ( $n <= 0 ) {
+		return '';
+	}
+	return '<span class="condu-count" aria-hidden="true">' . (int) $n . '</span><span class="condu-sr"> (' . esc_html( '' !== $sr ? $sr : (string) $n ) . ')</span>';
+}
+
+/**
+ * Iniciais de um nome (até duas letras, em maiúsculas), sem Gravatar.
+ */
+function condu_iniciais( string $nome ): string {
+	$partes = preg_split( '/\s+/u', trim( $nome ), -1, PREG_SPLIT_NO_EMPTY );
+	if ( ! $partes ) {
+		return '?';
+	}
+	$letras = mb_substr( $partes[0], 0, 1 );
+	if ( count( $partes ) > 1 ) {
+		$letras .= mb_substr( end( $partes ), 0, 1 );
+	}
+	return function_exists( 'mb_strtoupper' ) ? mb_strtoupper( $letras ) : strtoupper( $letras );
+}
+
+/**
+ * Avatar com iniciais e tom derivado do nome (contraste com o branco acima de 7:1).
+ *
+ * @param string $nome  Nome de onde saem as iniciais e o tom.
+ * @param array  $o     tamanho (md|sm|lg), letras (1 para só a primeira), classe.
+ */
+function condu_avatar( string $nome, array $o = array() ): string {
+	$o   = wp_parse_args(
+		$o,
+		array(
+			'tamanho' => 'md',
+			'letras'  => 2,
+			'classe'  => '',
+		)
+	);
+	$ini = condu_iniciais( $nome );
+	if ( 1 === (int) $o['letras'] ) {
+		$ini = mb_substr( $ini, 0, 1 );
+	}
+	$h   = 195 + ( abs( crc32( $nome ) ) % 40 );
+	$cls = 'condu-avatar' . ( 'md' !== $o['tamanho'] ? ' condu-avatar--' . sanitize_html_class( $o['tamanho'] ) : '' ) . ( $o['classe'] ? ' ' . $o['classe'] : '' );
+	return '<span class="' . esc_attr( $cls ) . '" aria-hidden="true" style="--h: ' . (int) $h . '">' . esc_html( $ini ) . '</span>';
+}
+
+/**
+ * Estado vazio ilustrado.
+ *
+ * @param string $titulo     Frase principal.
+ * @param string $texto      Explicação opcional.
+ * @param string $ilustracao predio, mensagens, documentos, calendario, ocorrencias, quotas, mural.
+ * @param string $acao       HTML já escapado (por exemplo, de condu_button()).
+ * @param bool   $compacto   Versão mais baixa, para tabelas e colunas laterais.
+ */
+function condu_empty( string $titulo, string $texto = '', string $ilustracao = 'predio', string $acao = '', bool $compacto = false ): string {
+	$out  = '<div class="condu-empty-state' . ( $compacto ? ' condu-empty-state--compacto' : '' ) . '">';
+	$out .= condu_template( 'partials/ilustracao', array( 'nome' => $ilustracao ) );
+	$out .= '<p class="condu-empty-state__title">' . esc_html( $titulo ) . '</p>';
+	if ( '' !== $texto ) {
+		$out .= '<p class="condu-empty-state__text">' . esc_html( $texto ) . '</p>';
+	}
+	if ( '' !== $acao ) {
+		$out .= '<div class="condu-actions">' . $acao . '</div>';
+	}
+	return $out . '</div>';
+}
+
+/**
+ * Campo de formulário com rótulo e ajuda.
+ *
+ * @param array $args name, label, type, value, help, required, options (select), attrs,
+ *                    sufixo (texto curto depois do campo, por exemplo € ou %; aria-hidden,
+ *                    porque o rótulo já diz a unidade) e largo (ocupa a linha toda da grelha).
+ */
+function condu_field( array $args ): string {
+	static $n = 0;
+	$a    = wp_parse_args(
+		$args,
+		array(
+			'name'     => '',
+			'label'    => '',
+			'type'     => 'text',
+			'value'    => '',
+			'help'     => '',
+			'required' => false,
+			'options'  => array(),
+			'attrs'    => array(),
+			'sufixo'   => '',
+			'largo'    => false,
+		)
+	);
+	// Contador por pedido: ids únicos mesmo com o mesmo nome repetido na página.
+	$id   = 'condu-' . sanitize_html_class( str_replace( array( '[', ']' ), '-', (string) $a['name'] ) ) . '-' . ( ++$n );
+	$cls  = 'condu-field' . ( $a['largo'] ? ' condu-field--largo' : '' );
+	$req  = $a['required'] ? ' required' : '';
+	$attr = '';
+	foreach ( $a['attrs'] as $k => $v ) {
+		$attr .= ' ' . esc_attr( $k ) . '="' . esc_attr( (string) $v ) . '"';
+	}
+	$help_id = $a['help'] ? $id . '-ajuda' : '';
+	$desc    = $help_id ? ' aria-describedby="' . esc_attr( $help_id ) . '"' : '';
+
+	if ( 'checkbox' === $a['type'] ) {
+		$out  = '<div class="' . esc_attr( $cls ) . ' condu-field--check"><label for="' . esc_attr( $id ) . '">';
+		$out .= '<input type="checkbox" id="' . esc_attr( $id ) . '" name="' . esc_attr( $a['name'] ) . '" value="1"' . checked( (bool) $a['value'], true, false ) . $req . $attr . $desc . '> ';
+		$out .= esc_html( $a['label'] ) . '</label>';
+		if ( $a['help'] ) {
+			$out .= '<p class="condu-field__help" id="' . esc_attr( $help_id ) . '">' . esc_html( $a['help'] ) . '</p>';
+		}
+		return $out . '</div>';
+	}
+
+	$out = '<div class="' . esc_attr( $cls ) . '"><label class="condu-field__label" for="' . esc_attr( $id ) . '">' . esc_html( $a['label'] ) . ( $a['required'] ? ' <span aria-hidden="true">*</span>' : '' ) . '</label>';
+	if ( 'select' === $a['type'] ) {
+		$out .= '<select class="condu-field__control" id="' . esc_attr( $id ) . '" name="' . esc_attr( $a['name'] ) . '"' . $req . $attr . $desc . '>';
+		foreach ( $a['options'] as $val => $label ) {
+			$out .= '<option value="' . esc_attr( (string) $val ) . '"' . selected( (string) $a['value'], (string) $val, false ) . '>' . esc_html( $label ) . '</option>';
+		}
+		$out .= '</select>';
+	} elseif ( 'textarea' === $a['type'] ) {
+		$out .= '<textarea class="condu-field__control" id="' . esc_attr( $id ) . '" name="' . esc_attr( $a['name'] ) . '" rows="4"' . $req . $attr . $desc . '>' . esc_textarea( (string) $a['value'] ) . '</textarea>';
+	} else {
+		$control = '<input class="condu-field__control" type="' . esc_attr( $a['type'] ) . '" id="' . esc_attr( $id ) . '" name="' . esc_attr( $a['name'] ) . '" value="' . esc_attr( (string) $a['value'] ) . '"' . $req . $attr . $desc . '>';
+		if ( '' !== (string) $a['sufixo'] && 'file' !== $a['type'] ) {
+			$control = '<div class="condu-field__wrap">' . $control . '<span class="condu-field__affix" aria-hidden="true">' . esc_html( (string) $a['sufixo'] ) . '</span></div>';
+		}
+		$out .= $control;
+	}
+	if ( $a['help'] ) {
+		$out .= '<p class="condu-field__help" id="' . esc_attr( $help_id ) . '">' . esc_html( $a['help'] ) . '</p>';
+	}
+	return $out . '</div>';
+}
+
+/**
+ * Abre um formulário do plugin.
+ */
+function condu_form_open( string $action, array $extra = array(), bool $files = false ): string {
+	return '<form class="condu-form" method="post" action="' . esc_url( condu_action_url() ) . '"' . ( $files ? ' enctype="multipart/form-data"' : '' ) . '>' . condu_form_fields( $action, $extra );
+}
+
+/**
+ * Mensagem passada por redirecionamento após uma ação.
+ */
+function condu_flash(): string {
+	if ( empty( $_GET['condu_msg'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		return '';
+	}
+	$msg  = sanitize_text_field( wp_unslash( $_GET['condu_msg'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	$tipo = isset( $_GET['condu_tipo'] ) ? sanitize_key( $_GET['condu_tipo'] ) : 'sucesso'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	$tit  = array(
+		'sucesso' => 'Feito',
+		'erro'    => 'Não foi possível concluir',
+		'aviso'   => 'Atenção',
+		'info'    => 'Informação',
+	);
+	return condu_alert( $tipo, $tit[ $tipo ] ?? 'Informação', $msg );
+}
+
+/**
+ * Carrega um template da pasta templates/.
+ */
+function condu_template( string $name, array $vars = array() ): string {
+	$file = CONDU_DIR . 'templates/' . $name . '.php';
+	if ( ! is_readable( $file ) ) {
+		return '';
+	}
+	extract( $vars, EXTR_SKIP ); // phpcs:ignore WordPress.PHP.DontExtract.extract_extract
+	ob_start();
+	include $file;
+	return (string) ob_get_clean();
+}

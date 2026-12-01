@@ -1,0 +1,110 @@
+<?php
+/**
+ * Emissão de quotas, cobrança e pagamentos registados à mão.
+ *
+ * @package Condu
+ * @var object $cond
+ * @var bool   $rw
+ */
+
+use Condu\Condominios;
+use Condu\Db;
+use Condu\Frontend;
+use Condu\Quotas;
+use Condu\Stripe;
+
+defined( 'ABSPATH' ) || exit;
+
+$cid      = (int) $cond->id;
+$periodos = array();
+foreach ( Db::where( 'quotas', array( 'condominio_id' => $cid ), 'periodo DESC' ) as $q ) {
+	$periodos[ $q->periodo ] = Stripe::periodo_legivel( $q->periodo );
+}
+$atual = substr( condu_today(), 0, 7 );
+$sel   = isset( $_GET['periodo'] ) && preg_match( '/^\d{4}-\d{2}$/', sanitize_text_field( wp_unslash( $_GET['periodo'] ) ) ) ? sanitize_text_field( wp_unslash( $_GET['periodo'] ) ) : ( array_key_first( $periodos ) ?: $atual ); // phpcs:ignore
+$quotas = Db::where( 'quotas', array( 'condominio_id' => $cid, 'periodo' => $sel ), 'fracao_id ASC' );
+$online = Stripe::disponivel( $cond );
+?>
+<div class="condu-grid condu-grid--2">
+	<div class="condu-card">
+		<h2 class="condu-h5"><?php echo condu_icon( 'euro', 20 ); // phpcs:ignore ?>Emitir quotas</h2>
+		<?php if ( (float) $cond->orcamento_anual <= 0 ) : ?>
+			<?php echo condu_alert( 'aviso', 'Falta o orçamento anual', 'Indique o orçamento aprovado em Definições para calcular as quotas.' ); // phpcs:ignore ?>
+		<?php else : ?>
+			<p class="condu-small">Orçamento anual de <?php echo esc_html( condu_money( $cond->orcamento_anual ) ); ?>, repartido <?php echo 'igual' === $cond->reparticao ? 'em partes iguais' : 'por permilagem'; ?>, mais <?php echo esc_html( number_format( max( 10, (float) $cond->fcr_pct ), 1, ',', '' ) ); ?> % para o fundo comum de reserva. Vencimento no dia <?php echo (int) $cond->dia_vencimento; ?>. A emissão do mês corre também de forma automática no dia 1.</p>
+			<?php if ( $rw ) : ?>
+				<?php echo condu_form_open( 'quotas_emitir', array( 'c' => $cid ) ); // phpcs:ignore ?>
+					<?php echo condu_field( array( 'name' => 'periodo', 'label' => 'Mês', 'type' => 'month', 'value' => $atual, 'required' => true ) ); // phpcs:ignore ?>
+					<div class="condu-actions"><?php echo condu_button( 'Emitir', 'primario', array( 'icon' => 'euro' ) ); // phpcs:ignore ?></div>
+				</form>
+			<?php endif; ?>
+		<?php endif; ?>
+	</div>
+	<div class="condu-card">
+		<h2 class="condu-h5"><?php echo condu_icon( 'cartao', 20 ); // phpcs:ignore ?>Pagamentos online</h2>
+		<?php if ( $online ) : ?>
+			<?php echo condu_alert( 'sucesso', 'Ativos', 'Aprovados na ' . $cond->pagamentos_online_ata . '. Os condóminos digitais podem pagar com cartão, débito direto ou referência Multibanco.' ); // phpcs:ignore ?>
+			<?php if ( Stripe::teste() ) : ?>
+				<p class="condu-small condu-muted">Modo de teste do Stripe: use o cartão 4242 4242 4242 4242, qualquer data futura e qualquer CVC.</p>
+			<?php endif; ?>
+		<?php else : ?>
+			<p class="condu-small">Desativados. Ative-os em Definições depois de aprovados em assembleia. Até lá, registe aqui as transferências e os pagamentos ao balcão.</p>
+		<?php endif; ?>
+	</div>
+</div>
+
+<div class="condu-card">
+	<div class="condu-card__head">
+		<h2 class="condu-h5"><?php echo condu_icon( 'calendario', 20 ); // phpcs:ignore ?>Quotas de <?php echo esc_html( Stripe::periodo_legivel( $sel ) ); ?></h2>
+		<?php if ( $periodos ) : ?>
+			<form method="get" class="condu-inline">
+				<?php foreach ( array( 'vista' => 'condominio', 'c' => $cid, 'tab' => 'quotas' ) as $k => $v ) : ?>
+					<input type="hidden" name="<?php echo esc_attr( $k ); ?>" value="<?php echo esc_attr( (string) $v ); ?>">
+				<?php endforeach; ?>
+				<?php
+				$page_id = (int) condu_settings()['pagina_area'];
+				if ( $page_id && ! get_option( 'permalink_structure' ) ) {
+					echo '<input type="hidden" name="page_id" value="' . (int) $page_id . '">';
+				}
+				echo condu_field( array( 'name' => 'periodo', 'label' => 'Mês', 'type' => 'select', 'options' => $periodos, 'value' => $sel, 'attrs' => array( 'data-autosubmit' => '1' ) ) ); // phpcs:ignore
+				?>
+				<noscript><?php echo condu_button( 'Ver', 'fantasma' ); // phpcs:ignore ?></noscript>
+			</form>
+		<?php endif; ?>
+	</div>
+	<?php
+	$rows = array();
+	foreach ( $quotas as $q ) {
+		$f      = Db::get( 'fracoes', (int) $q->fracao_id );
+		$cd     = Condominios::condomino_atual( (int) $q->fracao_id );
+		$div    = Quotas::em_divida( $q );
+		$pags   = Db::where( 'pagamentos', array( 'quota_id' => (int) $q->id ) );
+		$meios  = array();
+		foreach ( $pags as $p ) {
+			if ( in_array( $p->estado, array( 'confirmado', 'processamento' ), true ) ) {
+				$meios[] = esc_html( $p->meio ) . ( 'processamento' === $p->estado ? ' ' . condu_badge( 'processamento' ) : '' );
+			}
+		}
+		$acoes = '';
+		if ( $rw && $div > 0 && 'anulada' !== $q->estado ) {
+			$acoes .= '<details class="condu-disclosure condu-disclosure--inline"><summary>Registar pagamento</summary>' . condu_form_open( 'pagamento_manual', array( 'c' => $cid, 'quota' => $q->id ) )
+				. condu_field( array( 'name' => 'valor', 'label' => 'Valor (€)', 'value' => number_format( $div, 2, ',', '' ), 'sufixo' => '€', 'attrs' => array( 'inputmode' => 'decimal' ) ) )
+				. condu_field( array( 'name' => 'meio', 'label' => 'Meio', 'type' => 'select', 'options' => array( 'transferencia' => 'Transferência', 'balcao' => 'Balcão', 'numerario' => 'Numerário', 'cheque' => 'Cheque' ) ) )
+				. condu_button( 'Registar', 'secundario', array( 'icon' => 'visto' ) ) . '</form></details>';
+			if ( Quotas::pago( (int) $q->id ) <= 0 ) {
+				$acoes .= condu_form_open( 'quota_anular', array( 'c' => $cid, 'quota' => $q->id ) ) . condu_button( 'Anular', 'fantasma', array( 'icon' => 'fechar', 'data-confirm' => 'Anular esta quota?' ) ) . '</form>';
+			}
+		}
+		$rows[] = array(
+			esc_html( $f->designacao ),
+			esc_html( $cd ? $cd->nome : '—' ),
+			esc_html( condu_money( $q->valor_total ) ) . '<br><span class="condu-small condu-muted">FCR ' . esc_html( condu_money( $q->valor_fcr ) ) . '</span>',
+			esc_html( condu_date( $q->vencimento ) ),
+			condu_badge( $q->estado ),
+			implode( ', ', $meios ) ?: '—',
+			$acoes,
+		);
+	}
+	echo Frontend::table( array( 'Fração', 'Condómino', 'Valor', 'Vencimento', 'Estado', 'Pagamentos', '' ), $rows, 'Não há quotas emitidas neste mês.', array( 'num' => array( 2 ), 'ilustracao' => 'quotas' ) ); // phpcs:ignore
+	?>
+</div>
