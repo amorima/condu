@@ -24,6 +24,7 @@ $fat   = Db::where( 'faturas', array( 'empresa_id' => (int) $empresa->id ), 'per
 $dono  = (int) $empresa->owner_user_id === get_current_user_id();
 ?>
 <div class="condu-head condu-head--icone"><span class="condu-head__icon"><?php echo condu_icon( 'cartao', 24 ); // phpcs:ignore ?></span><h1 class="condu-h2">Conta e subscrição</h1></div>
+<p class="condu-small condu-muted">O seu nome, a imagem de perfil, a palavra-passe e os dados da empresa (nome, NIF, morada e contactos) mudam-se em <a href="<?php echo esc_url( condu_url( array( 'vista' => 'definicoes' ) ) ); ?>">Definições</a>.</p>
 
 <div class="condu-stats">
 	<?php

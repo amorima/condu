@@ -1,5 +1,5 @@
 /*
- * CONDU · design system (v0.2.0)
+ * CONDU · design system (v0.3.0)
  *
  * Os tokens correspondem às variáveis do ficheiro Figma (coleções Primitivas,
  * Paleta Blocksy, Cor e Dimensões). As primitivas ficam em :root; os tokens
@@ -76,28 +76,33 @@
 	--condu-action-primary: var(--condu-navy-700);
 	--condu-action-primary-hover: var(--condu-navy-800);
 	--condu-focus: var(--condu-navy-500);
-	--condu-gradient-brand: linear-gradient(135deg, #173B5C 0%, #1F4E79 45%, #3A6EA5 100%); /* branco pelo menos 5,3:1 em todo o gradiente */
-	--condu-gradient-surface: linear-gradient(180deg, #F7FAFD 0%, var(--condu-bg-surface) 60%);
+	--condu-gradient-brand: linear-gradient(135deg, #173B5C 0%, #1F4E79 45%, #3A6EA5 100%); /* só no hero e no painel de entrada; branco pelo menos 5,3:1 em todo o gradiente */
 
-	/* Estados */
+	/* Estados (fundo, texto e borda fina dos alertas) */
 	--condu-status-success-bg: #E8F6EE;
 	--condu-status-success-fg: #176C3C;
+	--condu-status-success-border: #B6DFC6;
 	--condu-status-warning-bg: #FEF4E1;
 	--condu-status-warning-fg: #8A5300;
+	--condu-status-warning-border: #F0D39A;
 	--condu-status-danger-bg: #FCEBEB;
 	--condu-status-danger-fg: #992D22;
+	--condu-status-danger-border: #F2C6C1;
 	--condu-status-danger-solid: var(--condu-red-600);
 	--condu-status-info-bg: #E6F2FB;
 	--condu-status-info-fg: #155489;
+	--condu-status-info-border: #B9D7EF;
 	--condu-status-neutral-bg: var(--condu-gray-100);
 	--condu-status-neutral-fg: var(--condu-gray-700);
 
-	/* Sombras em camadas, tingidas de navy */
+	/*
+	 * Sombras discretas, tingidas de navy. xs e sm para superfícies; lg só para
+	 * camadas que flutuam (menu do utilizador, gaveta). Não crescem no hover.
+	 */
 	--condu-shadow-xs: 0 1px 2px rgba(16, 42, 67, .06);
 	--condu-shadow-sm: 0 1px 3px rgba(16, 42, 67, .08), 0 1px 2px rgba(16, 42, 67, .04);
-	--condu-shadow-md: 0 6px 12px -4px rgba(16, 42, 67, .10), 0 2px 4px -2px rgba(16, 42, 67, .06);
-	--condu-shadow-lg: 0 16px 32px -8px rgba(16, 42, 67, .16), 0 4px 8px -4px rgba(16, 42, 67, .06);
-	--condu-shadow-brand: 0 18px 40px -16px rgba(23, 59, 92, .55);
+	--condu-shadow-md: 0 4px 10px -4px rgba(16, 42, 67, .10), 0 2px 4px -2px rgba(16, 42, 67, .05);
+	--condu-shadow-lg: 0 12px 28px -8px rgba(16, 42, 67, .16), 0 4px 8px -4px rgba(16, 42, 67, .06);
 
 	/* Foco: contorno sólido, segue o raio do elemento */
 	--condu-focus-outline: 3px solid var(--condu-focus);
@@ -108,9 +113,9 @@
 	--condu-fs-xs: 13px;
 	--condu-lh-xs: 18px;
 
-	/* Movimento */
+	/* Movimento: só transições curtas de cor; nada se desloca nem cresce no hover */
 	--condu-ease: cubic-bezier(.2, .7, .2, 1);
-	--condu-dur: 180ms;
+	--condu-dur: 150ms;
 }
 
 /* Opcional: a marca segue a paleta do Blocksy. */
@@ -216,12 +221,13 @@
 
 .condu .condu-badge {
 	display: inline-flex; align-items: center; gap: 6px;
-	font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); font-weight: 600; letter-spacing: .01em;
+	font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); font-weight: 600;
 	padding: 3px 10px;
 	border-radius: var(--condu-radius-full);
 	white-space: nowrap; vertical-align: middle;
 }
-.condu .condu-badge__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+/* Ponto decorativo: a cor de fundo e o texto já dizem o estado. A marcação fica por compatibilidade. */
+.condu .condu-badge__dot { display: none; }
 .condu .condu-badge--sucesso { background: var(--condu-status-success-bg); color: var(--condu-status-success-fg); }
 .condu .condu-badge--aviso { background: var(--condu-status-warning-bg); color: var(--condu-status-warning-fg); }
 .condu .condu-badge--erro { background: var(--condu-status-danger-bg); color: var(--condu-status-danger-fg); }
@@ -255,7 +261,9 @@
 }
 .condu .condu-field__control:hover { border-color: var(--condu-border-strong); }
 .condu .condu-field__control:focus { outline: var(--condu-focus-outline); outline-offset: 1px; border-color: var(--condu-focus); box-shadow: none; }
-.condu .condu-field__control:disabled { background-color: var(--condu-bg-subtle); color: var(--condu-text-muted); }
+.condu .condu-field__control:disabled,
+.condu .condu-field__control[readonly] { background-color: var(--condu-bg-subtle); color: var(--condu-text-muted); }
+.condu .condu-field__control[readonly]:hover { border-color: var(--condu-border-control); }
 .condu .condu-field__control:user-invalid, .condu .condu-field--erro .condu-field__control { border-color: var(--condu-status-danger-solid); }
 .condu textarea.condu-field__control { min-height: 104px; resize: vertical; }
 .condu input[type="file"].condu-field__control { padding: 8px; }
@@ -279,7 +287,7 @@
 
 /* Grupos de campos */
 .condu .condu-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; min-inline-size: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--condu-spacing-md); }
-.condu .condu-fieldset > legend { font: 600 14px/20px var(--condu-font-body); color: var(--condu-text-muted); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 var(--condu-spacing-xs); padding: 0; grid-column: 1 / -1; }
+.condu .condu-fieldset > legend { font: 600 15px/22px var(--condu-font-heading); color: var(--condu-text-heading); margin: 0 0 var(--condu-spacing-xs); padding: 0; grid-column: 1 / -1; }
 .condu .condu-fieldset + .condu-fieldset { padding-top: var(--condu-spacing-md); border-top: var(--condu-border-width) solid var(--condu-border-default); }
 @media (max-width: 640px) {
 	.condu .condu-fieldset { grid-template-columns: minmax(0, 1fr); }
@@ -300,10 +308,11 @@
 
 /* ---------------------------------------------------------------- Alerta */
 
+/* Fundo suave por tipo, ícone e texto, com borda fina uniforme. Sem faixa lateral. */
 .condu .condu-alert {
 	border-radius: var(--condu-radius-md);
-	padding: var(--condu-spacing-md) var(--condu-spacing-md) var(--condu-spacing-md) calc(var(--condu-spacing-md) + 4px);
-	border-left: 4px solid currentColor;
+	padding: var(--condu-spacing-sm) var(--condu-spacing-md);
+	border: var(--condu-border-width) solid transparent;
 	display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--condu-spacing-sm); align-items: start;
 }
 .condu .condu-alert__icon { display: flex; color: currentColor; margin-top: 1px; }
@@ -311,10 +320,10 @@
 .condu .condu-alert > .condu-alert__title, .condu .condu-alert > .condu-alert__text { grid-column: 1 / -1; }
 .condu .condu-alert__title { font-weight: 600; font-size: 15px; line-height: 22px; }
 .condu .condu-alert__text { font-size: 14px; line-height: 22px; color: var(--condu-text-body); }
-.condu .condu-alert--sucesso { background: var(--condu-status-success-bg); color: var(--condu-status-success-fg); }
-.condu .condu-alert--aviso { background: var(--condu-status-warning-bg); color: var(--condu-status-warning-fg); }
-.condu .condu-alert--erro { background: var(--condu-status-danger-bg); color: var(--condu-status-danger-fg); }
-.condu .condu-alert--info { background: var(--condu-status-info-bg); color: var(--condu-status-info-fg); }
+.condu .condu-alert--sucesso { background: var(--condu-status-success-bg); border-color: var(--condu-status-success-border); color: var(--condu-status-success-fg); }
+.condu .condu-alert--aviso { background: var(--condu-status-warning-bg); border-color: var(--condu-status-warning-border); color: var(--condu-status-warning-fg); }
+.condu .condu-alert--erro { background: var(--condu-status-danger-bg); border-color: var(--condu-status-danger-border); color: var(--condu-status-danger-fg); }
+.condu .condu-alert--info { background: var(--condu-status-info-bg); border-color: var(--condu-status-info-border); color: var(--condu-status-info-fg); }
 
 /* ---------------------------------------------------------------- Cartão e grelhas */
 
@@ -329,12 +338,13 @@
 }
 .condu .condu-card__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--condu-spacing-sm); }
 .condu .condu-card--link { position: relative; }
-.condu .condu-card--link:hover { box-shadow: var(--condu-shadow-md); border-color: var(--condu-navy-200); }
+/* Cartão clicável: no hover só muda a cor da borda, sem elevação. */
+.condu .condu-card--link:hover { border-color: var(--condu-navy-200); }
 .condu .condu-card--link h2 a, .condu .condu-card--link h3 a { text-decoration: none; color: var(--condu-text-heading); }
 .condu .condu-card--link h2 a::after, .condu .condu-card--link h3 a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .condu .condu-card--link h2 a:focus-visible, .condu .condu-card--link h3 a:focus-visible { outline: none; }
 .condu .condu-card--link h2 a:focus-visible::after, .condu .condu-card--link h3 a:focus-visible::after { outline: var(--condu-focus-outline); outline-offset: 2px; }
-.condu .condu-card--destaque { border: var(--condu-border-width) solid var(--condu-navy-200); background: var(--condu-gradient-surface); box-shadow: var(--condu-shadow-md); }
+.condu .condu-card--destaque { border: var(--condu-border-width) solid var(--condu-navy-200); }
 .condu .condu-card--destaque .condu-dl__total dd { font-size: 28px; line-height: 36px; }
 
 /* Cartão tracejado de novo item */
@@ -374,13 +384,13 @@
 /* ---------------------------------------------------------------- Cartão de condomínio */
 
 .condu .condu-avatar {
-	width: 44px; height: 44px; flex: none; border-radius: 12px;
+	width: 44px; height: 44px; flex: none; border-radius: var(--condu-radius-md);
 	display: inline-grid; place-items: center;
 	font: 800 18px/1 var(--condu-font-heading); color: var(--condu-white);
 	background: hsl(var(--h, 210) 45% 32%);
 }
-.condu .condu-avatar--sm { width: 32px; height: 32px; border-radius: var(--condu-radius-full); font-size: 13px; }
-.condu .condu-avatar--lg { width: 56px; height: 56px; border-radius: 16px; font-size: 22px; }
+.condu .condu-avatar--sm { width: 32px; height: 32px; border-radius: var(--condu-radius-sm); font-size: 13px; }
+.condu .condu-avatar--lg { width: 56px; height: 56px; border-radius: var(--condu-radius-lg); font-size: 22px; }
 
 .condu .condu-cond { gap: var(--condu-spacing-md); }
 .condu .condu-cond__top { display: flex; gap: var(--condu-spacing-sm); align-items: flex-start; }
@@ -393,7 +403,9 @@
 .condu .condu-cond__metricas strong { color: var(--condu-text-heading); font-size: 16px; line-height: 22px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .condu .condu-cond__metricas .is-erro { background: var(--condu-status-danger-bg); color: var(--condu-status-danger-fg); }
 .condu .condu-cond__metricas .is-erro strong, .condu .condu-cond__metricas .is-erro .condu-icon { color: var(--condu-status-danger-fg); }
-.condu .condu-cond--alerta { border-top: 3px solid var(--condu-status-danger-solid); }
+/* Condomínio com dívida: borda inteira num tom de erro, sem faixa no topo (a métrica .is-erro diz o valor). */
+.condu .condu-cond--alerta { border-color: var(--condu-status-danger-border); }
+.condu .condu-cond--alerta.condu-card--link:hover { border-color: var(--condu-status-danger-solid); }
 .condu .condu-cond__abrir { display: flex; gap: 4px; align-items: center; font-weight: 600; font-size: 14px; color: var(--condu-action-primary); margin-top: auto; }
 @media (max-width: 380px) {
 	.condu .condu-cond__metricas { grid-template-columns: minmax(0, 1fr); }
@@ -419,25 +431,26 @@
 	width: 36px; height: 36px; display: grid; place-items: center; margin-bottom: var(--condu-spacing-xs);
 	border-radius: var(--condu-radius-md); background: var(--condu-bg-brand-subtle); color: var(--condu-action-primary);
 }
-.condu .condu-stat__label { font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--condu-text-muted); }
+.condu .condu-stat__label { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--condu-text-muted); }
 .condu .condu-stat__value { font-family: var(--condu-font-heading); font-size: 28px; line-height: 36px; font-weight: 700; color: var(--condu-text-heading); margin-top: var(--condu-spacing-xxs); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .condu .condu-stat__note { font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); color: var(--condu-text-muted); }
 
-.condu .condu-stat--marca { background: var(--condu-gradient-brand); border-color: transparent; color: var(--condu-white); box-shadow: var(--condu-shadow-brand); }
-.condu .condu-stat--marca .condu-stat__label, .condu .condu-stat--marca .condu-stat__note { color: var(--condu-white); } /* texto pequeno: branco opaco para manter 4,5:1 no extremo claro do gradiente */
+/* Cor sólida (branco sobre navy-800: 11:1); o gradiente fica reservado ao hero. */
+.condu .condu-stat--marca { background: var(--condu-navy-800); border-color: var(--condu-navy-800); color: var(--condu-white); box-shadow: none; }
+.condu .condu-stat--marca .condu-stat__label, .condu .condu-stat--marca .condu-stat__note { color: var(--condu-white); }
 .condu .condu-stat--marca .condu-stat__value { color: var(--condu-white); }
 .condu .condu-stat--marca .condu-stat__icon { background: rgba(255, 255, 255, .14); color: var(--condu-white); }
 .condu .condu-stat--sucesso .condu-stat__icon { background: var(--condu-status-success-bg); color: var(--condu-status-success-fg); }
 .condu .condu-stat--sucesso .condu-stat__value { color: var(--condu-status-success-fg); }
 .condu .condu-stat--aviso .condu-stat__icon { background: var(--condu-status-warning-bg); color: var(--condu-status-warning-fg); }
 .condu .condu-stat--aviso .condu-stat__value { color: var(--condu-status-warning-fg); }
-.condu .condu-stat--erro { border-color: #F2C6C1; }
+.condu .condu-stat--erro { border-color: var(--condu-status-danger-border); }
 .condu .condu-stat--erro .condu-stat__icon { background: var(--condu-status-danger-bg); color: var(--condu-status-danger-fg); }
 .condu .condu-stat--erro .condu-stat__value { color: var(--condu-status-danger-fg); }
 
-/* Vidro: dentro do hero (fundo navy). Combina com sucesso, aviso ou erro no ícone. */
-.condu .condu-stat--vidro { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .22); color: var(--condu-white); box-shadow: none; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
-.condu .condu-stat--vidro .condu-stat__label, .condu .condu-stat--vidro .condu-stat__note { color: var(--condu-white); } /* o vidro aclara o fundo: com branco translúcido o texto pequeno descia abaixo de 4,5:1 */
+/* Vidro: dentro do hero (fundo navy), sem desfoque. Combina com sucesso, aviso ou erro no ícone. */
+.condu .condu-stat--vidro { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .22); color: var(--condu-white); box-shadow: none; }
+.condu .condu-stat--vidro .condu-stat__label, .condu .condu-stat--vidro .condu-stat__note { color: var(--condu-white); } /* o fundo translúcido aclara o hero: com branco translúcido o texto pequeno descia abaixo de 4,5:1 */
 .condu .condu-stat--vidro .condu-stat__value { color: var(--condu-white); }
 .condu .condu-stat--vidro .condu-stat__icon { background: rgba(255, 255, 255, .14); color: var(--condu-white); }
 .condu .condu-stat--vidro.condu-stat--sucesso .condu-stat__icon { background: var(--condu-status-success-bg); color: var(--condu-status-success-fg); }
@@ -459,10 +472,9 @@
 	position: relative; isolation: isolate; overflow: hidden;
 	display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--condu-spacing-xl); align-items: end;
 	padding: clamp(24px, 4vw, 48px);
-	border-radius: var(--condu-radius-2xl);
+	border-radius: var(--condu-radius-xl);
 	background: var(--condu-navy-800) var(--condu-gradient-brand);
 	color: var(--condu-white);
-	box-shadow: var(--condu-shadow-brand);
 }
 .condu .condu-hero--simples { grid-template-columns: minmax(0, 1fr); }
 /* Grelha subtil de janelas */
@@ -526,7 +538,7 @@
 .condu .condu-table-wrap { overflow-x: auto; margin: 0; padding: 0; }
 .condu .condu-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; line-height: 22px; margin: 0; border: 0; background: none; }
 .condu .condu-table th {
-	text-align: left; font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); font-weight: 600; letter-spacing: .02em; text-transform: uppercase;
+	text-align: left; font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); font-weight: 600;
 	color: var(--condu-text-muted); padding: 10px var(--condu-spacing-sm); border: 0;
 	background: var(--condu-bg-subtle); white-space: nowrap;
 }
@@ -553,68 +565,39 @@
 
 /* ---------------------------------------------------------------- Navegação */
 
-.condu .condu-top {
-	display: flex; flex-wrap: wrap; align-items: center; gap: var(--condu-spacing-sm) var(--condu-spacing-lg);
-	background: var(--condu-bg-surface); border: var(--condu-border-width) solid var(--condu-border-default);
-	border-radius: var(--condu-radius-lg); padding: var(--condu-spacing-sm) var(--condu-spacing-lg);
-	box-shadow: var(--condu-shadow-sm);
-}
-.condu .condu-top__brand { text-decoration: none; display: inline-flex; }
-.condu .condu-top__nav { display: flex; flex-wrap: wrap; gap: var(--condu-spacing-xxs); flex: 1; min-width: 0; }
-.condu .condu-top__nav a, .condu .condu-tabs a, .condu .condu-chip {
+/*
+ * A barra superior e o menu lateral da aplicação estão na secção «Shell da
+ * aplicação», no fim do ficheiro. Aqui ficam os separadores (Frontend::tabs,
+ * mantido por compatibilidade), as cápsulas e o utilizador.
+ */
+.condu .condu-tabs a, .condu .condu-chip {
 	text-decoration: none; color: var(--condu-text-muted); font-weight: 600; font-size: 14px; line-height: 20px;
 	padding: var(--condu-spacing-xs) var(--condu-spacing-sm); border-radius: var(--condu-radius-md);
 	display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
 }
-.condu .condu-top__nav a:hover, .condu .condu-tabs a:hover, .condu .condu-chip:hover { background: var(--condu-bg-subtle); color: var(--condu-text-heading); }
-.condu .condu-top__nav a[aria-current="page"], .condu .condu-tabs a[aria-current="page"], .condu .condu-chip[aria-current="page"] { background: var(--condu-bg-brand-subtle); color: var(--condu-action-primary); }
-.condu .condu-top__context { display: flex; flex-wrap: wrap; align-items: center; gap: var(--condu-spacing-xs); flex: 1; min-width: 0; }
-.condu .condu-top__context strong { color: var(--condu-text-heading); }
-.condu .condu-top__user { display: flex; align-items: center; gap: var(--condu-spacing-sm); margin-left: auto; min-width: 0; }
-.condu .condu-top__user .condu-field { min-width: 0; }
-.condu .condu-top__user .condu-field__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
-.condu .condu-top__user .condu-btn--fantasma { color: var(--condu-text-muted); }
-.condu .condu-top__user .condu-btn--fantasma:hover { color: var(--condu-action-primary); }
-@media (max-width: 760px) {
-	.condu .condu-top { padding: var(--condu-spacing-sm) var(--condu-spacing-md); }
-	.condu .condu-top__nav { order: 3; flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(var(--condu-spacing-xs) * -1); padding-inline: var(--condu-spacing-xs); }
-	.condu .condu-top__nav::-webkit-scrollbar { display: none; }
-}
+.condu .condu-tabs a:hover, .condu .condu-chip:hover { background: var(--condu-bg-subtle); color: var(--condu-text-heading); }
+.condu .condu-tabs a[aria-current="page"], .condu .condu-chip[aria-current="page"] { background: var(--condu-bg-brand-subtle); color: var(--condu-action-primary); }
 
-/* Utilizador com iniciais (sem Gravatar) */
+/* Utilizador com iniciais ou imagem (sem Gravatar). --tam vem de condu_avatar_utilizador(). */
 .condu .condu-user { display: inline-flex; align-items: center; gap: var(--condu-spacing-xs); min-width: 0; }
 .condu .condu-user__avatar {
-	width: 36px; height: 36px; flex: none; border-radius: var(--condu-radius-full);
+	--tam: 36px;
+	width: var(--tam); height: var(--tam); flex: none; border-radius: var(--condu-radius-full);
 	display: inline-grid; place-items: center; background: var(--condu-navy-700); color: var(--condu-white);
-	font: 700 14px/1 var(--condu-font-heading); letter-spacing: .02em;
+	font: 700 max(13px, calc(var(--tam) * .4)) / 1 var(--condu-font-heading); letter-spacing: .02em;
+	overflow: hidden;
 }
+.condu img.condu-user__avatar--img { display: block; object-fit: cover; background: var(--condu-bg-subtle); max-width: none; }
 .condu .condu-user__text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .condu .condu-user__name { font-weight: 600; font-size: 14px; line-height: 20px; color: var(--condu-text-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
 .condu .condu-user__meta { font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); color: var(--condu-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
-@media (max-width: 480px) {
-	.condu .condu-user__text { display: none; }
-}
+/* Cabeçalho do cartão de perfil (Definições e Perfil): imagem maior e nome sempre visível. */
+.condu .condu-card > .condu-user { gap: var(--condu-spacing-sm); }
 
-.condu .condu-tabs { border-bottom: var(--condu-border-width) solid var(--condu-border-default); overflow-x: auto; scrollbar-width: thin; }
-.condu .condu-tabs ul { list-style: none; display: flex; gap: var(--condu-spacing-xxs); margin: 0; padding: 0 0 var(--condu-spacing-xs); }
+/* Separadores: o ativo tem fundo preenchido; sem linha por baixo do item nem da barra. */
+.condu .condu-tabs { overflow-x: auto; scrollbar-width: thin; }
+.condu .condu-tabs ul { list-style: none; display: flex; gap: var(--condu-spacing-xxs); margin: 0; padding: 0; }
 .condu .condu-tabs li { flex: none; margin: 0; }
-.condu .condu-tabs a[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--condu-action-primary); }
-
-/* Menu principal do condómino: cápsulas com deslocação horizontal */
-.condu .condu-tabs--main {
-	border-bottom: 0; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
-	-webkit-mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%);
-	mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%);
-}
-.condu .condu-tabs--main::-webkit-scrollbar { display: none; }
-.condu .condu-tabs--main ul { gap: 6px; padding: 4px 16px; }
-.condu .condu-tabs--main a {
-	border: var(--condu-border-width) solid var(--condu-border-default); border-radius: var(--condu-radius-full);
-	background: var(--condu-bg-surface); padding: 8px 14px; scroll-snap-align: center; min-height: 40px;
-}
-.condu .condu-tabs--main a:hover { border-color: var(--condu-navy-200); }
-.condu .condu-tabs--main a[aria-current="page"] { background: var(--condu-action-primary); border-color: var(--condu-action-primary); color: var(--condu-text-on-brand); box-shadow: var(--condu-shadow-sm); }
-.condu .condu-tabs--main a[aria-current="page"] .condu-count { background: var(--condu-white); color: var(--condu-status-danger-fg); }
 
 .condu .condu-chips { display: flex; flex-wrap: wrap; gap: var(--condu-spacing-xs); margin-top: var(--condu-spacing-xs); }
 .condu .condu-chip { border: var(--condu-border-width) solid var(--condu-border-default); border-radius: var(--condu-radius-full); }
@@ -669,9 +652,11 @@
 
 .condu .condu-feed { list-style: none; display: flex; flex-direction: column; gap: var(--condu-spacing-sm); }
 .condu .condu-feed__item { padding: var(--condu-spacing-md); margin: 0; border-radius: var(--condu-radius-md); background: var(--condu-bg-page); display: flex; flex-direction: column; gap: var(--condu-spacing-xxs); }
-.condu .condu-feed__item--oficial { background: var(--condu-bg-brand-subtle); border-left: 3px solid var(--condu-action-primary); }
+/* Sem faixas laterais: oficial com fundo da marca e borda fina; por ler com fundo branco e borda navy (3:1 ou mais). */
+.condu .condu-feed__item { border: var(--condu-border-width) solid transparent; }
+.condu .condu-feed__item--oficial { background: var(--condu-bg-brand-subtle); border-color: var(--condu-navy-100); }
 .condu .condu-feed__item--minha { margin-left: var(--condu-spacing-2xl); background: var(--condu-bg-brand-subtle); }
-.condu .condu-feed__item--nova { box-shadow: inset 3px 0 0 var(--condu-status-warning-fg); }
+.condu .condu-feed__item--nova { background: var(--condu-bg-surface); border-color: var(--condu-navy-500); }
 @media (max-width: 640px) {
 	.condu .condu-feed__item--minha { margin-left: var(--condu-spacing-lg); }
 }
@@ -687,7 +672,7 @@
 
 .condu .condu-occ-list { list-style: none; display: flex; flex-direction: column; gap: var(--condu-spacing-sm); }
 .condu .condu-occ { border: var(--condu-border-width) solid var(--condu-border-default); border-radius: var(--condu-radius-md); padding: var(--condu-spacing-md); margin: 0; display: flex; flex-direction: column; gap: var(--condu-spacing-xs); position: relative; background: var(--condu-bg-surface); box-shadow: var(--condu-shadow-xs); }
-.condu .condu-occ:hover { box-shadow: var(--condu-shadow-md); border-color: var(--condu-navy-200); }
+.condu .condu-occ:hover { border-color: var(--condu-navy-200); }
 .condu .condu-occ__head { display: flex; justify-content: space-between; align-items: center; gap: var(--condu-spacing-sm); }
 .condu .condu-occ__id { font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); font-weight: 500; color: var(--condu-text-muted); font-variant-numeric: tabular-nums; }
 .condu .condu-occ__title { font-family: var(--condu-font-heading); font-size: 16px; line-height: 24px; font-weight: 600; margin: 0; }
@@ -722,14 +707,14 @@
 	display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--condu-spacing-lg);
 	align-items: stretch; width: 100%; max-width: 960px; margin-inline: auto;
 }
-.condu.condu--auth > :not(.condu-auth__brand):not(.condu-auth__card) { grid-column: 1 / -1; }
+.condu.condu--auth > :not(.condu-auth__brand):not(.condu-auth__card),
+.condu .condu--auth > :not(.condu-auth__brand):not(.condu-auth__card) { grid-column: 1 / -1; }
 .condu.condu--estreito:has(.condu--auth) { max-width: 960px; }
 .condu .condu-auth__brand {
 	position: relative; isolation: isolate; overflow: hidden;
 	display: flex; flex-direction: column; gap: var(--condu-spacing-lg);
 	padding: clamp(24px, 4vw, 40px); border-radius: var(--condu-radius-xl);
 	background: var(--condu-navy-800) var(--condu-gradient-brand); color: var(--condu-white);
-	box-shadow: var(--condu-shadow-brand);
 }
 .condu .condu-auth__brand::before {
 	content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
@@ -747,7 +732,7 @@
 .condu .condu-auth__lista li { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--condu-spacing-sm); align-items: start; margin: 0; color: rgba(255, 255, 255, .88); font-size: 15px; line-height: 22px; }
 .condu .condu-auth__lista strong { display: block; color: var(--condu-white); font-size: 16px; line-height: 24px; }
 .condu .condu-auth__ic { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--condu-radius-md); background: rgba(255, 255, 255, .14); color: var(--condu-white); }
-.condu .condu-auth__card { justify-content: center; padding: clamp(24px, 4vw, 40px); border-radius: var(--condu-radius-xl); box-shadow: var(--condu-shadow-lg); }
+.condu .condu-auth__card { justify-content: center; padding: clamp(24px, 4vw, 40px); border-radius: var(--condu-radius-xl); }
 @media (max-width: 800px) {
 	.condu.condu--auth, .condu .condu--auth { grid-template-columns: minmax(0, 1fr); }
 	.condu .condu-auth__brand { order: 2; }
@@ -794,15 +779,13 @@
 /* ---------------------------------------------------------------- Movimento */
 
 @media (prefers-reduced-motion: no-preference) {
+	/* Só cor, fundo e borda. Sem deslocações, ampliações nem animações de entrada. */
 	.condu .condu-btn, .condu .condu-card--link, .condu .condu-card--novo, .condu .condu-occ, .condu .condu-row, .condu .condu-field__control,
-	.condu .condu-top__nav a, .condu .condu-tabs a, .condu .condu-chip,
-	.condu .condu-row > summary::after, .condu .condu-disclosure > summary::after {
-		transition: transform var(--condu-dur) var(--condu-ease), box-shadow var(--condu-dur) var(--condu-ease), background-color var(--condu-dur) ease, border-color var(--condu-dur) ease, color var(--condu-dur) ease;
+	.condu .condu-tabs a, .condu .condu-chip {
+		transition: background-color var(--condu-dur) ease, border-color var(--condu-dur) ease, color var(--condu-dur) ease;
 	}
-	.condu .condu-card--link:hover, .condu .condu-occ:hover { transform: translateY(-2px); box-shadow: var(--condu-shadow-lg); }
-	.condu .condu-btn:active { transform: translateY(1px); }
-	.condu .condu-alert { animation: condu-entrar 240ms var(--condu-ease) both; }
-	.condu .condu-progress__bar { animation: condu-encher 700ms var(--condu-ease) both; }
+	/* A rotação das setas indica aberto ou fechado; não é decorativa. */
+	.condu .condu-row > summary::after, .condu .condu-disclosure > summary::after { transition: transform var(--condu-dur) var(--condu-ease), background-color var(--condu-dur) ease; }
 	.condu .condu-form[data-enviado] button[type="submit"][aria-disabled="true"] { opacity: .75; cursor: progress; }
 	.condu .condu-form[data-enviado] button[type="submit"][aria-disabled="true"]::after {
 		content: ""; width: 14px; height: 14px; flex: none;
@@ -810,10 +793,236 @@
 		animation: condu-rodar .7s linear infinite;
 	}
 }
-@keyframes condu-entrar { from { opacity: 0; transform: translateY(-4px); } }
-@keyframes condu-encher { from { width: 0; } }
 @keyframes condu-rodar { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
 	.condu *, .condu *::before, .condu *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+/* ---------------------------------------------------------------- Shell da aplicação */
+
+/*
+ * Documento próprio (templates/app.php e templates/documento.php): a página
+ * inteira usa o fundo da aplicação e só mostra o conteúdo do CONDU. Tudo o que o
+ * tema ou outros plugins imprimam fora de .condu-app__conteudo fica escondido.
+ */
+html.condu-html, body.condu-app { background: var(--condu-gray-50); }
+body.condu-app { margin: 0; padding: 0; min-height: 100vh; font-family: var(--condu-font-body); color: var(--condu-gray-800); }
+body.condu-app > :not(.condu-app__conteudo) { display: none; }
+.condu-app__conteudo > p:empty { display: none; }
+html.condu-sem-scroll { overflow: hidden; }
+
+/*
+ * Estrutura: .condu-shell > .condu-bar (barra superior fixa)
+ *                         > .condu-shell__corpo > .condu-nav (menu lateral)
+ *                                               > .condu-nav__veu (sobreposição da gaveta)
+ *                                               > main.condu-conteudo > .condu-conteudo__inner
+ * Estado no <html>: condu-js (há JavaScript) e condu-nav-recolhido (só ícones).
+ * Estado no .condu-shell: is-gaveta (gaveta aberta em ecrãs estreitos).
+ */
+.condu.condu-shell {
+	--condu-bar-h: 60px;
+	--condu-nav-w: 256px;
+	--condu-nav-w-min: 72px;
+	--condu-conteudo-max: 1360px;
+	display: block; max-width: none; margin: 0; gap: 0;
+	min-height: 100vh; min-height: 100dvh;
+	background: var(--condu-bg-page);
+	overflow-x: clip;
+}
+
+.condu .condu-saltar {
+	position: absolute; left: var(--condu-spacing-sm); top: -200px; z-index: 100;
+	padding: var(--condu-spacing-xs) var(--condu-spacing-md); border-radius: var(--condu-radius-md);
+	background: var(--condu-action-primary); color: var(--condu-text-on-brand); font-weight: 600; text-decoration: none;
+}
+.condu .condu-saltar:focus { top: var(--condu-spacing-xs); color: var(--condu-text-on-brand); }
+
+/* Barra superior */
+.condu .condu-bar {
+	position: sticky; top: 0; z-index: 40;
+	height: var(--condu-bar-h);
+	display: flex; align-items: center; gap: var(--condu-spacing-sm);
+	padding: 0 var(--condu-spacing-md);
+	background: var(--condu-bg-surface);
+	border-bottom: var(--condu-border-width) solid var(--condu-border-default);
+}
+.condu .condu-bar__menu {
+	width: 40px; height: 40px; flex: none; display: inline-grid; place-items: center;
+	margin: 0; padding: 0; border: 0; border-radius: var(--condu-radius-md);
+	background: transparent; color: var(--condu-text-muted); cursor: pointer; box-shadow: none;
+}
+.condu .condu-bar__menu:hover { background: var(--condu-bg-subtle); color: var(--condu-text-heading); }
+.condu svg.condu-bar__ic-estreito { display: none; }
+html:not(.condu-js) .condu .condu-bar__menu { display: none; }
+.condu .condu-bar__marca { display: inline-flex; align-items: center; min-width: 0; text-decoration: none; border-radius: var(--condu-radius-sm); }
+.condu .condu-bar__fim { margin-left: auto; display: flex; align-items: center; gap: var(--condu-spacing-sm); min-width: 0; }
+.condu .condu-bar__ligacoes { display: flex; align-items: center; gap: var(--condu-spacing-xxs); }
+.condu .condu-bar__ligacao {
+	display: inline-flex; align-items: center; min-height: 40px; padding: var(--condu-spacing-xs) 14px;
+	border-radius: var(--condu-radius-md); font-weight: 600; font-size: 14px; line-height: 20px;
+	color: var(--condu-text-muted); text-decoration: none; white-space: nowrap;
+}
+.condu .condu-bar__ligacao:hover { background: var(--condu-bg-subtle); color: var(--condu-text-heading); }
+.condu .condu-bar__ligacao[aria-current="page"] { background: var(--condu-bg-brand-subtle); color: var(--condu-action-primary); }
+.condu .condu-bar__ligacao--destaque { background: var(--condu-action-primary); color: var(--condu-text-on-brand); }
+.condu .condu-bar__ligacao--destaque:hover { background: var(--condu-action-primary-hover); color: var(--condu-text-on-brand); }
+@media (max-width: 520px) {
+	.condu .condu-bar { padding-inline: var(--condu-spacing-sm); gap: var(--condu-spacing-xs); }
+	.condu .condu-bar__ligacao { padding-inline: 10px; }
+	.condu .condu-bar__ligacao--opcional { display: none; }
+}
+@media (max-width: 400px) {
+	.condu .condu-bar .condu-brand__word { display: none; }
+}
+
+/* Menu do utilizador (<details>) */
+.condu .condu-umenu { position: relative; }
+.condu .condu-umenu__botao {
+	list-style: none; display: flex; align-items: center; gap: var(--condu-spacing-xs);
+	min-height: 44px; padding: 4px 10px 4px 4px; border-radius: var(--condu-radius-full);
+	color: var(--condu-text-heading); font-weight: 600; font-size: 14px; line-height: 20px; cursor: pointer;
+}
+.condu .condu-umenu__botao::-webkit-details-marker { display: none; }
+.condu .condu-umenu__botao::marker { content: ""; }
+.condu .condu-umenu__botao:hover, .condu .condu-umenu[open] > .condu-umenu__botao { background: var(--condu-bg-subtle); }
+.condu .condu-umenu__nome { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.condu .condu-umenu__seta { color: var(--condu-text-muted); }
+.condu .condu-umenu[open] .condu-umenu__seta { transform: rotate(180deg); }
+.condu .condu-umenu__painel {
+	position: absolute; right: 0; top: calc(100% + var(--condu-spacing-xs)); z-index: 50;
+	width: min(288px, calc(100vw - 24px)); padding: var(--condu-spacing-xs);
+	background: var(--condu-bg-surface); border: var(--condu-border-width) solid var(--condu-border-default);
+	border-radius: var(--condu-radius-lg); box-shadow: var(--condu-shadow-lg);
+}
+.condu .condu-umenu__cab {
+	display: flex; align-items: center; gap: var(--condu-spacing-sm);
+	padding: var(--condu-spacing-sm); margin-bottom: var(--condu-spacing-xs);
+	border-bottom: var(--condu-border-width) solid var(--condu-border-default);
+}
+.condu .condu-umenu__cab .condu-user__name, .condu .condu-umenu__cab .condu-user__meta { max-width: 100%; }
+.condu .condu-umenu__lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.condu .condu-umenu__lista li { margin: 0; }
+.condu .condu-umenu__item {
+	display: flex; align-items: center; gap: var(--condu-spacing-sm); min-height: 40px;
+	padding: var(--condu-spacing-xs) 10px; border-radius: var(--condu-radius-md);
+	color: var(--condu-text-body); font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none;
+}
+.condu .condu-umenu__item .condu-icon { color: var(--condu-text-muted); }
+.condu .condu-umenu__item:hover { background: var(--condu-bg-subtle); color: var(--condu-text-heading); }
+.condu .condu-umenu__item:hover .condu-icon { color: var(--condu-text-heading); }
+.condu .condu-umenu__sep { margin-top: var(--condu-spacing-xs); padding-top: var(--condu-spacing-xs); border-top: var(--condu-border-width) solid var(--condu-border-default); }
+@media (max-width: 640px) {
+	.condu .condu-umenu__botao { padding-right: 4px; }
+	.condu .condu-umenu__nome {
+		position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+		overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+	}
+	.condu svg.condu-umenu__seta { display: none; }
+}
+
+/* Corpo: menu lateral e conteúdo */
+.condu .condu-shell__corpo { display: grid; grid-template-columns: var(--condu-nav-w) minmax(0, 1fr); align-items: start; }
+.condu.condu-shell--sem-nav .condu-shell__corpo { grid-template-columns: minmax(0, 1fr); }
+
+.condu .condu-nav {
+	position: sticky; top: var(--condu-bar-h);
+	height: calc(100vh - var(--condu-bar-h)); height: calc(100dvh - var(--condu-bar-h));
+	overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+	display: flex; flex-direction: column; gap: var(--condu-spacing-md);
+	padding: var(--condu-spacing-md) var(--condu-spacing-sm);
+	background: var(--condu-bg-surface);
+	border-right: var(--condu-border-width) solid var(--condu-border-default);
+}
+.condu .condu-nav__grupo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.condu .condu-nav__grupo--titulo { padding-top: var(--condu-spacing-md); border-top: var(--condu-border-width) solid var(--condu-border-default); }
+.condu .condu-nav__titulo {
+	display: flex; align-items: center; gap: var(--condu-spacing-xs); min-width: 0;
+	padding: 0 10px var(--condu-spacing-xs); margin: 0;
+	font: 600 14px/20px var(--condu-font-heading); color: var(--condu-text-heading);
+}
+.condu .condu-nav__titulo .condu-nav__rotulo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.condu .condu-nav__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.condu .condu-nav__lista li { margin: 0; }
+.condu .condu-nav__item {
+	position: relative; display: flex; align-items: center; gap: var(--condu-spacing-sm);
+	min-height: 40px; padding: var(--condu-spacing-xs) 10px; border-radius: var(--condu-radius-md);
+	color: var(--condu-text-muted); font-weight: 500; font-size: 14px; line-height: 20px;
+	text-decoration: none; white-space: nowrap;
+}
+.condu .condu-nav__item:hover { background: var(--condu-bg-subtle); color: var(--condu-text-heading); }
+.condu .condu-nav__item[aria-current="page"] { background: var(--condu-bg-brand-subtle); color: var(--condu-action-primary); font-weight: 600; }
+.condu .condu-nav__item .condu-nav__rotulo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.condu .condu-nav__item .condu-count { margin-left: auto; }
+
+/* Topo do menu do condómino: condomínio em contexto e seletor */
+.condu .condu-nav__topo { display: flex; flex-direction: column; gap: var(--condu-spacing-sm); padding-bottom: var(--condu-spacing-md); border-bottom: var(--condu-border-width) solid var(--condu-border-default); }
+.condu .condu-nav__contexto { display: flex; align-items: flex-start; gap: var(--condu-spacing-sm); padding: 0 6px; min-width: 0; }
+.condu .condu-nav__contexto-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); color: var(--condu-text-muted); }
+.condu .condu-nav__contexto-texto strong { color: var(--condu-text-heading); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.condu .condu-nav__contexto-texto .condu-badge { align-self: flex-start; margin-top: var(--condu-spacing-xxs); white-space: normal; border-radius: var(--condu-radius-sm); }
+.condu .condu-nav__trocar { padding: 0 6px; }
+.condu .condu-nav__trocar .condu-field { min-width: 0; width: 100%; }
+
+/* Conteúdo */
+.condu .condu-conteudo { min-width: 0; padding: clamp(16px, 2.5vw, 32px); outline: none; }
+.condu .condu-conteudo__inner { max-width: var(--condu-conteudo-max); margin-inline: auto; display: flex; flex-direction: column; gap: var(--condu-spacing-lg); min-width: 0; }
+.condu.condu-shell--publico .condu-conteudo { padding-block: clamp(24px, 5vw, 56px); }
+
+/* Ecrãs bloqueantes */
+.condu .condu-bloqueio { display: grid; place-items: center; min-height: calc(100vh - var(--condu-bar-h) - 96px); }
+.condu .condu-bloqueio__cartao { width: 100%; max-width: 540px; align-items: center; text-align: center; gap: var(--condu-spacing-sm); padding: clamp(24px, 4vw, 40px); }
+.condu .condu-bloqueio__texto { color: var(--condu-text-muted); max-width: 46ch; }
+.condu .condu-bloqueio .condu-actions { justify-content: center; }
+
+/* Menu recolhido: só ícones (ecrãs largos). Os textos ficam para leitores de ecrã. */
+@media (min-width: 960px) {
+	.condu-nav-recolhido .condu-shell--com-nav .condu-shell__corpo { grid-template-columns: var(--condu-nav-w-min) minmax(0, 1fr); }
+	.condu-nav-recolhido .condu-shell .condu-nav__rotulo {
+		position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+		overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+	}
+	.condu-nav-recolhido .condu-shell .condu-nav__item { justify-content: center; gap: 0; padding-inline: 0; }
+	.condu-nav-recolhido .condu-shell .condu-nav__item .condu-count {
+		position: absolute; top: 6px; right: 8px; width: 8px; min-width: 8px; height: 8px;
+		padding: 0; margin: 0; font-size: 0; color: transparent;
+		box-shadow: 0 0 0 2px var(--condu-bg-surface);
+	}
+	.condu-nav-recolhido .condu-shell .condu-nav__titulo { justify-content: center; padding-inline: 0; }
+	.condu-nav-recolhido .condu-shell .condu-nav__contexto { justify-content: center; padding: 0; }
+	.condu-nav-recolhido .condu-shell .condu-nav__trocar { display: none; }
+	.condu .condu-nav__veu { display: none; }
+}
+
+/* Ecrãs estreitos: o menu lateral passa a gaveta. Sem JavaScript fica por cima do conteúdo. */
+@media (max-width: 959.98px) {
+	.condu svg.condu-bar__ic-largo { display: none; }
+	.condu svg.condu-bar__ic-estreito { display: block; }
+	.condu .condu-shell__corpo { display: block; }
+	.condu .condu-nav { position: static; height: auto; border-right: 0; border-bottom: var(--condu-border-width) solid var(--condu-border-default); }
+	.condu-js .condu-shell .condu-nav {
+		position: fixed; z-index: 45; top: var(--condu-bar-h); bottom: 0; left: 0;
+		width: min(300px, 86vw); height: auto;
+		border-right: var(--condu-border-width) solid var(--condu-border-default); border-bottom: 0;
+		box-shadow: var(--condu-shadow-lg);
+		transform: translateX(-100%); visibility: hidden;
+	}
+	.condu-js .condu-shell.is-gaveta .condu-nav { transform: none; visibility: visible; }
+	.condu .condu-nav__veu { position: fixed; z-index: 44; inset: var(--condu-bar-h) 0 0 0; background: rgba(15, 42, 68, .45); }
+	.condu .condu-nav__veu[hidden] { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.condu .condu-nav__item, .condu .condu-umenu__item, .condu .condu-umenu__botao, .condu .condu-bar__menu, .condu .condu-bar__ligacao {
+		transition: background-color var(--condu-dur) ease, color var(--condu-dur) ease;
+	}
+	.condu .condu-umenu__seta { transition: transform var(--condu-dur) var(--condu-ease); }
+	.condu-js .condu-shell .condu-nav { transition: transform 220ms var(--condu-ease), visibility 0s linear 220ms; }
+	.condu-js .condu-shell.is-gaveta .condu-nav { transition: transform 220ms var(--condu-ease), visibility 0s; }
+}
+
+@media print {
+	.condu .condu-bar, .condu .condu-nav, .condu .condu-nav__veu, .condu .condu-saltar { display: none; }
+	.condu .condu-shell__corpo { display: block; }
+	.condu.condu-shell { background: none; }
 }

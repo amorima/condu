@@ -129,7 +129,7 @@
 		var ra = a.getBoundingClientRect();
 		barra.scrollLeft += ( ra.left + ra.width / 2 ) - ( rb.left + rb.width / 2 );
 	}
-	document.querySelectorAll( '.condu .condu-tabs, .condu .condu-top__nav' ).forEach( centrarAtual );
+	document.querySelectorAll( '.condu .condu-tabs' ).forEach( centrarAtual );
 
 	/* Simulador. */
 	function subscricao( n ) {
@@ -194,4 +194,222 @@
 	}
 
 	document.querySelectorAll( '[data-condu-sim]' ).forEach( sim );
+
+	/*
+	 * Shell da aplicação: menu lateral recolhível (estado em localStorage
+	 * 'condu-nav'), gaveta em ecrãs estreitos e menu do utilizador.
+	 */
+	var raiz = document.documentElement;
+	raiz.classList.add( 'condu-js' );
+
+	function menuUtilizadorAberto() {
+		return document.querySelector( '.condu-umenu[open]' );
+	}
+
+	/* Menu do utilizador: fecha ao clicar fora. */
+	document.addEventListener( 'click', function ( e ) {
+		document.querySelectorAll( '.condu-umenu[open]' ).forEach( function ( d ) {
+			if ( ! d.contains( e.target ) ) {
+				d.removeAttribute( 'open' );
+			}
+		} );
+	} );
+
+	function iniciarShell( shell ) {
+		var nav = shell.querySelector( '.condu-nav' );
+		var botao = shell.querySelector( '[data-condu-nav-toggle]' );
+		var veu = shell.querySelector( '[data-condu-nav-veu]' );
+		var conteudo = shell.querySelector( '.condu-conteudo' );
+		var estreito = window.matchMedia( '(max-width: 959.98px)' );
+
+		if ( ! nav || ! botao ) {
+			return null;
+		}
+
+		function ler() {
+			try {
+				return window.localStorage.getItem( 'condu-nav' );
+			} catch ( err ) {
+				return null;
+			}
+		}
+		function guardar( v ) {
+			try {
+				window.localStorage.setItem( 'condu-nav', v );
+			} catch ( err ) {}
+		}
+		function recolhido() {
+			return raiz.classList.contains( 'condu-nav-recolhido' );
+		}
+		function aberta() {
+			return shell.classList.contains( 'is-gaveta' );
+		}
+
+		/* Com o menu recolhido, o nome de cada item aparece como dica. */
+		function dicas() {
+			var mostrar = recolhido() && ! estreito.matches;
+			nav.querySelectorAll( '[data-rotulo]' ).forEach( function ( a ) {
+				if ( mostrar ) {
+					a.setAttribute( 'title', a.getAttribute( 'data-rotulo' ) );
+				} else {
+					a.removeAttribute( 'title' );
+				}
+			} );
+		}
+
+		function atualizar() {
+			var expandido = estreito.matches ? aberta() : ! recolhido();
+			var rotulo = estreito.matches ?
+				( aberta() ? 'Fechar o menu' : 'Abrir o menu' ) :
+				( recolhido() ? 'Expandir o menu lateral' : 'Recolher o menu lateral' );
+			botao.setAttribute( 'aria-expanded', expandido ? 'true' : 'false' );
+			botao.setAttribute( 'aria-label', rotulo );
+			botao.setAttribute( 'title', rotulo );
+			dicas();
+		}
+
+		function abrirGaveta() {
+			shell.classList.add( 'is-gaveta' );
+			raiz.classList.add( 'condu-sem-scroll' );
+			if ( veu ) {
+				veu.hidden = false;
+			}
+			if ( conteudo ) {
+				conteudo.setAttribute( 'inert', '' );
+			}
+			atualizar();
+			var primeiro = nav.querySelector( '[aria-current="page"]' ) || nav.querySelector( 'a, select, button, input' );
+			if ( primeiro ) {
+				primeiro.focus();
+			}
+		}
+
+		function fecharGaveta( devolverFoco ) {
+			if ( ! aberta() ) {
+				return;
+			}
+			shell.classList.remove( 'is-gaveta' );
+			raiz.classList.remove( 'condu-sem-scroll' );
+			if ( veu ) {
+				veu.hidden = true;
+			}
+			if ( conteudo ) {
+				conteudo.removeAttribute( 'inert' );
+			}
+			atualizar();
+			if ( devolverFoco ) {
+				botao.focus();
+			}
+		}
+
+		botao.addEventListener( 'click', function () {
+			if ( estreito.matches ) {
+				if ( aberta() ) {
+					fecharGaveta( true );
+				} else {
+					abrirGaveta();
+				}
+				return;
+			}
+			raiz.classList.toggle( 'condu-nav-recolhido' );
+			guardar( recolhido() ? 'recolhido' : 'expandido' );
+			atualizar();
+		} );
+
+		if ( veu ) {
+			veu.addEventListener( 'click', function () {
+				fecharGaveta( true );
+			} );
+		}
+
+		/* Escolher um item fecha a gaveta. */
+		nav.addEventListener( 'click', function ( e ) {
+			if ( estreito.matches && e.target.closest( 'a' ) ) {
+				fecharGaveta( false );
+			}
+		} );
+
+		function mudouLargura() {
+			fecharGaveta( false );
+			atualizar();
+		}
+		if ( estreito.addEventListener ) {
+			estreito.addEventListener( 'change', mudouLargura );
+		} else if ( estreito.addListener ) {
+			estreito.addListener( mudouLargura );
+		}
+
+		/* Caso o script do cabeçalho não tenha corrido (por exemplo, dentro do tema). */
+		if ( 'recolhido' === ler() ) {
+			raiz.classList.add( 'condu-nav-recolhido' );
+		}
+		atualizar();
+
+		return { aberta: aberta, fechar: fecharGaveta };
+	}
+
+	var gavetas = [];
+	document.querySelectorAll( '.condu-shell' ).forEach( function ( s ) {
+		var g = iniciarShell( s );
+		if ( g ) {
+			gavetas.push( g );
+		}
+	} );
+
+	/* Esc fecha primeiro o menu do utilizador e depois a gaveta. */
+	document.addEventListener( 'keydown', function ( e ) {
+		if ( 'Escape' !== e.key && 'Esc' !== e.key ) {
+			return;
+		}
+		var d = menuUtilizadorAberto();
+		if ( d ) {
+			d.removeAttribute( 'open' );
+			var s = d.querySelector( 'summary' );
+			if ( s ) {
+				s.focus();
+			}
+			return;
+		}
+		gavetas.forEach( function ( g ) {
+			if ( g.aberta() ) {
+				g.fechar( true );
+			}
+		} );
+	} );
+}() );
+
+/*
+ * Campos de ficheiro com formatos próprios (data-formatos="jpg,jpeg,png,webp"),
+ * como a imagem de perfil. Corre depois da validação geral de data-maxbytes e
+ * substitui a mensagem dela, que só conhece os formatos dos documentos.
+ */
+( function () {
+	'use strict';
+
+	document.addEventListener( 'change', function ( e ) {
+		var input = e.target;
+		if ( ! input.matches || ! input.matches( 'input[type="file"][data-formatos]' ) || ! input.files.length ) {
+			return;
+		}
+		var formatos = input.getAttribute( 'data-formatos' ).toLowerCase().split( /[\s,]+/ );
+		var max = parseInt( input.getAttribute( 'data-maxbytes' ), 10 ) || 0;
+		var file = input.files[ 0 ];
+		var ext = file.name.indexOf( '.' ) > -1 ? file.name.split( '.' ).pop().toLowerCase() : '';
+		var field = input.closest( '.condu-field' );
+		var help = field && field.querySelector( '.condu-field__help' );
+		var msg = '';
+		if ( ! ext || formatos.indexOf( ext ) === -1 ) {
+			msg = input.getAttribute( 'data-formatos-erro' ) || 'Formato não aceite.';
+		} else if ( max && file.size > max ) {
+			msg = 'O ficheiro tem ' + ( file.size / 1048576 ).toFixed( 1 ).replace( '.', ',' ) + ' MB. O limite é ' + ( max / 1048576 ).toFixed( max % 1048576 ? 1 : 0 ).replace( '.', ',' ) + ' MB.';
+		}
+		if ( field ) {
+			field.classList.toggle( 'condu-field--erro', !! msg );
+		}
+		if ( help ) {
+			help.dataset.original = help.dataset.original || help.textContent;
+			help.textContent = msg || help.dataset.original;
+		}
+		input.setCustomValidity( msg );
+	} );
 }() );

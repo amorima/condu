@@ -1,6 +1,6 @@
 <?php
 /**
- * Ficha do condomínio, organizada por separadores.
+ * Ficha do condomínio. As secções estão no menu lateral (Frontend::seccoes_condominio()).
  *
  * @package Condu
  */
@@ -17,41 +17,21 @@ if ( ! $cond || ! Access::pode_gerir( $cid ) ) {
 	echo condu_alert( 'erro', 'Condomínio não encontrado', 'Escolha um condomínio da sua carteira.' ); // phpcs:ignore
 	return;
 }
-$tabs = array(
-	'resumo'      => 'Resumo',
-	'fracoes'     => 'Frações e condóminos',
-	'quotas'      => 'Quotas',
-	'ocorrencias' => 'Ocorrências',
-	'despesas'    => 'Despesas',
-	'sinistros'   => 'Sinistros',
-	'assembleias' => 'Assembleias',
-	'documentos'  => 'Documentos',
-	'comunicacao' => 'Mural e espaços',
-	'definicoes'  => 'Definições',
-);
-$tab  = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : 'resumo'; // phpcs:ignore
-$tab  = isset( $tabs[ $tab ] ) ? $tab : 'resumo';
-$rw   = Access::pode_escrever( $cid );
-?>
-<?php
-$icones = array(
-	'resumo'      => 'grafico',
-	'fracoes'     => 'chave',
-	'quotas'      => 'euro',
-	'ocorrencias' => 'ferramenta',
-	'despesas'    => 'documento',
-	'sinistros'   => 'escudo',
-	'assembleias' => 'calendario',
-	'documentos'  => 'documento',
-	'comunicacao' => 'mural',
-	'definicoes'  => 'engrenagem',
-);
+$seccoes = Frontend::seccoes_condominio();
+$tab     = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : 'resumo'; // phpcs:ignore
+$tab     = isset( $seccoes[ $tab ] ) ? $tab : 'resumo';
+$rw      = Access::pode_escrever( $cid );
 ?>
 <div class="condu-ficha">
 	<nav class="condu-crumbs" aria-label="Localização">
 		<ol>
 			<li><a href="<?php echo esc_url( condu_url() ); ?>">Condomínios</a></li>
-			<li aria-current="page"><?php echo esc_html( $cond->nome ); ?></li>
+			<?php if ( 'resumo' === $tab ) : ?>
+				<li aria-current="page"><?php echo esc_html( $cond->nome ); ?></li>
+			<?php else : ?>
+				<li><a href="<?php echo esc_url( condu_url( array( 'vista' => 'condominio', 'c' => $cid ) ) ); ?>"><?php echo esc_html( $cond->nome ); ?></a></li>
+				<li aria-current="page"><?php echo esc_html( $seccoes[ $tab ]['label'] ); ?></li>
+			<?php endif; ?>
 		</ol>
 	</nav>
 	<div class="condu-ficha__top">
@@ -68,7 +48,6 @@ $icones = array(
 		</div>
 	</div>
 </div>
-<?php echo Frontend::tabs( $tabs, $tab, array( 'vista' => 'condominio', 'c' => $cid ), $icones ); // phpcs:ignore ?>
-<section class="condu-panel">
+<section class="condu-panel" aria-label="<?php echo esc_attr( $seccoes[ $tab ]['label'] ); ?>">
 	<?php echo condu_template( 'empresa/tab-' . $tab, array( 'cond' => $cond, 'rw' => $rw ) ); // phpcs:ignore ?>
 </section>

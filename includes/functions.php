@@ -212,9 +212,10 @@ function condu_badge( string $estado ): string {
 		'oficial'     => array( 'info', 'Aviso oficial' ),
 		'anual'       => array( 'neutro', 'Anual' ),
 		'urgente'     => array( 'erro', 'Urgente' ),
+		'nova'        => array( 'info', 'Nova' ),
 	);
 	list( $tone, $label ) = $map[ $estado ] ?? array( 'neutro', ucfirst( str_replace( '_', ' ', $estado ) ) );
-	return '<span class="condu-badge condu-badge--' . esc_attr( $tone ) . '"><span class="condu-badge__dot" aria-hidden="true"></span>' . esc_html( $label ) . '</span>';
+	return '<span class="condu-badge condu-badge--' . esc_attr( $tone ) . '">' . esc_html( $label ) . '</span>';
 }
 
 /**
@@ -288,6 +289,28 @@ function condu_avatar( string $nome, array $o = array() ): string {
 	$h   = 195 + ( abs( crc32( $nome ) ) % 40 );
 	$cls = 'condu-avatar' . ( 'md' !== $o['tamanho'] ? ' condu-avatar--' . sanitize_html_class( $o['tamanho'] ) : '' ) . ( $o['classe'] ? ' ' . $o['classe'] : '' );
 	return '<span class="' . esc_attr( $cls ) . '" aria-hidden="true" style="--h: ' . (int) $h . '">' . esc_html( $ini ) . '</span>';
+}
+
+/**
+ * Avatar de um utilizador, sem Gravatar.
+ *
+ * Usa a imagem gravada na meta de utilizador 'condu_avatar' (array com 'url' e
+ * 'file'); sem imagem, mostra as iniciais do nome de apresentação. É decorativo:
+ * o nome aparece sempre ao lado, por isso a imagem tem alt vazio.
+ *
+ * @param int $user_id Utilizador (0 para o atual).
+ * @param int $tam     Largura e altura em píxeis.
+ */
+function condu_avatar_utilizador( int $user_id = 0, int $tam = 32 ): string {
+	$user_id = $user_id ?: get_current_user_id();
+	$tam     = max( 16, min( 256, $tam ) );
+	$u       = $user_id ? get_userdata( $user_id ) : false;
+	$meta    = $user_id ? get_user_meta( $user_id, 'condu_avatar', true ) : '';
+	if ( is_array( $meta ) && ! empty( $meta['url'] ) ) {
+		return '<img class="condu-user__avatar condu-user__avatar--img" src="' . esc_url( (string) $meta['url'] ) . '" alt="" width="' . $tam . '" height="' . $tam . '" style="--tam: ' . $tam . 'px" decoding="async">';
+	}
+	$nome = $u ? (string) $u->display_name : '';
+	return '<span class="condu-user__avatar" aria-hidden="true" style="--tam: ' . $tam . 'px">' . esc_html( condu_iniciais( $nome ) ) . '</span>';
 }
 
 /**

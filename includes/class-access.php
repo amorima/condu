@@ -121,9 +121,20 @@ class Access {
 	}
 
 	/**
-	 * Termina um pedido sem autorização.
+	 * Termina um pedido sem autorização (403).
+	 *
+	 * Nas páginas do wp-admin (CONDU › …), em AJAX e na REST mantém o wp_die. No
+	 * resto (admin-post.php, frontend) mostra uma página completa do CONDU, com a
+	 * barra superior, para o utilizador poder voltar à área ou sair.
 	 */
 	public static function deny(): void {
-		wp_die( esc_html__( 'Não tem permissão para esta operação.', 'condu' ), '', array( 'response' => 403 ) );
+		$script   = isset( $_SERVER['SCRIPT_NAME'] ) ? basename( sanitize_text_field( wp_unslash( $_SERVER['SCRIPT_NAME'] ) ) ) : '';
+		$wp_admin = is_admin() && 'admin-post.php' !== $script;
+		$rest     = defined( 'REST_REQUEST' ) && REST_REQUEST;
+		if ( $wp_admin || $rest || wp_doing_ajax() || wp_doing_cron() || headers_sent() ) {
+			wp_die( esc_html__( 'Não tem permissão para esta operação.', 'condu' ), '', array( 'response' => 403 ) );
+		}
+		Frontend::pagina_negada();
+		exit;
 	}
 }

@@ -1,6 +1,9 @@
 <?php
 /**
- * Moldura da área da empresa gestora.
+ * Moldura da área da empresa gestora: shell com menu lateral.
+ *
+ * Para acrescentar uma vista: junta a chave a $vistas, cria
+ * templates/empresa/<chave>.php e acrescenta um item a $grupos[0]['itens'].
  *
  * @package Condu
  * @var string $vista
@@ -9,47 +12,93 @@
 
 use Condu\Access;
 use Condu\Comunicacao;
+use Condu\Db;
 use Condu\Empresas;
+use Condu\Frontend;
 
 defined( 'ABSPATH' ) || exit;
 
 $empresa = Access::empresa();
-$vistas  = array( 'painel', 'condominio', 'ocorrencia', 'conta', 'mensagens' );
+$vistas  = array( 'painel', 'condominio', 'ocorrencia', 'conta', 'mensagens', 'definicoes' );
 $vista   = in_array( $vista, $vistas, true ) ? $vista : 'painel';
 $lidas   = Comunicacao::nao_lidas();
-$menu    = array(
-	'painel'    => array( 'Condomínios', 'predio', 0 ),
-	'mensagens' => array( 'Mensagens', 'mensagem', (int) $lidas ),
-	'conta'     => array( 'Conta e subscrição', 'cartao', 0 ),
-);
-$u       = wp_get_current_user();
-$nome_u  = $u->exists() ? $u->display_name : '';
-?>
-<header class="condu-top">
-	<a class="condu-top__brand" href="<?php echo esc_url( condu_url() ); ?>"><?php echo condu_template( 'partials/marca' ); // phpcs:ignore ?></a>
-	<nav class="condu-top__nav" aria-label="Principal">
-		<?php foreach ( $menu as $k => list( $label, $icone, $n ) ) : ?>
-			<a href="<?php echo esc_url( condu_url( array( 'vista' => $k ) ) ); ?>"<?php echo ( $k === $vista || ( 'painel' === $k && in_array( $vista, array( 'condominio', 'ocorrencia' ), true ) ) ) ? ' aria-current="page"' : ''; ?>><?php echo condu_icon( $icone, 18 ); // phpcs:ignore ?><span><?php echo esc_html( $label ); ?></span><?php echo condu_count( $n, $n . ' por ler' ); // phpcs:ignore ?></a>
-		<?php endforeach; ?>
-	</nav>
-	<div class="condu-top__user">
-		<span class="condu-user">
-			<span class="condu-user__avatar" aria-hidden="true"><?php echo esc_html( condu_iniciais( $nome_u ) ); ?></span>
-			<span class="condu-user__text">
-				<span class="condu-user__name"><?php echo esc_html( $nome_u ); ?></span>
-				<span class="condu-user__meta"><?php echo esc_html( $empresa ? $empresa->nome : 'Administração da plataforma' ); ?></span>
-			</span>
-		</span>
-		<?php echo condu_button( 'Sair', 'fantasma', array( 'href' => wp_logout_url( condu_url() ), 'icon' => 'sair' ) ); // phpcs:ignore ?>
-	</div>
-</header>
 
-<?php
+/*
+ * Condomínio em contexto: na ficha (c) ou numa ocorrência (deduzido da própria
+ * ocorrência, com verificação de permissão, RN23).
+ */
+$ctx = 0;
+if ( 'condominio' === $vista ) {
+	$ctx = isset( $_GET['c'] ) ? absint( $_GET['c'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+} elseif ( 'ocorrencia' === $vista ) {
+	$oid = isset( $_GET['id'] ) ? absint( $_GET['id'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	$occ = $oid ? Db::get( 'ocorrencias', $oid ) : null;
+	$ctx = $occ ? (int) $occ->condominio_id : ( isset( $_GET['c'] ) ? absint( $_GET['c'] ) : 0 ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+}
+$cond_ctx = ( $ctx && Access::pode_gerir( $ctx ) ) ? Db::get( 'condominios', $ctx ) : null;
+$seccoes  = Frontend::seccoes_condominio();
+$tab      = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : 'resumo'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+$tab      = isset( $seccoes[ $tab ] ) ? $tab : 'resumo';
+
+$grupos = array(
+	array(
+		'titulo' => '',
+		'itens'  => array(
+			array(
+				'label' => 'Condomínios',
+				'url'   => condu_url(),
+				'icone' => 'predio',
+				// Na ficha ou numa ocorrência, o item ativo é a secção do condomínio; sem condomínio válido, fica Condomínios.
+				'atual' => 'painel' === $vista || ( ! $cond_ctx && in_array( $vista, array( 'condominio', 'ocorrencia' ), true ) ),
+			),
+			array(
+				'label' => 'Mensagens',
+				'url'   => condu_url( array( 'vista' => 'mensagens' ) ),
+				'icone' => 'mensagem',
+				'atual' => 'mensagens' === $vista,
+				'count' => (int) $lidas,
+				'sr'    => (int) $lidas . ' por ler',
+			),
+			array(
+				'label' => 'Conta e subscrição',
+				'url'   => condu_url( array( 'vista' => 'conta' ) ),
+				'icone' => 'cartao',
+				'atual' => 'conta' === $vista,
+			),
+			array(
+				'label' => 'Definições',
+				'url'   => condu_url( array( 'vista' => 'definicoes' ) ),
+				'icone' => 'engrenagem',
+				'atual' => 'definicoes' === $vista,
+			),
+		),
+	),
+);
+if ( $cond_ctx ) {
+	$itens = array();
+	foreach ( $seccoes as $k => $s ) {
+		$itens[] = array(
+			'label' => $s['label'],
+			'url'   => condu_url( array( 'vista' => 'condominio', 'c' => (int) $cond_ctx->id, 'tab' => $k ) ),
+			'icone' => $s['icone'],
+			'atual' => ( 'condominio' === $vista && $k === $tab ) || ( 'ocorrencia' === $vista && 'ocorrencias' === $k ),
+		);
+	}
+	$grupos[] = array(
+		'titulo' => $cond_ctx->nome,
+		'avatar' => condu_avatar( $cond_ctx->nome, array( 'tamanho' => 'sm' ) ),
+		'itens'  => $itens,
+	);
+}
+
+$html_vista = condu_template( 'empresa/' . $vista, array( 'empresa' => $empresa ) );
+
 /*
  * Estado da conta (RN02, RN04). No painel o hero já o mostra, com a barra de
  * progresso da experiência; nas outras vistas continua a aparecer aqui.
  */
 $mostrar_estado = 'painel' !== $vista;
+ob_start();
 ?>
 <?php if ( $mostrar_estado && $empresa && 'experiencia' === $empresa->estado ) : ?>
 	<?php echo condu_alert( 'info', sprintf( 'Experiência: faltam %d dias', Empresas::dias_experiencia( $empresa ) ), 'Subscreva antes do fim para continuar a editar. Depois disso, a conta fica só de consulta e pode exportar os dados.' ); // phpcs:ignore ?>
@@ -61,6 +110,17 @@ $mostrar_estado = 'painel' !== $vista;
 
 <?php echo $flash; // phpcs:ignore ?>
 
-<main class="condu-main">
-	<?php echo condu_template( 'empresa/' . $vista, array( 'empresa' => $empresa ) ); // phpcs:ignore ?>
-</main>
+<div class="condu-main">
+	<?php echo $html_vista; // phpcs:ignore ?>
+</div>
+<?php
+$conteudo = (string) ob_get_clean();
+
+echo Frontend::shell( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	array(
+		'perfil'   => 'empresa',
+		'meta'     => $empresa ? $empresa->nome : 'Administração da plataforma',
+		'grupos'   => $grupos,
+		'conteudo' => $conteudo,
+	)
+);

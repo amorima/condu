@@ -44,12 +44,13 @@ includes/
   class-emails.php        Correio eletrónico com a identidade do CONDU
   class-export.php        Exportação CSV em ZIP
   class-frontend.php      Shortcodes, recursos, tabelas e componentes de interface
+  class-perfil.php        Imagem de perfil (envio, recorte, remoção) e filtro de get_avatar()
   class-admin.php         Páginas do wp-admin
 templates/
   login.php, registo.php, simulador.php
-  empresa/                layout, painel, condominio, conta, mensagens, ocorrencia, tab-*
+  empresa/                layout, painel, condominio, conta, definicoes, mensagens, ocorrencia, tab-*
   condomino/              layout, painel, quotas, ocorrencias, documentos, assembleias, mural, mensagens, reservas, perfil
-  partials/               marca, email, mural, mensagens, ocorrencia, declaracao, convocatorias-papel, form-ocorrencia, cartoes-ocorrencia
+  partials/               marca, email, mural, mensagens, ocorrencia, declaracao, convocatorias-papel, form-ocorrencia, cartoes-ocorrencia, perfil-dados, perfil-password
 assets/css/               condu.css (design system), admin.css, fontes.css
 assets/js/condu.js        Confirmações, autosubmit, simulador. Sem dependências
 assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas)
@@ -69,6 +70,7 @@ assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas
 - **Permissões**: nunca confies no ID que vem do formulário. Usa `Access::pode_gerir()`, `pode_escrever()`, `pode_ver()`, `e_condomino_de()`, `e_dono_fracao()`. `Actions::condominio_de_objeto()` deduz o condomínio a partir do objeto (fração, quota, ocorrência, etc.) e recusa se não bater com o `c` enviado.
 - **Estados da empresa**: `experiencia` (30 dias, sem cartão), `ativa`, `consulta` (só leitura, depois da experiência), `cancelada`. Só `experiencia` e `ativa` podem escrever.
 - **Frontend**: tudo vive em três shortcodes, `[condu_area]`, `[condu_registo]` e `[condu_simulador]`, criados como páginas na ativação. Os IDs das páginas ficam em `condu_settings` (`pagina_area`, `pagina_registo`, `pagina_simulador`). A navegação usa `condu_url( array( 'vista' => …, 'c' => …, 'tab' => … ) )`.
+- **Documento próprio e shell**: nas páginas com os shortcodes, `Frontend::template_app()` (filtro `template_include`) troca o template do tema por `templates/app.php`, sem cabeçalho nem rodapé do tema; a barra de administração fica escondida e as folhas de estilo que não começam por `condu` são retiradas (exceções no filtro `condu_estilos_permitidos`). Todas as vistas usam `Frontend::shell()` (`partials/shell`, `shell-barra`, `shell-nav`, `shell-utilizador`): barra superior com o menu do utilizador e Sair, menu lateral recolhível (estado em `localStorage` `condu-nav`) e gaveta em ecrãs estreitos. Os ecrãs bloqueantes usam `Frontend::bloqueio()`. `Access::deny()` mostra uma página completa do CONDU (`templates/documento.php`) fora do wp-admin. Para acrescentar uma vista à empresa, junta a chave a `$vistas` e um item a `$grupos` em `templates/empresa/layout.php`; as secções do condomínio estão em `Frontend::seccoes_condominio()`.
 - **Templates** carregados com `condu_template( 'pasta/nome', $vars )`, que faz `extract()` e devolve HTML.
 - **Design system** (versão 0.2.0, estilo SaaS com o azul-marinho da marca). Usa estes componentes em vez de HTML solto. Correspondem ao Figma do projeto, mas os tokens novos da 0.2.0 ainda não foram passados para lá.
   - `condu_button( $texto, $estilo, $attrs )`: estilos `primario`, `secundario`, `fantasma`, `perigo` e `claro` (para fundos escuros). Chaves `icon` e `icon_fim`.
@@ -93,6 +95,14 @@ assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas
 
   Pode correr-se à mão em CONDU › Definições, no wp-admin.
 - **Documentos privados** em `wp-content/uploads/condu-private/`, protegidos por `.htaccess`, servidos por `admin-post.php?action=condu_download` depois de verificar quem pede.
+- **Perfil e definições**: a empresa tem a vista `vista=definicoes` (`templates/empresa/definicoes.php`) e o condómino a vista `vista=perfil`; ambas usam `partials/perfil-dados` (imagem e nomes) e `partials/perfil-password`. Ações em `Actions::GERAIS`, sempre sobre o utilizador da sessão:
+  - `perfil_guardar` (nome a apresentar, nome próprio, apelido, com `wp_update_user`);
+  - `perfil_avatar` (multipart, campo `avatar`) e `perfil_avatar_remover`;
+  - `perfil_password` (confirma a atual com `wp_check_password`, mínimo de 10 caracteres, termina as outras sessões e renova o cookie com `wp_set_auth_cookie`);
+  - `empresa_dados_guardar` (nome, NIF, morada, email de contacto e telefone da tabela `empresas`; só o `owner_user_id` e só em `experiencia` ou `ativa`).
+
+  A imagem de perfil fica em `wp-content/uploads/condu-avatares/` (pasta pública, nome aleatório, recortada a 256 × 256 por `Perfil::enviar_avatar()`) e na meta de utilizador `condu_avatar` = `array( 'url' => …, 'file' => 'condu-avatares/<nome>' )`. JPG, PNG ou WebP até `Perfil::limite()` (2 MB ou menos, se o servidor aceitar menos). `condu_avatar_utilizador()` e `get_avatar()` (filtro `pre_get_avatar_data`) usam essa imagem; sem ela aparecem as iniciais, sem Gravatar. Ao apagar o utilizador, o ficheiro também é apagado. No JS, `data-formatos` num campo de ficheiro substitui a lista de formatos da validação geral de `data-maxbytes`.
+- **Pedidos acima do `post_max_size`**: o PHP descarta o formulário inteiro e o `admin-post.php` chama o gancho genérico `admin_post`; `Actions::pedido_grande()` regressa à página anterior com uma mensagem em vez de uma página em branco.
 - **Segurança**: sanitiza tudo com os auxiliares `Actions::str/text/int/num/bool/file`, escapa à saída (`esc_html`, `esc_attr`, `esc_url`), usa `$wpdb->prepare`. Os `// phpcs:ignore` existentes marcam pontos já revistos; não acrescentes mais sem razão.
 - **Estilo de código**: WordPress Coding Standards (tabs, espaços dentro de parênteses, `array()`), PHP 8.0 no mínimo, tipos nos parâmetros e retornos.
 

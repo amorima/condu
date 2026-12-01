@@ -24,9 +24,12 @@ Comunicacao::marcar_lidas( $cid );
 		<?php endif; ?>
 		<ul class="condu-feed">
 			<?php foreach ( $msgs as $m ) : ?>
-				<?php $minha = (int) $m->de_user_id === $eu; ?>
-				<li class="condu-feed__item<?php echo $minha ? ' condu-feed__item--minha' : ''; ?><?php echo ( ! $minha && ! $m->lida ) ? ' condu-feed__item--nova' : ''; ?>">
-					<p class="condu-small condu-muted"><?php echo esc_html( ( $minha ? 'Para ' . Frontend::user_name( (int) $m->para_user_id ) : 'De ' . Frontend::user_name( (int) $m->de_user_id ) ) . ' · ' . condu_date( $m->criado_em, true ) ); ?></p>
+				<?php
+				$minha = (int) $m->de_user_id === $eu;
+				$nova  = ! $minha && ! $m->lida;
+				?>
+				<li class="condu-feed__item<?php echo $minha ? ' condu-feed__item--minha' : ''; ?><?php echo $nova ? ' condu-feed__item--nova' : ''; ?>">
+					<p class="condu-small condu-muted"><?php echo $nova ? condu_badge( 'nova' ) . ' ' : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php echo esc_html( ( $minha ? 'Para ' . Frontend::user_name( (int) $m->para_user_id ) : 'De ' . Frontend::user_name( (int) $m->de_user_id ) ) . ' · ' . condu_date( $m->criado_em, true ) ); ?></p>
 					<?php if ( $m->assunto ) : ?>
 						<h3 class="condu-h6"><?php echo esc_html( $m->assunto ); ?></h3>
 					<?php endif; ?>

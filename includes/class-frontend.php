@@ -19,6 +19,112 @@ class Frontend {
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'assets' ), 20 );
 		add_action( 'template_redirect', array( __CLASS__, 'impressao' ) );
 		add_action( 'template_redirect', array( __CLASS__, 'sem_cache' ) );
+		add_action( 'template_redirect', array( __CLASS__, 'preparar_app' ), 20 );
+		// Prioridade alta: ganha aos filtros do tema e do WooCommerce (10).
+		add_filter( 'template_include', array( __CLASS__, 'template_app' ), 99 );
+	}
+
+	/** Shortcodes que transformam a página numa página da aplicação. */
+	private const SHORTCODES = array( 'condu_area', 'condu_registo', 'condu_simulador' );
+
+	private static ?bool $e_app = null;
+
+	/**
+	 * Indica se o pedido é uma página do CONDU (área, registo ou simulador), que
+	 * se mostra com o documento próprio templates/app.php, sem a moldura do tema.
+	 * Só é fiável depois de a consulta principal correr (ação wp).
+	 */
+	public static function e_pagina_app(): bool {
+		if ( null !== self::$e_app ) {
+			return self::$e_app;
+		}
+		if ( is_admin() || ! did_action( 'wp' ) ) {
+			return false;
+		}
+		$e = false;
+		if ( is_singular() ) {
+			$post = get_queried_object();
+			if ( $post instanceof \WP_Post ) {
+				foreach ( self::SHORTCODES as $sc ) {
+					$e = $e || has_shortcode( (string) $post->post_content, $sc );
+				}
+			}
+		}
+		/**
+		 * Permite desligar o documento próprio e voltar à moldura do tema.
+		 *
+		 * @param bool $e Verdadeiro nas páginas com os shortcodes do CONDU.
+		 */
+		self::$e_app = (bool) apply_filters( 'condu_pagina_app', $e );
+		return self::$e_app;
+	}
+
+	/**
+	 * Filtro template_include: documento próprio nas páginas do CONDU.
+	 *
+	 * @param string $template Template escolhido pelo tema.
+	 */
+	public static function template_app( $template ) {
+		if ( self::e_pagina_app() ) {
+			$app = CONDU_DIR . 'templates/app.php';
+			if ( is_readable( $app ) ) {
+				return $app;
+			}
+		}
+		return $template;
+	}
+
+	/**
+	 * Nas páginas do CONDU: script do estado do menu antes da pintura, sem CSS
+	 * adicional do personalizador e só com as folhas de estilo do CONDU.
+	 */
+	public static function preparar_app(): void {
+		if ( ! self::e_pagina_app() ) {
+			return;
+		}
+		add_action( 'wp_head', array( __CLASS__, 'script_cabecalho' ), 1 );
+		remove_action( 'wp_head', 'wp_custom_css_cb', 101 );
+		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'limpar_estilos' ), 9999 );
+		// Estilos acrescentados durante a página (blocos, estilos globais) saem no rodapé.
+		add_action( 'wp_print_footer_scripts', array( __CLASS__, 'limpar_estilos' ), 1 );
+	}
+
+	/**
+	 * Retira as folhas de estilo que não são do CONDU (handles sem o prefixo
+	 * condu). Os scripts ficam. Exceções pelo filtro condu_estilos_permitidos.
+	 */
+	public static function limpar_estilos(): void {
+		if ( ! self::e_pagina_app() ) {
+			return;
+		}
+		/**
+		 * Handles de folhas de estilo de terceiros que se mantêm nas páginas do CONDU.
+		 *
+		 * @param string[] $permitidos Handles permitidos.
+		 */
+		$permitidos = (array) apply_filters( 'condu_estilos_permitidos', array() );
+		foreach ( (array) wp_styles()->queue as $handle ) {
+			if ( 0 === strpos( (string) $handle, 'condu' ) || in_array( $handle, $permitidos, true ) ) {
+				continue;
+			}
+			wp_dequeue_style( $handle );
+		}
+	}
+
+	/**
+	 * JavaScript do cabeçalho: marca o documento com condu-js e aplica o estado
+	 * guardado do menu lateral (localStorage condu-nav) antes da pintura.
+	 */
+	public static function js_cabecalho(): string {
+		return "(function(h){h.classList.add('condu-js');try{if('recolhido'===window.localStorage.getItem('condu-nav')){h.classList.add('condu-nav-recolhido');}}catch(e){}}(document.documentElement));";
+	}
+
+	public static function script_cabecalho(): void {
+		if ( function_exists( 'wp_print_inline_script_tag' ) ) {
+			wp_print_inline_script_tag( self::js_cabecalho() );
+			return;
+		}
+		echo '<script>' . self::js_cabecalho() . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	}
 
 	/**
@@ -55,7 +161,7 @@ class Frontend {
 			)
 		);
 		global $post;
-		if ( $post instanceof \WP_Post && preg_match( '/\[condu_(area|registo|simulador)/', (string) $post->post_content ) ) {
+		if ( self::e_pagina_app() || ( $post instanceof \WP_Post && preg_match( '/\[condu_(area|registo|simulador)/', (string) $post->post_content ) ) ) {
 			self::enqueue();
 		}
 	}
@@ -68,25 +174,168 @@ class Frontend {
 		wp_enqueue_script( 'condu' );
 	}
 
-	private static function wrap( string $inner, string $class = '' ): string {
-		self::enqueue();
-		return '<div class="' . esc_attr( trim( 'condu ' . $class ) ) . '">' . $inner . '</div>';
+	/**
+	 * Moldura da aplicação (barra superior, menu lateral e conteúdo).
+	 *
+	 * @param array $a Variáveis de templates/partials/shell.php: perfil (empresa,
+	 *                 condomino, minimo, publico), meta, grupos, topo_nav,
+	 *                 conteudo, atual e classe.
+	 */
+	public static function shell( array $a ): string {
+		if ( did_action( 'wp_enqueue_scripts' ) ) {
+			self::enqueue();
+		}
+		return condu_template( 'partials/shell', $a );
+	}
+
+	/**
+	 * Ecrã bloqueante com a barra superior (marca e menu do utilizador com Sair)
+	 * e sem menu lateral.
+	 *
+	 * @param string $titulo     Título.
+	 * @param string $texto      Explicação (parágrafos separados por linha em branco).
+	 * @param string $acoes      HTML já escapado dos botões.
+	 * @param string $ilustracao Nome da ilustração.
+	 */
+	public static function bloqueio( string $titulo, string $texto, string $acoes = '', string $ilustracao = 'predio' ): string {
+		return self::shell(
+			array(
+				'perfil'   => is_user_logged_in() ? 'minimo' : 'publico',
+				'classe'   => 'condu-shell--centrado',
+				'conteudo' => condu_template(
+					'partials/bloqueio',
+					array(
+						'titulo'     => $titulo,
+						'texto'      => $texto,
+						'acoes'      => $acoes,
+						'ilustracao' => $ilustracao,
+					)
+				),
+			)
+		);
+	}
+
+	/**
+	 * Páginas públicas (entrada, registo, simulador) com a barra simples.
+	 *
+	 * @param string $conteudo HTML já escapado.
+	 * @param string $atual    entrar, registo ou simulador.
+	 */
+	private static function publico( string $conteudo, string $atual ): string {
+		return self::shell(
+			array(
+				'perfil'   => 'publico',
+				'atual'    => $atual,
+				'conteudo' => $conteudo,
+				'classe'   => 'condu-shell--publico',
+			)
+		);
+	}
+
+	/**
+	 * Ligações da barra pública: Entrar (ou Abrir o CONDU com sessão iniciada),
+	 * Simulador e Registar empresa, conforme as páginas que existem.
+	 *
+	 * @return array Chave => array( label, url, destaque, opcional ).
+	 */
+	public static function ligacoes_publicas(): array {
+		$s   = condu_settings();
+		$out = array();
+		$sim = ! empty( $s['pagina_simulador'] ) ? get_permalink( (int) $s['pagina_simulador'] ) : '';
+		$reg = ! empty( $s['pagina_registo'] ) ? get_permalink( (int) $s['pagina_registo'] ) : '';
+		if ( $sim ) {
+			$out['simulador'] = array( 'label' => 'Simulador', 'url' => $sim, 'opcional' => true );
+		}
+		if ( is_user_logged_in() ) {
+			$out['area'] = array( 'label' => 'Abrir o CONDU', 'url' => condu_url(), 'destaque' => true );
+			return $out;
+		}
+		$out['entrar'] = array( 'label' => 'Entrar', 'url' => condu_url() );
+		if ( $reg ) {
+			$out['registo'] = array( 'label' => 'Registar empresa', 'url' => $reg, 'destaque' => true );
+		}
+		return $out;
+	}
+
+	/**
+	 * Secções da ficha do condomínio, pela ordem do menu lateral.
+	 *
+	 * @return array Chave do separador => array( label, icone ).
+	 */
+	public static function seccoes_condominio(): array {
+		return array(
+			'resumo'      => array( 'label' => 'Resumo', 'icone' => 'grafico' ),
+			'fracoes'     => array( 'label' => 'Frações e condóminos', 'icone' => 'chave' ),
+			'quotas'      => array( 'label' => 'Quotas', 'icone' => 'euro' ),
+			'ocorrencias' => array( 'label' => 'Ocorrências', 'icone' => 'ferramenta' ),
+			'despesas'    => array( 'label' => 'Despesas', 'icone' => 'documento' ),
+			'sinistros'   => array( 'label' => 'Sinistros', 'icone' => 'escudo' ),
+			'assembleias' => array( 'label' => 'Assembleias', 'icone' => 'calendario' ),
+			'documentos'  => array( 'label' => 'Documentos', 'icone' => 'documento' ),
+			'comunicacao' => array( 'label' => 'Mural e espaços', 'icone' => 'mural' ),
+			'definicoes'  => array( 'label' => 'Definições', 'icone' => 'engrenagem' ),
+		);
+	}
+
+	/**
+	 * Página completa de permissão recusada (403) fora do wp-admin, por exemplo em
+	 * admin-post.php, com a barra superior e forma de voltar ou sair.
+	 */
+	public static function pagina_negada(): void {
+		if ( ! headers_sent() ) {
+			status_header( 403 );
+			nocache_headers();
+			header( 'Content-Type: text/html; charset=' . get_option( 'blog_charset' ) );
+		}
+		if ( is_user_logged_in() ) {
+			$acoes = condu_button( 'Voltar à área CONDU', 'primario', array( 'href' => condu_url(), 'icon' => 'seta-esquerda' ) )
+				. condu_button( 'Sair', 'secundario', array( 'href' => wp_logout_url( condu_url() ), 'icon' => 'sair' ) );
+			$texto = 'A sua conta não tem acesso a este pedido. Se acha que devia ter, fale com a empresa que administra o condomínio.';
+		} else {
+			$acoes = condu_button( 'Entrar', 'primario', array( 'href' => condu_url(), 'icon' => 'seta', 'icon_fim' => true ) );
+			$texto = 'A sessão terminou ou ainda não entrou. Entre e tente de novo.';
+		}
+		echo condu_template( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			'documento',
+			array(
+				'titulo'   => 'Sem permissão',
+				'conteudo' => self::bloqueio( 'Não tem permissão para esta operação', $texto, $acoes, 'predio' ),
+			)
+		);
 	}
 
 	public static function area(): string {
 		if ( ! is_user_logged_in() ) {
-			return self::wrap( condu_template( 'login' ), 'condu--auth' );
+			return self::publico( '<div class="condu--auth">' . condu_template( 'login' ) . '</div>', 'entrar' );
 		}
 		$vista = isset( $_GET['vista'] ) ? sanitize_key( $_GET['vista'] ) : 'painel'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$flash = condu_flash() . self::regresso_stripe();
 
 		if ( Access::empresa() || Access::is_admin() ) {
-			return self::wrap( condu_template( 'empresa/layout', array( 'vista' => $vista, 'flash' => $flash ) ) );
+			self::enqueue();
+			return condu_template( 'empresa/layout', array( 'vista' => $vista, 'flash' => $flash ) );
 		}
 		if ( Access::fracoes_do_utilizador() ) {
-			return self::wrap( condu_template( 'condomino/layout', array( 'vista' => $vista, 'flash' => $flash ) ) );
+			self::enqueue();
+			return condu_template( 'condomino/layout', array( 'vista' => $vista, 'flash' => $flash ) );
 		}
-		return self::wrap( condu_alert( 'info', 'Ainda não tem acesso a um condomínio', 'Peça à empresa que administra o seu prédio que associe este endereço de correio eletrónico à sua fração.' ), 'condu--estreito' );
+		if ( current_user_can( 'condu_gerir' ) ) {
+			$reg   = (int) ( condu_settings()['pagina_registo'] ?? 0 );
+			$link  = $reg ? get_permalink( $reg ) : '';
+			$acoes = $link ? condu_button( 'Registar a empresa', 'primario', array( 'href' => $link, 'icon' => 'seta', 'icon_fim' => true ) ) : '';
+			return self::bloqueio(
+				'A conta de gestor ainda não está associada a uma empresa',
+				"Para gerir condomínios, a conta tem de pertencer a uma empresa gestora.\n\nRegiste a empresa na página de registo ou peça ao administrador da plataforma que associe esta conta a uma empresa.",
+				$acoes,
+				'predio'
+			);
+		}
+		return self::bloqueio(
+			'Ainda não tem acesso a um condomínio',
+			'Peça à empresa que administra o seu prédio que associe este endereço de correio eletrónico à sua fração.',
+			'',
+			'predio'
+		);
 	}
 
 	/**
@@ -131,17 +380,19 @@ class Frontend {
 	}
 
 	public static function registo(): string {
+		$abrir = condu_button( 'Abrir o CONDU', 'primario', array( 'href' => condu_url(), 'icon' => 'seta', 'icon_fim' => true ) );
 		if ( is_user_logged_in() && ! Access::empresa() && Access::is_admin() ) {
-			return self::wrap( condu_alert( 'info', 'Sessão de administrador', 'Para registar uma empresa de teste, abra esta página numa janela anónima. Como administrador, pode criar condomínios na área CONDU escolhendo a empresa gestora.' ) . '<p>' . condu_button( 'Abrir o CONDU', 'primario', array( 'href' => condu_url() ) ) . '</p>', 'condu--estreito' );
+			return self::bloqueio( 'Sessão de administrador', 'Para registar uma empresa de teste, abra esta página numa janela anónima. Como administrador, pode criar condomínios na área CONDU escolhendo a empresa gestora.', $abrir );
 		}
 		if ( is_user_logged_in() && Access::empresa() ) {
-			return self::wrap( condu_alert( 'info', 'Já tem uma conta de empresa', '' ) . '<p>' . condu_button( 'Abrir o CONDU', 'primario', array( 'href' => condu_url() ) ) . '</p>', 'condu--estreito' );
+			return self::bloqueio( 'Já tem uma conta de empresa', 'A sua empresa já está registada. Continue na área CONDU.', $abrir );
 		}
-		return self::wrap( condu_flash() . condu_template( 'registo' ), 'condu--auth' );
+		return self::publico( '<div class="condu--auth">' . condu_flash() . condu_template( 'registo' ) . '</div>', 'registo' );
 	}
 
 	public static function simulador(): string {
-		return self::wrap( condu_template( 'simulador' ) );
+		$cab = '<div class="condu-head"><h1 class="condu-h2">Simulador de custos</h1><p class="condu-muted">Quanto custa o CONDU à empresa gestora e quanto chega ao condomínio em cada pagamento.</p></div>';
+		return self::publico( $cab . condu_template( 'simulador' ), 'simulador' );
 	}
 
 	/**

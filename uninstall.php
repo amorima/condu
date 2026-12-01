@@ -19,6 +19,18 @@ $tabelas = array( 'empresas', 'empresa_membros', 'condominios', 'fracoes', 'cond
 foreach ( $tabelas as $t ) {
 	$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}condu_{$t}" ); // phpcs:ignore
 }
+// Imagens de perfil (uploads/condu-avatares) e respetiva meta de utilizador.
+$condu_up  = wp_upload_dir( null, false );
+$condu_dir = trailingslashit( $condu_up['basedir'] ) . 'condu-avatares';
+if ( is_dir( $condu_dir ) ) {
+	foreach ( (array) glob( $condu_dir . '/*' ) as $condu_f ) {
+		if ( is_file( $condu_f ) ) {
+			wp_delete_file( $condu_f );
+		}
+	}
+	@rmdir( $condu_dir ); // phpcs:ignore
+}
+delete_metadata( 'user', 0, 'condu_avatar', '', true );
 delete_option( 'condu_settings' );
 delete_option( 'condu_db_version' );
 remove_role( 'condu_empresa' );

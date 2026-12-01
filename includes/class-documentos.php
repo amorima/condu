@@ -29,7 +29,7 @@ class Documentos {
 	 * Limite efetivo em texto, por exemplo "2 MB" ou "1,5 MB".
 	 */
 	public static function limite_texto(): string {
-		$mb = self::limite() / 1048576;
+		$mb = self::limite() / 1048576.0;
 		return ( floor( $mb ) === $mb ? (string) (int) $mb : number_format( $mb, 1, ',', '' ) ) . ' MB';
 	}
 

@@ -75,6 +75,9 @@ class Icons {
 		'imprimir'     => '<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/>',
 		'grafico'      => '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-6"/>',
 		'pesquisar'    => '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+		'menu'         => '<path d="M4 6h16M4 12h16M4 18h16"/>',
+		'painel-lateral' => '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
+		'wp-admin'     => '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
 	);
 
 	/**

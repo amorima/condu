@@ -1,6 +1,7 @@
 <?php
 /**
- * Perfil do condómino: canal de comunicação e partilha de contactos.
+ * Perfil do condómino: imagem de perfil, nomes, palavra-passe, canal de
+ * comunicação (RN06, RN07) e partilha de contactos (RN22).
  *
  * @package Condu
  * @var object $cond
@@ -19,6 +20,20 @@ foreach ( $registos as $r ) {
 }
 ?>
 <div class="condu-head condu-head--icone"><span class="condu-head__icon"><?php echo condu_icon( 'perfil', 24 ); // phpcs:ignore ?></span><h1 class="condu-h2">Perfil</h1></div>
+<div class="condu-grid condu-grid--2">
+	<?php
+	echo condu_template( // phpcs:ignore
+		'partials/perfil-dados',
+		array(
+			'contacto_email' => 'a empresa gestora do condomínio',
+			'nota_nome'      => 'O nome registado na fração, usado nas convocatórias e na conta corrente, é gerido pela empresa.',
+		)
+	);
+	?>
+	<div>
+		<?php echo condu_template( 'partials/perfil-password' ); // phpcs:ignore ?>
+	</div>
+</div>
 <div class="condu-grid condu-grid--2">
 	<div class="condu-card">
 		<h2 class="condu-h5"><?php echo condu_icon( 'email', 20 ); // phpcs:ignore ?>Como recebe as comunicações</h2>
@@ -49,7 +64,5 @@ foreach ( $registos as $r ) {
 			<?php echo condu_field( array( 'name' => 'consent_contactos', 'label' => 'Autorizo a partilha dos meus contactos com os vizinhos', 'type' => 'checkbox', 'value' => $partilha ) ); // phpcs:ignore ?>
 			<div class="condu-actions"><?php echo condu_button( 'Guardar', 'secundario', array( 'icon' => 'visto' ) ); // phpcs:ignore ?></div>
 		</form>
-		<hr class="condu-sep">
-		<p class="condu-small"><a href="<?php echo esc_url( wp_lostpassword_url( condu_url() ) ); ?>">Alterar palavra-passe</a></p>
 	</div>
 </div>

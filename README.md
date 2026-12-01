@@ -229,6 +229,13 @@ O WP-Cron corre `condu_diario` todos os dias às 06:00. A tarefa:
 
 O WP-Cron depende de visitas ao site. Num site com pouco tráfego, a tarefa pode atrasar-se. Para a correr à mão, há um botão em CONDU › Definições.
 
+### 12. Perfil e definições
+
+- **Quem**: cada utilizador altera só a própria conta. A empresa usa **Definições** no menu lateral ou no menu do utilizador; o condómino usa **Perfil**.
+- **Perfil**: nome a apresentar, nome próprio, apelido e imagem de perfil (JPG, PNG ou WebP, até 2 MB, recortada em quadrado). Sem imagem, aparecem as iniciais. O email da conta só se vê; para o mudar, fala-se com a empresa ou com o administrador da plataforma.
+- **Palavra-passe**: muda-se com a palavra-passe atual. As sessões noutros dispositivos terminam.
+- **Dados da empresa**: nome, NIF, morada, email de contacto e telefone. Só o titular da conta os altera, e só em experiência ou com a conta ativa. Os outros membros veem-nos só para leitura. O plano, as faturas e a exportação continuam em **Conta e subscrição**.
+
 ## Pagamentos de teste com o Stripe
 
 O plugin fala diretamente com a API do Stripe (`Stripe-Version: 2024-06-20`) e não usa o WooCommerce. Por omissão está em modo de teste.

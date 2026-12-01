@@ -1,6 +1,10 @@
 <?php
 /**
- * Moldura da área do condómino. Só mostra o condomínio onde tem fração (RN23).
+ * Moldura da área do condómino: shell com menu lateral. Só mostra o condomínio
+ * onde tem fração (RN23).
+ *
+ * Para acrescentar uma vista: junta a chave a $menu (com ícone em $icones) e cria
+ * templates/condomino/<chave>.php.
  *
  * @package Condu
  * @var string $vista
@@ -9,6 +13,7 @@
 
 use Condu\Access;
 use Condu\Comunicacao;
+use Condu\Frontend;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -50,8 +55,6 @@ $icones  = array(
 	'reservas'    => 'reserva',
 	'perfil'      => 'perfil',
 );
-$u       = wp_get_current_user();
-$nome_u  = $u->exists() ? $u->display_name : '';
 $vista = 'ocorrencia' === $vista ? 'ocorrencia' : ( isset( $menu[ $vista ] ) ? $vista : 'painel' );
 $vars  = array(
 	'cond'    => $cond,
@@ -59,50 +62,65 @@ $vars  = array(
 	'fracoes' => $fracoes,
 	'resp'    => Access::e_responsavel( $cid ),
 );
+
+$itens = array();
+foreach ( $menu as $k => $label ) {
+	$itens[] = array(
+		'label' => $label,
+		'url'   => condu_url( array( 'vista' => $k ) ),
+		'icone' => $icones[ $k ],
+		'atual' => $k === $vista || ( 'ocorrencia' === $vista && 'ocorrencias' === $k ),
+		'count' => 'mensagens' === $k ? (int) $lidas : 0,
+		'sr'    => 'mensagens' === $k ? (int) $lidas . ' por ler' : '',
+	);
+}
+
+/* Topo do menu lateral: condomínio e frações em contexto, e o seletor de condomínio. */
+ob_start();
 ?>
-<header class="condu-top">
-	<a class="condu-top__brand" href="<?php echo esc_url( condu_url() ); ?>"><?php echo condu_template( 'partials/marca' ); // phpcs:ignore ?></a>
-	<div class="condu-top__context">
-		<?php echo condu_avatar( $cond->nome, array( 'tamanho' => 'sm' ) ); // phpcs:ignore ?>
+<div class="condu-nav__contexto" title="<?php echo esc_attr( $cond->nome ); ?>">
+	<?php echo condu_avatar( $cond->nome, array( 'tamanho' => 'sm' ) ); // phpcs:ignore ?>
+	<span class="condu-nav__rotulo condu-nav__contexto-texto">
 		<strong><?php echo esc_html( $cond->nome ); ?></strong>
-		<span class="condu-small condu-muted"><?php echo esc_html( ( count( $fracoes ) > 1 ? 'Frações ' : 'Fração ' ) . implode( ', ', array_map( static fn( $f ) => $f->designacao, $fracoes ) ) ); ?></span>
+		<span><?php echo esc_html( ( count( $fracoes ) > 1 ? 'Frações ' : 'Fração ' ) . implode( ', ', array_map( static fn( $f ) => $f->designacao, $fracoes ) ) ); ?></span>
 		<?php if ( $vars['resp'] ) : ?>
-			<span class="condu-badge condu-badge--info"><span class="condu-badge__dot" aria-hidden="true"></span>Responsável de prédio</span>
+			<span class="condu-badge condu-badge--info">Responsável de prédio</span>
 		<?php endif; ?>
-	</div>
-	<div class="condu-top__user">
-		<?php if ( count( $conds ) > 1 ) : ?>
-			<form method="get" class="condu-inline">
-				<?php
-				if ( ! get_option( 'permalink_structure' ) ) {
-					echo '<input type="hidden" name="page_id" value="' . (int) condu_settings()['pagina_area'] . '">';
-				}
-				$opts = array();
-				foreach ( $conds as $c ) {
-					$opts[ $c->id ] = $c->nome;
-				}
-				echo condu_field( array( 'name' => 'c', 'label' => 'Condomínio', 'type' => 'select', 'options' => $opts, 'value' => $cid, 'attrs' => array( 'data-autosubmit' => '1' ) ) ); // phpcs:ignore
-				?>
-			</form>
-		<?php endif; ?>
-		<span class="condu-user">
-			<span class="condu-user__avatar" aria-hidden="true"><?php echo esc_html( condu_iniciais( $nome_u ) ); ?></span>
-			<span class="condu-user__text">
-				<span class="condu-user__name"><?php echo esc_html( $nome_u ); ?></span>
-				<span class="condu-user__meta">Condómino</span>
-			</span>
-		</span>
-		<?php echo condu_button( 'Sair', 'fantasma', array( 'href' => wp_logout_url( condu_url() ), 'icon' => 'sair' ) ); // phpcs:ignore ?>
-	</div>
-</header>
-<nav class="condu-tabs condu-tabs--main" aria-label="Principal">
-	<ul>
-		<?php foreach ( $menu as $k => $label ) : ?>
-			<li><a href="<?php echo esc_url( condu_url( array( 'vista' => $k ) ) ); ?>"<?php echo ( $k === $vista || ( 'ocorrencia' === $vista && 'ocorrencias' === $k ) ) ? ' aria-current="page"' : ''; ?>><?php echo condu_icon( $icones[ $k ], 18 ); // phpcs:ignore ?><span><?php echo esc_html( $label ); ?></span><?php echo 'mensagens' === $k ? condu_count( (int) $lidas, (int) $lidas . ' por ler' ) : ''; // phpcs:ignore ?></a></li>
-		<?php endforeach; ?>
-	</ul>
-</nav>
+	</span>
+</div>
+<?php if ( count( $conds ) > 1 ) : ?>
+	<form method="get" class="condu-inline condu-nav__trocar">
+		<?php
+		if ( ! get_option( 'permalink_structure' ) ) {
+			echo '<input type="hidden" name="page_id" value="' . (int) condu_settings()['pagina_area'] . '">';
+		}
+		$opts = array();
+		foreach ( $conds as $c ) {
+			$opts[ $c->id ] = $c->nome;
+		}
+		echo condu_field( array( 'name' => 'c', 'label' => 'Condomínio', 'type' => 'select', 'options' => $opts, 'value' => $cid, 'attrs' => array( 'data-autosubmit' => '1' ) ) ); // phpcs:ignore
+		?>
+		<noscript><?php echo condu_button( 'Mudar', 'secundario' ); // phpcs:ignore ?></noscript>
+	</form>
+<?php endif; ?>
+<?php
+$topo = (string) ob_get_clean();
+
+ob_start();
+?>
 <?php echo $flash; // phpcs:ignore ?>
-<main class="condu-main">
+<div class="condu-main">
 	<?php echo condu_template( 'ocorrencia' === $vista ? 'partials/ocorrencia' : 'condomino/' . $vista, $vars ); // phpcs:ignore ?>
-</main>
+</div>
+<?php
+$conteudo = (string) ob_get_clean();
+
+echo Frontend::shell( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	array(
+		'perfil'   => 'condomino',
+		'meta'     => 'Condómino',
+		'grupos'   => array( array( 'titulo' => '', 'itens' => $itens ) ),
+		'topo_nav' => $topo,
+		'conteudo' => $conteudo,
+	)
+);

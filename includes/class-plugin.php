@@ -32,6 +32,7 @@ final class Plugin {
 		Assembleias::init();
 		Frontend::init();
 		Emails::init();
+		Perfil::init();
 
 		if ( is_admin() ) {
 			Admin::init();
@@ -43,10 +44,15 @@ final class Plugin {
 	}
 
 	/**
-	 * Gestores e condóminos usam a área privada, não o wp-admin.
+	 * Gestores e condóminos usam a área privada, não o wp-admin. Nas páginas do
+	 * CONDU (área, registo, simulador) a barra de administração não aparece a
+	 * ninguém: a aplicação tem a sua própria barra, com ligação ao wp-admin.
 	 */
-	public function admin_bar( bool $show ): bool {
-		return current_user_can( 'edit_posts' ) ? $show : false;
+	public function admin_bar( $show ): bool {
+		if ( Frontend::e_pagina_app() ) {
+			return false;
+		}
+		return current_user_can( 'edit_posts' ) ? (bool) $show : false;
 	}
 
 	public function block_wp_admin(): void {

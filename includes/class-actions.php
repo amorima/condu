@@ -29,6 +29,7 @@ class Actions {
 		'canal_pedir', 'contactos_consentimento', 'mensagem_enviar', 'mural_publicar',
 		'reserva_criar', 'reserva_cancelar', 'empresa_subscrever', 'empresa_cancelar', 'exportar',
 		'condominio_criar', 'pagamento_verificar',
+		'perfil_guardar', 'perfil_avatar', 'perfil_avatar_remover', 'perfil_password', 'empresa_dados_guardar',
 	);
 
 	public static function init(): void {
@@ -37,6 +38,23 @@ class Actions {
 		}
 		add_action( 'admin_post_nopriv_condu_registo_empresa', array( __CLASS__, 'dispatch' ) );
 		add_action( 'admin_post_condu_registo_empresa', array( __CLASS__, 'dispatch' ) );
+		add_action( 'admin_post', array( __CLASS__, 'pedido_grande' ) );
+		add_action( 'admin_post_nopriv', array( __CLASS__, 'pedido_grande' ) );
+	}
+
+	/**
+	 * Pedido maior do que o post_max_size do servidor (8 MB na faculdade): o PHP
+	 * descarta o formulário inteiro, incluindo a ação e o nonce, e o
+	 * admin-post.php chama o gancho genérico. Regressa à página anterior com uma
+	 * explicação, em vez de uma página em branco.
+	 */
+	public static function pedido_grande(): void {
+		$len = isset( $_SERVER['CONTENT_LENGTH'] ) ? absint( $_SERVER['CONTENT_LENGTH'] ) : 0;
+		$max = (int) wp_convert_hr_to_bytes( (string) ini_get( 'post_max_size' ) );
+		if ( empty( $_POST ) && $len > 0 && $max > 0 && $len > $max ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			$ref = wp_get_referer();
+			self::back( sprintf( 'O envio tem %s e o servidor só aceita %s por formulário. Escolha um ficheiro mais pequeno.', size_format( $len, 1 ), size_format( $max ) ), 'erro', $ref ? $ref : condu_url() );
+		}
 	}
 
 	public static function dispatch(): void {
@@ -200,6 +218,143 @@ class Actions {
 			Access::deny();
 		}
 		Export::empresa( (int) $e->id );
+	}
+
+	/**
+	 * Dados da empresa gestora. Só o titular da conta (owner_user_id) os altera,
+	 * e só com a conta em experiência ou ativa (RN02, RN04). O email é o endereço
+	 * para onde vão os avisos do CONDU à empresa.
+	 */
+	private static function a_empresa_dados_guardar(): void {
+		$e = Access::empresa();
+		if ( ! $e || (int) $e->owner_user_id !== get_current_user_id() ) {
+			Access::deny();
+		}
+		if ( ! in_array( $e->estado, array( 'experiencia', 'ativa' ), true ) ) {
+			self::back( 'A conta da empresa está só de consulta. Subscreva um plano para alterar os dados da empresa.', 'erro' );
+		}
+		$nome  = self::str( 'nome' );
+		$nif   = preg_replace( '/\D/', '', self::str( 'nif' ) );
+		$email = sanitize_email( self::str( 'email' ) );
+		$tel   = self::str( 'telefone' );
+		if ( '' === $nome ) {
+			self::back( 'Indique o nome da empresa.', 'erro' );
+		}
+		if ( mb_strlen( $nome ) > 190 ) {
+			self::back( 'O nome da empresa tem no máximo 190 caracteres.', 'erro' );
+		}
+		if ( '' !== $nif && 9 !== strlen( $nif ) ) {
+			self::back( 'O NIF da empresa tem 9 algarismos.', 'erro' );
+		}
+		if ( ! is_email( $email ) || strlen( $email ) > 190 ) {
+			self::back( 'Indique um email de contacto válido. É para este endereço que o CONDU envia os avisos à empresa.', 'erro' );
+		}
+		if ( '' !== $tel && ( ! preg_match( '/^[0-9 +().\-]+$/', $tel ) || strlen( $tel ) > 40 ) ) {
+			self::back( 'O telefone só pode ter algarismos, espaços e os sinais + ( ) -, até 40 caracteres.', 'erro' );
+		}
+		$ok = Db::update(
+			'empresas',
+			(int) $e->id,
+			array(
+				'nome'     => $nome,
+				'nif'      => $nif,
+				'morada'   => mb_substr( self::str( 'morada' ), 0, 255 ),
+				'email'    => $email,
+				'telefone' => $tel,
+			)
+		);
+		if ( ! $ok ) {
+			self::back( 'Não foi possível guardar os dados da empresa. Tente de novo.', 'erro' );
+		}
+		Db::log( 0, 'empresa_dados', 'Empresa #' . (int) $e->id . ': dados de identificação atualizados' );
+		self::back( 'Dados da empresa guardados.' );
+	}
+
+	/* ---------------------------------------------------------------------
+	 * Perfil do utilizador (empresa e condómino). Cada pessoa só altera a
+	 * própria conta: o ID vem sempre da sessão, nunca do formulário.
+	 * ------------------------------------------------------------------ */
+
+	private static function a_perfil_guardar(): void {
+		$uid     = get_current_user_id();
+		$display = self::str( 'display_name' );
+		$nome    = self::str( 'first_name' );
+		$apelido = self::str( 'last_name' );
+		if ( '' === $display ) {
+			self::back( 'O nome a apresentar não pode ficar vazio.', 'erro' );
+		}
+		if ( mb_strlen( $display ) > 100 || mb_strlen( $nome ) > 100 || mb_strlen( $apelido ) > 100 ) {
+			self::back( 'Cada nome tem no máximo 100 caracteres.', 'erro' );
+		}
+		$r = wp_update_user(
+			array(
+				'ID'           => $uid,
+				'display_name' => $display,
+				'first_name'   => $nome,
+				'last_name'    => $apelido,
+			)
+		);
+		if ( is_wp_error( $r ) ) {
+			self::back( 'Não foi possível guardar o perfil. ' . $r->get_error_message(), 'erro' );
+		}
+		self::back( 'Perfil guardado.' );
+	}
+
+	private static function a_perfil_avatar(): void {
+		$file = self::file( 'avatar' );
+		if ( ! $file ) {
+			// Sem nome: nenhum ficheiro escolhido, ou o servidor recusou-o antes de o receber.
+			$code = isset( $_FILES['avatar']['error'] ) ? (int) $_FILES['avatar']['error'] : UPLOAD_ERR_NO_FILE; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			self::back( UPLOAD_ERR_NO_FILE === $code ? 'Escolha uma imagem para enviar.' : 'A imagem não foi recebida pelo servidor. O limite é ' . Perfil::limite_texto() . '.', 'erro' );
+		}
+		$r = Perfil::enviar_avatar( get_current_user_id(), $file );
+		if ( is_wp_error( $r ) ) {
+			self::back( $r->get_error_message(), 'erro' );
+		}
+		self::back( 'Imagem de perfil atualizada.' );
+	}
+
+	private static function a_perfil_avatar_remover(): void {
+		if ( ! Perfil::remover_avatar( get_current_user_id() ) ) {
+			self::back( 'Não há imagem de perfil para remover.', 'info' );
+		}
+		self::back( 'Imagem de perfil removida. Passam a aparecer as iniciais do seu nome.' );
+	}
+
+	/**
+	 * Mudança de palavra-passe com confirmação da atual. As outras sessões
+	 * terminam e esta continua, com um cookie novo.
+	 */
+	private static function a_perfil_password(): void {
+		$u     = wp_get_current_user();
+		$atual = isset( $_POST['password_atual'] ) ? (string) wp_unslash( $_POST['password_atual'] ) : ''; // phpcs:ignore
+		$nova  = isset( $_POST['password_nova'] ) ? (string) wp_unslash( $_POST['password_nova'] ) : ''; // phpcs:ignore
+		$conf  = isset( $_POST['password_confirmar'] ) ? (string) wp_unslash( $_POST['password_confirmar'] ) : ''; // phpcs:ignore
+		if ( ! $u->exists() ) {
+			Access::deny();
+		}
+		if ( '' === $atual || ! wp_check_password( $atual, $u->user_pass, $u->ID ) ) {
+			self::back( 'A palavra-passe atual não está correta.', 'erro' );
+		}
+		if ( mb_strlen( $nova ) < 10 ) {
+			self::back( 'A nova palavra-passe tem de ter pelo menos 10 caracteres.', 'erro' );
+		}
+		if ( $nova !== $conf ) {
+			self::back( 'A confirmação não coincide com a nova palavra-passe.', 'erro' );
+		}
+		if ( $nova === $atual ) {
+			self::back( 'A nova palavra-passe é igual à atual.', 'aviso' );
+		}
+		// Mantém a opção "lembrar-me" da sessão atual, como faz o wp_update_user().
+		$cookie  = wp_parse_auth_cookie( '', 'logged_in' );
+		$lembrar = $cookie && ( (int) $cookie['expiration'] - time() ) > (int) apply_filters( 'auth_cookie_expiration', 2 * DAY_IN_SECONDS, $u->ID, false );
+
+		wp_set_password( $nova, $u->ID );
+		\WP_Session_Tokens::get_instance( $u->ID )->destroy_all();
+		wp_set_current_user( $u->ID );
+		wp_set_auth_cookie( $u->ID, $lembrar );
+		Db::log( 0, 'perfil_password', 'Palavra-passe alterada pelo próprio utilizador' );
+		self::back( 'Palavra-passe alterada. As outras sessões abertas foram terminadas.' );
 	}
 
 	/* ---------------------------------------------------------------------
