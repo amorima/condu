@@ -19,6 +19,12 @@ $cat  = isset( $_GET['cat'] ) ? sanitize_key( $_GET['cat'] ) : ''; // phpcs:igno
 $q    = isset( $_GET['q'] ) ? sanitize_text_field( wp_unslash( $_GET['q'] ) ) : ''; // phpcs:ignore
 $docs = Documentos::lista( $cid, $cat, $q );
 $decl = Db::where( 'declaracoes', array( 'condominio_id' => $cid ), 'pedido_em DESC' );
+
+// Frações do condomínio numa só consulta, em vez de uma por documento ou declaração.
+$fr_map = array();
+foreach ( Condominios::fracoes( $cid, false ) as $f ) {
+	$fr_map[ (int) $f->id ] = $f;
+}
 ?>
 <?php if ( $decl ) : ?>
 	<div class="condu-card">
@@ -26,9 +32,9 @@ $decl = Db::where( 'declaracoes', array( 'condominio_id' => $cid ), 'pedido_em D
 		<?php
 		$rows = array();
 		foreach ( $decl as $d ) {
-			$f      = Db::get( 'fracoes', (int) $d->fracao_id );
+			$f      = $fr_map[ (int) $d->fracao_id ] ?? null;
 			$acao   = 'pendente' === $d->estado && $rw ? condu_form_open( 'declaracao_emitir', array( 'c' => $cid, 'declaracao' => $d->id ) ) . condu_button( 'Emitir agora', 'primario', array( 'icon' => 'documento' ) ) . '</form>' : ( $d->documento_id ? '<a href="' . esc_url( Documentos::url( (int) $d->documento_id ) ) . '">Abrir</a>' : '' );
-			$rows[] = array( esc_html( $f->designacao ), esc_html( condu_date( $d->pedido_em ) ), esc_html( condu_date( $d->prazo ) ), condu_badge( 'pendente' === $d->estado ? ( $d->prazo < condu_today() ? 'atraso' : 'pendente' ) : 'emitida_decl' ), $acao );
+			$rows[] = array( esc_html( $f ? $f->designacao : '—' ), esc_html( condu_date( $d->pedido_em ) ), esc_html( condu_date( $d->prazo ) ), condu_badge( 'pendente' === $d->estado ? ( $d->prazo < condu_today() ? 'atraso' : 'pendente' ) : 'emitida_decl' ), $acao );
 		}
 		echo Frontend::table( array( 'Fração', 'Pedido', 'Prazo legal', 'Estado', '' ), $rows ); // phpcs:ignore
 		?>
@@ -55,7 +61,7 @@ $decl = Db::where( 'declaracoes', array( 'condominio_id' => $cid ), 'pedido_em D
 	<?php
 	$rows = array();
 	foreach ( $docs as $d ) {
-		$f      = $d->fracao_id ? Db::get( 'fracoes', (int) $d->fracao_id ) : null;
+		$f      = $fr_map[ (int) $d->fracao_id ] ?? null;
 		$rows[] = array(
 			'<a href="' . esc_url( Documentos::url( (int) $d->id ) ) . '">' . esc_html( $d->titulo ) . '</a>',
 			esc_html( Documentos::CATEGORIAS[ $d->categoria ] ?? $d->categoria ),
@@ -75,8 +81,10 @@ $decl = Db::where( 'declaracoes', array( 'condominio_id' => $cid ), 'pedido_em D
 			<div class="condu-grid condu-grid--2">
 				<?php
 				$fr = array( 0 => 'Todos os condóminos' );
-				foreach ( Condominios::fracoes( $cid ) as $f ) {
-					$fr[ $f->id ] = 'Só a fração ' . $f->designacao;
+				foreach ( $fr_map as $f ) {
+					if ( (int) $f->ativa ) {
+						$fr[ $f->id ] = 'Só a fração ' . $f->designacao;
+					}
 				}
 				echo condu_field( array( 'name' => 'titulo', 'label' => 'Título', 'required' => true ) ); // phpcs:ignore
 				echo condu_field( array( 'name' => 'categoria', 'label' => 'Tipo', 'type' => 'select', 'options' => Documentos::CATEGORIAS ) ); // phpcs:ignore

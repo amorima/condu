@@ -474,6 +474,8 @@ class Actions {
 				'stripe_account_id'     => $acct,
 			)
 		);
+		// Ao guardar, o separador Definições volta a ler o estado da conta ao Stripe.
+		Stripe::esquecer_estado_conta( $acct );
 	}
 
 	private static function a_stripe_ligar(): void {

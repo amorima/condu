@@ -77,12 +77,21 @@ class Quotas {
 			return 0;
 		}
 		$fracoes = Condominios::fracoes( $condominio_id );
-		$soma    = Condominios::soma_permilagem( $condominio_id );
+		$soma    = array_sum( array_map( static fn( $f ) => (float) $f->permilagem, $fracoes ) );
 		$dia     = min( 28, max( 1, (int) $cond->dia_vencimento ) );
 		$venc    = $periodo . '-' . str_pad( (string) $dia, 2, '0', STR_PAD_LEFT );
 		$n       = 0;
+		// Frações que já têm quota no período, numa só consulta (a tarefa diária
+		// corre sobre todos os condomínios).
+		$ja = array();
+		if ( $fracoes ) {
+			global $wpdb;
+			$t  = condu_table( 'quotas' );
+			$in = implode( ',', array_map( static fn( $f ) => (int) $f->id, $fracoes ) );
+			$ja = array_flip( array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT fracao_id FROM {$t} WHERE periodo = %s AND fracao_id IN ({$in})", $periodo ) ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
 		foreach ( $fracoes as $f ) {
-			if ( Db::first( 'quotas', array( 'fracao_id' => (int) $f->id, 'periodo' => $periodo ) ) ) {
+			if ( isset( $ja[ (int) $f->id ] ) ) {
 				continue;
 			}
 			$v = self::calcular( $cond, $f, count( $fracoes ), $soma );
@@ -148,18 +157,61 @@ class Quotas {
 	 * Valor já pago de uma quota.
 	 */
 	public static function pago( int $quota_id ): float {
-		$total = 0;
-		foreach ( Db::where( 'pagamentos', array( 'quota_id' => $quota_id, 'estado' => 'confirmado' ) ) as $p ) {
-			$total += (float) $p->valor;
+		$pagos = self::pagos( array( $quota_id ) );
+		return $pagos[ $quota_id ] ?? 0.0;
+	}
+
+	/**
+	 * Valor pago de várias quotas numa só consulta, para evitar uma consulta por
+	 * quota nas listas (limite de 128 MB e 30 s fora do wp-admin).
+	 *
+	 * @param int[] $ids Identificadores das quotas.
+	 * @return array quota_id => valor pago (só as quotas com pagamentos confirmados).
+	 */
+	public static function pagos( array $ids ): array {
+		global $wpdb;
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+		if ( ! $ids ) {
+			return array();
 		}
-		return round( $total, 2 );
+		$t    = condu_table( 'pagamentos' );
+		$in   = implode( ',', $ids );
+		$rows = $wpdb->get_results( "SELECT quota_id, SUM(valor) AS pago FROM {$t} WHERE estado = 'confirmado' AND quota_id IN ({$in}) GROUP BY quota_id" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$out  = array();
+		foreach ( (array) $rows as $r ) {
+			$out[ (int) $r->quota_id ] = round( (float) $r->pago, 2 );
+		}
+		return $out;
 	}
 
 	public static function em_divida( object $q ): float {
 		if ( in_array( $q->estado, array( 'paga', 'anulada' ), true ) ) {
 			return 0;
 		}
-		return max( 0, round( (float) $q->valor_total - self::pago( (int) $q->id ), 2 ) );
+		return self::divida_quota( $q, self::pago( (int) $q->id ) );
+	}
+
+	/**
+	 * Valor em dívida de uma quota quando o valor pago já é conhecido (por
+	 * exemplo, de Quotas::pagos()). Dá o mesmo resultado que em_divida().
+	 */
+	public static function divida_quota( object $q, float $pago ): float {
+		if ( in_array( $q->estado, array( 'paga', 'anulada' ), true ) ) {
+			return 0;
+		}
+		return max( 0, round( (float) $q->valor_total - $pago, 2 ) );
+	}
+
+	/**
+	 * Meses com quotas emitidas no condomínio, do mais recente para o mais antigo,
+	 * sem carregar as quotas.
+	 *
+	 * @return string[] Períodos no formato AAAA-MM.
+	 */
+	public static function periodos( int $condominio_id ): array {
+		global $wpdb;
+		$t = condu_table( 'quotas' );
+		return array_map( 'strval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT periodo FROM {$t} WHERE condominio_id = %d ORDER BY periodo DESC", $condominio_id ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**
@@ -167,9 +219,10 @@ class Quotas {
 	 */
 	public static function conta_corrente( int $fracao_id ): array {
 		$quotas = Db::where( 'quotas', array( 'fracao_id' => $fracao_id ), 'periodo DESC' );
+		$pagos  = self::pagos( array_map( static fn( $q ) => (int) $q->id, $quotas ) );
 		$divida = 0;
 		foreach ( $quotas as $q ) {
-			$q->divida = self::em_divida( $q );
+			$q->divida = self::divida_quota( $q, $pagos[ (int) $q->id ] ?? 0.0 );
 			$divida   += $q->divida;
 		}
 		return array(
@@ -231,29 +284,79 @@ class Quotas {
 	}
 
 	/**
-	 * Dívida por fração: total e data da quota mais antiga por pagar.
+	 * Dívida por fração: total e data da quota mais antiga por pagar. Agregada em
+	 * SQL, sem uma consulta por quota.
 	 */
 	public static function devedores( int $condominio_id ): array {
-		$out = array();
-		foreach ( Db::where( 'quotas', array( 'condominio_id' => $condominio_id, 'estado' => 'atraso' ), 'vencimento ASC' ) as $q ) {
-			$d = self::em_divida( $q );
-			if ( $d <= 0 ) {
-				continue;
-			}
-			$fid = (int) $q->fracao_id;
-			if ( ! isset( $out[ $fid ] ) ) {
-				$out[ $fid ] = (object) array(
-					'fracao_id'    => $fid,
-					'divida'       => 0,
-					'mais_antiga'  => $q->vencimento,
-					'quotas'       => 0,
-				);
-			}
-			$out[ $fid ]->divida += $d;
-			++$out[ $fid ]->quotas;
+		global $wpdb;
+		$tq   = condu_table( 'quotas' );
+		$tp   = condu_table( 'pagamentos' );
+		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->prepare(
+				"SELECT d.fracao_id, SUM(d.divida) AS divida, MIN(d.vencimento) AS mais_antiga, COUNT(*) AS quotas, MIN(d.id) AS primeira
+				FROM (
+					SELECT q.id, q.fracao_id, q.vencimento, q.valor_total - COALESCE(SUM(p.valor), 0) AS divida
+					FROM {$tq} q
+					LEFT JOIN {$tp} p ON p.quota_id = q.id AND p.estado = 'confirmado'
+					WHERE q.condominio_id = %d AND q.estado = 'atraso'
+					GROUP BY q.id, q.fracao_id, q.vencimento, q.valor_total
+				) d
+				WHERE d.divida > 0
+				GROUP BY d.fracao_id
+				ORDER BY mais_antiga ASC, primeira ASC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$condominio_id
+			)
+		);
+		$out  = array();
+		$hoje = strtotime( condu_today() );
+		foreach ( (array) $rows as $r ) {
+			$fid         = (int) $r->fracao_id;
+			$out[ $fid ] = (object) array(
+				'fracao_id'   => $fid,
+				'divida'      => round( (float) $r->divida, 2 ),
+				'mais_antiga' => $r->mais_antiga,
+				'quotas'      => (int) $r->quotas,
+				'dias'        => (int) floor( ( $hoje - strtotime( $r->mais_antiga ) ) / DAY_IN_SECONDS ),
+			);
 		}
-		foreach ( $out as $o ) {
-			$o->dias = (int) floor( ( strtotime( condu_today() ) - strtotime( $o->mais_antiga ) ) / DAY_IN_SECONDS );
+		return $out;
+	}
+
+	/**
+	 * Dívida em atraso de vários condomínios numa só consulta, para o painel da
+	 * empresa: valor total e número de frações com quotas em atraso por pagar.
+	 *
+	 * @param int[] $ids Identificadores dos condomínios.
+	 * @return array condominio_id => (object) array( divida, fracoes, mais_antiga ).
+	 */
+	public static function dividas_por_condominio( array $ids ): array {
+		global $wpdb;
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+		if ( ! $ids ) {
+			return array();
+		}
+		$tq   = condu_table( 'quotas' );
+		$tp   = condu_table( 'pagamentos' );
+		$in   = implode( ',', $ids );
+		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			"SELECT d.condominio_id, SUM(d.divida) AS divida, COUNT(DISTINCT d.fracao_id) AS fracoes, MIN(d.vencimento) AS mais_antiga
+			FROM (
+				SELECT q.id, q.condominio_id, q.fracao_id, q.vencimento, q.valor_total - COALESCE(SUM(p.valor), 0) AS divida
+				FROM {$tq} q
+				LEFT JOIN {$tp} p ON p.quota_id = q.id AND p.estado = 'confirmado'
+				WHERE q.condominio_id IN ({$in}) AND q.estado = 'atraso'
+				GROUP BY q.id, q.condominio_id, q.fracao_id, q.vencimento, q.valor_total
+			) d
+			WHERE d.divida > 0
+			GROUP BY d.condominio_id"
+		);
+		$out = array();
+		foreach ( (array) $rows as $r ) {
+			$out[ (int) $r->condominio_id ] = (object) array(
+				'divida'      => round( (float) $r->divida, 2 ),
+				'fracoes'     => (int) $r->fracoes,
+				'mais_antiga' => $r->mais_antiga,
+			);
 		}
 		return $out;
 	}
@@ -303,38 +406,41 @@ class Quotas {
 	}
 
 	/**
-	 * Saúde financeira para o painel do condomínio.
+	 * Saúde financeira para o painel do condomínio. Filtra o ano e soma em SQL,
+	 * sem carregar as quotas de todos os anos.
 	 */
 	public static function resumo( int $condominio_id, int $ano = 0 ): array {
-		$ano      = $ano ?: (int) substr( condu_today(), 0, 4 );
-		$emitido  = 0;
-		$recebido = 0;
-		$fcr      = 0;
-		foreach ( Db::where( 'quotas', array( 'condominio_id' => $condominio_id ) ) as $q ) {
-			if ( (int) substr( $q->periodo, 0, 4 ) !== $ano || 'anulada' === $q->estado ) {
-				continue;
-			}
-			$emitido += (float) $q->valor_total;
-			$pago     = self::pago( (int) $q->id );
-			$recebido += $pago;
-			if ( (float) $q->valor_total > 0 ) {
-				$fcr += $pago * ( (float) $q->valor_fcr / (float) $q->valor_total );
-			}
-		}
-		$despesas = 0;
-		foreach ( Db::where( 'despesas', array( 'condominio_id' => $condominio_id ) ) as $d ) {
-			if ( (int) substr( $d->data, 0, 4 ) === $ano ) {
-				$despesas += (float) $d->valor;
-			}
-		}
+		global $wpdb;
+		$ano = $ano ?: (int) substr( condu_today(), 0, 4 );
+		$tq  = condu_table( 'quotas' );
+		$tp  = condu_table( 'pagamentos' );
+		$td  = condu_table( 'despesas' );
+		$tot = $wpdb->get_row( // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->prepare(
+				"SELECT SUM(r.valor_total) AS emitido, SUM(r.pago) AS recebido,
+					SUM(CASE WHEN r.valor_total > 0 THEN r.pago * r.valor_fcr / r.valor_total ELSE 0 END) AS fcr
+				FROM (
+					SELECT q.id, q.valor_total, q.valor_fcr, COALESCE(SUM(p.valor), 0) AS pago
+					FROM {$tq} q
+					LEFT JOIN {$tp} p ON p.quota_id = q.id AND p.estado = 'confirmado'
+					WHERE q.condominio_id = %d AND q.periodo LIKE %s AND q.estado <> 'anulada'
+					GROUP BY q.id, q.valor_total, q.valor_fcr
+				) r", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$condominio_id,
+				$ano . '-%'
+			)
+		);
+		$despesas = (float) $wpdb->get_var( $wpdb->prepare( "SELECT SUM(valor) FROM {$td} WHERE condominio_id = %d AND data BETWEEN %s AND %s", $condominio_id, $ano . '-01-01', $ano . '-12-31' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$emitido  = round( (float) ( $tot->emitido ?? 0 ), 2 );
+		$recebido = round( (float) ( $tot->recebido ?? 0 ), 2 );
 		return array(
 			'ano'        => $ano,
-			'emitido'    => round( $emitido, 2 ),
-			'recebido'   => round( $recebido, 2 ),
+			'emitido'    => $emitido,
+			'recebido'   => $recebido,
 			'por_cobrar' => round( $emitido - $recebido, 2 ),
 			'cobranca'   => $emitido > 0 ? round( $recebido / $emitido * 100, 1 ) : 0,
 			'despesas'   => round( $despesas, 2 ),
-			'fcr'        => round( $fcr, 2 ),
+			'fcr'        => round( (float) ( $tot->fcr ?? 0 ), 2 ),
 			'saldo'      => round( $recebido - $despesas, 2 ),
 		);
 	}

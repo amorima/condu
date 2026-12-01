@@ -231,8 +231,9 @@ class Admin {
 		if ( ! $rows ) {
 			echo '<tr><td colspan="8">Ainda não há empresas registadas.</td></tr>';
 		}
+		$n_fracoes = Billing::fracoes_ativas_por_empresa();
 		foreach ( $rows as $e ) {
-			$n = Billing::fracoes_ativas( (int) $e->id );
+			$n = $n_fracoes[ (int) $e->id ] ?? 0;
 			echo '<tr><td><strong>' . esc_html( $e->nome ) . '</strong><br><span class="description">' . esc_html( $e->email ) . '</span></td><td>' . esc_html( $e->nif ) . '</td><td>' . (int) Db::count( 'condominios', array( 'empresa_id' => (int) $e->id ) ) . '</td><td>' . (int) $n . '</td><td>' . esc_html( condu_money( Billing::subscricao( $n ) ) ) . ' / mês</td><td>' . esc_html( $e->estado ) . '</td><td>' . esc_html( condu_date( $e->trial_ends ) ) . '</td><td>';
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:flex;gap:4px">';
 			wp_nonce_field( 'condu_admin_empresa' );

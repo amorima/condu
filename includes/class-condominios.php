@@ -37,6 +37,47 @@ class Condominios {
 		return Db::first( 'condominos', array( 'fracao_id' => $fracao_id, 'ativo' => 1 ) );
 	}
 
+	/**
+	 * Condóminos atuais de várias frações numa só consulta. Quando uma fração
+	 * tem mais de um registo ativo, fica o mais recente, como em condomino_atual().
+	 *
+	 * @param int[] $fracao_ids Identificadores das frações.
+	 * @return array fracao_id => condómino (objeto).
+	 */
+	public static function condominos_atuais( array $fracao_ids ): array {
+		$fracao_ids = array_values( array_unique( array_filter( array_map( 'intval', $fracao_ids ) ) ) );
+		$out        = array();
+		if ( ! $fracao_ids ) {
+			return $out;
+		}
+		foreach ( Db::where( 'condominos', array( 'fracao_id' => $fracao_ids, 'ativo' => 1 ), 'id ASC' ) as $c ) {
+			$out[ (int) $c->fracao_id ] = $c;
+		}
+		return $out;
+	}
+
+	/**
+	 * Número de frações ativas por condomínio, contado em SQL.
+	 *
+	 * @param int[] $ids Identificadores dos condomínios.
+	 * @return array condominio_id => número de frações ativas.
+	 */
+	public static function contar_fracoes( array $ids ): array {
+		global $wpdb;
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+		if ( ! $ids ) {
+			return array();
+		}
+		$t    = condu_table( 'fracoes' );
+		$in   = implode( ',', $ids );
+		$rows = $wpdb->get_results( "SELECT condominio_id, COUNT(*) AS n FROM {$t} WHERE ativa = 1 AND condominio_id IN ({$in}) GROUP BY condominio_id" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$out  = array();
+		foreach ( (array) $rows as $r ) {
+			$out[ (int) $r->condominio_id ] = (int) $r->n;
+		}
+		return $out;
+	}
+
 	public static function condominos( int $condominio_id ): array {
 		$ids = array_map( static fn( $f ) => (int) $f->id, self::fracoes( $condominio_id ) );
 		return $ids ? Db::where( 'condominos', array( 'fracao_id' => $ids, 'ativo' => 1 ), 'nome ASC' ) : array();

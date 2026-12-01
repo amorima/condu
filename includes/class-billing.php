@@ -35,12 +35,34 @@ class Billing {
 		return round( max( (float) $s['minimo_mensal'], $total ), 2 );
 	}
 
+	/**
+	 * Frações ativas dos condomínios ativos da empresa, contadas numa só consulta.
+	 */
 	public static function fracoes_ativas( int $empresa_id ): int {
-		$n = 0;
-		foreach ( Db::where( 'condominios', array( 'empresa_id' => $empresa_id, 'ativo' => 1 ) ) as $c ) {
-			$n += count( Condominios::fracoes( (int) $c->id ) );
+		return self::fracoes_ativas_por_empresa( array( $empresa_id ) )[ $empresa_id ] ?? 0;
+	}
+
+	/**
+	 * Frações ativas de várias empresas numa só consulta (lista de empresas no
+	 * wp-admin e faturação mensal).
+	 *
+	 * @param int[] $ids Identificadores das empresas; vazio para todas.
+	 * @return array empresa_id => número de frações ativas.
+	 */
+	public static function fracoes_ativas_por_empresa( array $ids = array() ): array {
+		global $wpdb;
+		$tf  = condu_table( 'fracoes' );
+		$tc  = condu_table( 'condominios' );
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+		$sql = "SELECT c.empresa_id, COUNT(f.id) AS n FROM {$tf} f INNER JOIN {$tc} c ON c.id = f.condominio_id WHERE f.ativa = 1 AND c.ativo = 1";
+		if ( $ids ) {
+			$sql .= ' AND c.empresa_id IN (' . implode( ',', $ids ) . ')';
 		}
-		return $n;
+		$out = array();
+		foreach ( (array) $wpdb->get_results( $sql . ' GROUP BY c.empresa_id' ) as $r ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			$out[ (int) $r->empresa_id ] = (int) $r->n;
+		}
+		return $out;
 	}
 
 	/**

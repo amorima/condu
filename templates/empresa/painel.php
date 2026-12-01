@@ -10,29 +10,33 @@ use Condu\Condominios;
 use Condu\Db;
 use Condu\Empresas;
 use Condu\Frontend;
+use Condu\Ocorrencias;
 use Condu\Quotas;
 
 defined( 'ABSPATH' ) || exit;
 
+/*
+ * Totais da carteira com três consultas agregadas, seja qual for o número de
+ * condomínios (limite de 128 MB e 30 s fora do wp-admin).
+ */
 $conds    = Access::condominios_geridos();
+$cids     = array_map( static fn( $c ) => (int) $c->id, $conds );
+$n_fr     = Condominios::contar_fracoes( $cids );
+$dividas  = Quotas::dividas_por_condominio( $cids );
+$n_ocs    = Ocorrencias::contar_por_condominio( $cids, array( 'fechada', 'concluida' ) );
 $fracoes  = 0;
 $divida   = 0;
 $abertas  = 0;
 $cards    = array();
 foreach ( $conds as $c ) {
-	$fr       = count( Condominios::fracoes( (int) $c->id ) );
+	$id       = (int) $c->id;
+	$fr       = $n_fr[ $id ] ?? 0;
 	$fracoes += $fr;
-	$dev      = Quotas::devedores( (int) $c->id );
-	$div      = array_sum( array_map( static fn( $d ) => $d->divida, $dev ) );
+	$div      = isset( $dividas[ $id ] ) ? $dividas[ $id ]->divida : 0;
 	$divida  += $div;
-	$oc       = 0;
-	foreach ( Db::where( 'ocorrencias', array( 'condominio_id' => (int) $c->id ) ) as $o ) {
-		if ( ! in_array( $o->estado, array( 'fechada', 'concluida' ), true ) ) {
-			++$oc;
-		}
-	}
+	$oc       = $n_ocs[ $id ] ?? 0;
 	$abertas += $oc;
-	$cards[]  = array( $c, $fr, $div, $oc, count( $dev ) );
+	$cards[]  = array( $c, $fr, $div, $oc, isset( $dividas[ $id ] ) ? $dividas[ $id ]->fracoes : 0 );
 }
 
 /*

@@ -15,7 +15,8 @@ defined( 'ABSPATH' ) || exit;
 $cid     = (int) $cond->id;
 $dis     = $rw ? array() : array( 'disabled' => 'disabled' ); // Modo de consulta: campos só de leitura (RN02).
 $fracoes = Condominios::fracoes( $cid );
-$soma    = Condominios::soma_permilagem( $cid );
+$soma    = array_sum( array_map( static fn( $f ) => (float) $f->permilagem, $fracoes ) );
+$cd_map  = Condominios::condominos_atuais( array_map( static fn( $f ) => (int) $f->id, $fracoes ) );
 ?>
 <?php if ( $fracoes && abs( $soma - 1000 ) > 0.01 && 'permilagem' === $cond->reparticao ) : ?>
 	<?php echo condu_alert( 'aviso', 'A permilagem não soma 1000', sprintf( 'Soma atual: %s ‰. As quotas são repartidas pela proporção de cada fração, mas convém confirmar o título constitutivo.', number_format( $soma, 3, ',', ' ' ) ) ); // phpcs:ignore ?>
@@ -26,7 +27,7 @@ $soma    = Condominios::soma_permilagem( $cid );
 		<div class="condu-card"><?php echo condu_empty( 'Ainda não há frações.', $rw ? 'Acrescente-as à mão ou importe um ficheiro CSV.' : '', 'predio', '', true ); // phpcs:ignore ?></div>
 	<?php endif; ?>
 	<?php foreach ( $fracoes as $f ) : ?>
-		<?php $c = Condominios::condomino_atual( (int) $f->id ); ?>
+		<?php $c = $cd_map[ (int) $f->id ] ?? null; ?>
 		<details class="condu-row">
 			<summary>
 				<span class="condu-row__main"><strong><?php echo esc_html( $f->designacao ); ?></strong> <span class="condu-muted condu-small"><?php echo esc_html( trim( $f->andar . ' · ' . number_format( (float) $f->permilagem, 3, ',', '' ) . ' ‰', ' ·' ) ); ?></span></span>

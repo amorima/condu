@@ -56,15 +56,85 @@ class Db {
 	 */
 	public static function where( string $table, array $where = array(), string $order = 'id DESC', int $limit = 0 ): array {
 		global $wpdb;
-		$t      = condu_table( $table );
-		$sql    = "SELECT * FROM {$t}";
+		$cond = self::condicoes( $where );
+		if ( null === $cond ) {
+			return array();
+		}
+		$t     = condu_table( $table );
+		$sql   = "SELECT * FROM {$t}" . $cond[0];
+		$order = preg_replace( '/[^a-zA-Z0-9_ ,]/', '', $order );
+		if ( $order ) {
+			$sql .= ' ORDER BY ' . $order;
+		}
+		if ( $limit > 0 ) {
+			$sql .= ' LIMIT ' . (int) $limit;
+		}
+		return $cond[1] ? $wpdb->get_results( $wpdb->prepare( $sql, $cond[1] ) ) : $wpdb->get_results( $sql ); // phpcs:ignore
+	}
+
+	public static function first( string $table, array $where, string $order = 'id DESC' ): ?object {
+		$rows = self::where( $table, $where, $order, 1 );
+		return $rows[0] ?? null;
+	}
+
+	/**
+	 * Conta as linhas em SQL, sem as carregar para memória (limite de 128 MB
+	 * fora do wp-admin).
+	 */
+	public static function count( string $table, array $where = array() ): int {
+		global $wpdb;
+		$cond = self::condicoes( $where );
+		if ( null === $cond ) {
+			return 0;
+		}
+		$sql = 'SELECT COUNT(*) FROM ' . condu_table( $table ) . $cond[0];
+		return (int) ( $cond[1] ? $wpdb->get_var( $wpdb->prepare( $sql, $cond[1] ) ) : $wpdb->get_var( $sql ) ); // phpcs:ignore
+	}
+
+	/**
+	 * Lê uma tabela por blocos, para percorrer muitas linhas sem as ter todas
+	 * em memória. A ordem é sempre pelo id, para os blocos não se sobreporem.
+	 *
+	 * @param array    $where    coluna => valor (ou array de valores para IN).
+	 * @param callable $callback Recebe cada bloco (array de objetos).
+	 * @param string   $extra    Condição SQL adicional já segura (só inteiros e colunas fixas).
+	 */
+	public static function por_blocos( string $table, array $where, callable $callback, int $bloco = 500, string $extra = '' ): void {
+		global $wpdb;
+		$cond = self::condicoes( $where );
+		if ( null === $cond ) {
+			return;
+		}
+		$sql = 'SELECT * FROM ' . condu_table( $table ) . $cond[0];
+		if ( '' !== $extra ) {
+			$sql .= ( $cond[0] ? ' AND ' : ' WHERE ' ) . $extra;
+		}
+		$sql   .= ' ORDER BY id DESC LIMIT %d OFFSET %d';
+		$bloco  = max( 1, $bloco );
+		$offset = 0;
+		do {
+			$rows = $wpdb->get_results( $wpdb->prepare( $sql, array_merge( $cond[1], array( $bloco, $offset ) ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			if ( $rows ) {
+				$callback( $rows );
+			}
+			$offset += $bloco;
+		} while ( count( (array) $rows ) === $bloco );
+	}
+
+	/**
+	 * Cláusula WHERE e parâmetros a partir de coluna => valor. Devolve null quando
+	 * um IN vazio torna o resultado vazio.
+	 *
+	 * @return array|null array( string $sql, array $params ).
+	 */
+	private static function condicoes( array $where ): ?array {
 		$clauses = array();
-		$params = array();
+		$params  = array();
 		foreach ( $where as $col => $val ) {
 			$col = preg_replace( '/[^a-z0-9_]/', '', $col );
 			if ( is_array( $val ) ) {
 				if ( empty( $val ) ) {
-					return array();
+					return null;
 				}
 				$clauses[] = "{$col} IN (" . implode( ',', array_fill( 0, count( $val ), is_int( reset( $val ) ) ? '%d' : '%s' ) ) . ')';
 				$params    = array_merge( $params, array_values( $val ) );
@@ -73,26 +143,7 @@ class Db {
 				$params[]  = $val;
 			}
 		}
-		if ( $clauses ) {
-			$sql .= ' WHERE ' . implode( ' AND ', $clauses );
-		}
-		$order = preg_replace( '/[^a-zA-Z0-9_ ,]/', '', $order );
-		if ( $order ) {
-			$sql .= ' ORDER BY ' . $order;
-		}
-		if ( $limit > 0 ) {
-			$sql .= ' LIMIT ' . (int) $limit;
-		}
-		return $params ? $wpdb->get_results( $wpdb->prepare( $sql, $params ) ) : $wpdb->get_results( $sql ); // phpcs:ignore
-	}
-
-	public static function first( string $table, array $where, string $order = 'id DESC' ): ?object {
-		$rows = self::where( $table, $where, $order, 1 );
-		return $rows[0] ?? null;
-	}
-
-	public static function count( string $table, array $where = array() ): int {
-		return count( self::where( $table, $where, '' ) );
+		return array( $clauses ? ' WHERE ' . implode( ' AND ', $clauses ) : '', $params );
 	}
 
 	/**

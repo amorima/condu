@@ -16,6 +16,16 @@ class Assembleias {
 	}
 
 	/**
+	 * Próxima assembleia não cancelada do condomínio, escolhida em SQL.
+	 */
+	public static function proxima( int $condominio_id ): ?object {
+		global $wpdb;
+		$t   = condu_table( 'assembleias' );
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE condominio_id = %d AND data >= %s AND estado <> 'cancelada' ORDER BY data ASC LIMIT 1", $condominio_id, condu_now() ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return $row ?: null;
+	}
+
+	/**
 	 * @return int|\WP_Error
 	 */
 	public static function criar( int $condominio_id, array $d ) {

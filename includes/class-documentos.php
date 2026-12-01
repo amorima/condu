@@ -157,18 +157,40 @@ class Documentos {
 	 * Documentos visíveis para o utilizador, com pesquisa e filtro por categoria.
 	 */
 	public static function lista( int $condominio_id, string $categoria = '', string $q = '' ): array {
-		$where = array( 'condominio_id' => $condominio_id );
-		if ( $categoria && isset( self::CATEGORIAS[ $categoria ] ) ) {
-			$where['categoria'] = $categoria;
+		global $wpdb;
+		/*
+		 * As mesmas regras de pode_abrir(), aplicadas em SQL de uma só vez em vez
+		 * de várias consultas por documento (limite de 128 MB fora do wp-admin):
+		 * quem gere vê tudo; o condómino vê os visíveis, gerais ou das suas frações.
+		 */
+		$gestor  = Access::pode_gerir( $condominio_id );
+		$minhas  = array();
+		if ( ! $gestor ) {
+			foreach ( Access::fracoes_do_utilizador() as $f ) {
+				if ( (int) $f->condominio_id === $condominio_id ) {
+					$minhas[] = (int) $f->id;
+				}
+			}
+			if ( ! $minhas ) {
+				return array();
+			}
 		}
-		$docs = Db::where( 'documentos', $where, 'criado_em DESC' );
-		$q    = mb_strtolower( trim( $q ) );
-		return array_values(
-			array_filter(
-				$docs,
-				static fn( $d ) => self::pode_abrir( $d ) && ( '' === $q || false !== mb_strpos( mb_strtolower( $d->titulo ), $q ) )
-			)
-		);
+		$t      = condu_table( 'documentos' );
+		$sql    = "SELECT * FROM {$t} WHERE condominio_id = %d";
+		$params = array( $condominio_id );
+		if ( $categoria && isset( self::CATEGORIAS[ $categoria ] ) ) {
+			$sql     .= ' AND categoria = %s';
+			$params[] = $categoria;
+		}
+		$q = trim( $q );
+		if ( '' !== $q ) {
+			$sql     .= ' AND titulo LIKE %s';
+			$params[] = '%' . $wpdb->esc_like( $q ) . '%';
+		}
+		if ( ! $gestor ) {
+			$sql .= ' AND visivel = 1 AND ( fracao_id = 0 OR fracao_id IN (' . implode( ',', $minhas ) . ') )';
+		}
+		return (array) $wpdb->get_results( $wpdb->prepare( $sql . ' ORDER BY criado_em DESC', $params ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 	}
 
 	/* ---------------------------------------------------------------------

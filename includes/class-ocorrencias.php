@@ -61,6 +61,47 @@ class Ocorrencias {
 		return $map[ $o->estado ] ?? array();
 	}
 
+	/**
+	 * Número de ocorrências por condomínio, sem os estados indicados, contado em
+	 * SQL (o painel da empresa percorre todos os condomínios da carteira).
+	 *
+	 * @param int[]    $ids     Identificadores dos condomínios.
+	 * @param string[] $excluir Estados que não contam, por exemplo fechada e concluida.
+	 * @return array condominio_id => número de ocorrências.
+	 */
+	public static function contar_por_condominio( array $ids, array $excluir = array( 'fechada' ) ): array {
+		global $wpdb;
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+		if ( ! $ids ) {
+			return array();
+		}
+		$t   = condu_table( 'ocorrencias' );
+		$sql = "SELECT condominio_id, COUNT(*) AS n FROM {$t} WHERE condominio_id IN (" . implode( ',', $ids ) . ')';
+		$est = array_values( array_intersect( array_keys( self::ESTADOS ), $excluir ) );
+		if ( $est ) {
+			$sql .= " AND estado NOT IN ('" . implode( "','", $est ) . "')";
+		}
+		$out = array();
+		foreach ( (array) $wpdb->get_results( $sql . ' GROUP BY condominio_id' ) as $r ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			$out[ (int) $r->condominio_id ] = (int) $r->n;
+		}
+		return $out;
+	}
+
+	/**
+	 * Ocorrências de um condomínio que não estão fechadas, as mais recentes
+	 * primeiro, filtradas e limitadas em SQL.
+	 */
+	public static function em_curso( int $condominio_id, int $limite = 0 ): array {
+		global $wpdb;
+		$t   = condu_table( 'ocorrencias' );
+		$sql = $wpdb->prepare( "SELECT * FROM {$t} WHERE condominio_id = %d AND estado <> 'fechada' ORDER BY atualizado_em DESC", $condominio_id ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( $limite > 0 ) {
+			$sql .= ' LIMIT ' . (int) $limite;
+		}
+		return (array) $wpdb->get_results( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+	}
+
 	public static function criar( int $condominio_id, array $d ): int {
 		$id = Db::insert(
 			'ocorrencias',

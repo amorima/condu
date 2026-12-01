@@ -17,8 +17,8 @@ defined( 'ABSPATH' ) || exit;
 
 $cid      = (int) $cond->id;
 $periodos = array();
-foreach ( Db::where( 'quotas', array( 'condominio_id' => $cid ), 'periodo DESC' ) as $q ) {
-	$periodos[ $q->periodo ] = Stripe::periodo_legivel( $q->periodo );
+foreach ( Quotas::periodos( $cid ) as $per ) {
+	$periodos[ $per ] = Stripe::periodo_legivel( $per );
 }
 $atual = substr( condu_today(), 0, 7 );
 $sel   = isset( $_GET['periodo'] ) && preg_match( '/^\d{4}-\d{2}$/', sanitize_text_field( wp_unslash( $_GET['periodo'] ) ) ) ? sanitize_text_field( wp_unslash( $_GET['periodo'] ) ) : ( array_key_first( $periodos ) ?: $atual ); // phpcs:ignore
@@ -73,12 +73,31 @@ $online = Stripe::disponivel( $cond );
 		<?php endif; ?>
 	</div>
 	<?php
+	/*
+	 * Frações, condóminos e pagamentos do mês carregados de uma vez, em mapas por
+	 * id, em vez de várias consultas por linha (limite de 128 MB e 30 s).
+	 */
+	$fr_map  = array();
+	foreach ( Condominios::fracoes( $cid, false ) as $f ) {
+		$fr_map[ (int) $f->id ] = $f;
+	}
+	$cd_map  = Condominios::condominos_atuais( array_map( static fn( $q ) => (int) $q->fracao_id, $quotas ) );
+	$pag_map = array();
+	$pg_map  = array();
+	$qids    = array_map( static fn( $q ) => (int) $q->id, $quotas );
+	foreach ( $qids ? Db::where( 'pagamentos', array( 'quota_id' => $qids ) ) : array() as $p ) {
+		$pag_map[ (int) $p->quota_id ][] = $p;
+		if ( 'confirmado' === $p->estado ) {
+			$pg_map[ (int) $p->quota_id ] = ( $pg_map[ (int) $p->quota_id ] ?? 0 ) + (float) $p->valor;
+		}
+	}
 	$rows = array();
 	foreach ( $quotas as $q ) {
-		$f      = Db::get( 'fracoes', (int) $q->fracao_id );
-		$cd     = Condominios::condomino_atual( (int) $q->fracao_id );
-		$div    = Quotas::em_divida( $q );
-		$pags   = Db::where( 'pagamentos', array( 'quota_id' => (int) $q->id ) );
+		$f      = $fr_map[ (int) $q->fracao_id ] ?? null;
+		$cd     = $cd_map[ (int) $q->fracao_id ] ?? null;
+		$pago   = round( $pg_map[ (int) $q->id ] ?? 0, 2 );
+		$div    = Quotas::divida_quota( $q, $pago );
+		$pags   = $pag_map[ (int) $q->id ] ?? array();
 		$meios  = array();
 		foreach ( $pags as $p ) {
 			if ( in_array( $p->estado, array( 'confirmado', 'processamento' ), true ) ) {
@@ -91,12 +110,12 @@ $online = Stripe::disponivel( $cond );
 				. condu_field( array( 'name' => 'valor', 'label' => 'Valor (€)', 'value' => number_format( $div, 2, ',', '' ), 'sufixo' => '€', 'attrs' => array( 'inputmode' => 'decimal' ) ) )
 				. condu_field( array( 'name' => 'meio', 'label' => 'Meio', 'type' => 'select', 'options' => array( 'transferencia' => 'Transferência', 'balcao' => 'Balcão', 'numerario' => 'Numerário', 'cheque' => 'Cheque' ) ) )
 				. condu_button( 'Registar', 'secundario', array( 'icon' => 'visto' ) ) . '</form></details>';
-			if ( Quotas::pago( (int) $q->id ) <= 0 ) {
+			if ( $pago <= 0 ) {
 				$acoes .= condu_form_open( 'quota_anular', array( 'c' => $cid, 'quota' => $q->id ) ) . condu_button( 'Anular', 'fantasma', array( 'icon' => 'fechar', 'data-confirm' => 'Anular esta quota?' ) ) . '</form>';
 			}
 		}
 		$rows[] = array(
-			esc_html( $f->designacao ),
+			esc_html( $f ? $f->designacao : '—' ),
 			esc_html( $cd ? $cd->nome : '—' ),
 			esc_html( condu_money( $q->valor_total ) ) . '<br><span class="condu-small condu-muted">FCR ' . esc_html( condu_money( $q->valor_fcr ) ) . '</span>',
 			esc_html( condu_date( $q->vencimento ) ),

@@ -36,11 +36,17 @@ $online = Stripe::disponivel( $cond );
 		</div>
 		<?php
 		$rows = array();
+		// Pagamentos online em curso das quotas em dívida, numa só consulta.
+		$em_curso = array();
+		$q_divida = array_values( array_map( static fn( $q ) => (int) $q->id, array_filter( $cc['quotas'], static fn( $q ) => $q->divida > 0 ) ) );
+		foreach ( $q_divida ? Db::where( 'pagamentos', array( 'quota_id' => $q_divida, 'origem' => 'stripe', 'estado' => array( 'pendente', 'processamento' ) ) ) : array() as $p ) {
+			$em_curso[ (int) $p->quota_id ] = $em_curso[ (int) $p->quota_id ] ?? $p;
+		}
 		foreach ( $cc['quotas'] as $q ) {
 			$acao = '';
 			// Pagamento online em curso: o condómino pode pedir ao Stripe o estado
 			// real, porque o webhook pode não chegar ao servidor (RN15).
-			$curso     = $q->divida > 0 ? Db::first( 'pagamentos', array( 'quota_id' => (int) $q->id, 'origem' => 'stripe', 'estado' => array( 'pendente', 'processamento' ) ) ) : null;
+			$curso     = $q->divida > 0 ? ( $em_curso[ (int) $q->id ] ?? null ) : null;
 			$verificar = ( $curso && $curso->stripe_session_id ) ? condu_form_open( 'pagamento_verificar', array( 'c' => $cond->id, 'pagamento' => $curso->id ) ) . condu_button( 'Verificar estado', 'fantasma', array( 'icon' => 'relogio' ) ) . '</form>' : '';
 			if ( $curso && 'processamento' === $curso->estado ) {
 				$acao = condu_badge( 'processamento' ) . $verificar;

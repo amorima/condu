@@ -8,8 +8,10 @@
  * @var array  $fracoes
  */
 
+use Condu\Assembleias;
 use Condu\Db;
 use Condu\Frontend;
+use Condu\Ocorrencias;
 use Condu\Quotas;
 use Condu\Stripe;
 
@@ -27,15 +29,11 @@ foreach ( $fracoes as $f ) {
 	}
 }
 $r      = Quotas::resumo( $cid );
-$ocs    = array_filter( Db::where( 'ocorrencias', array( 'condominio_id' => $cid ), 'atualizado_em DESC' ), static fn( $o ) => ! in_array( $o->estado, array( 'fechada' ), true ) );
+// Contagem e lista curta em SQL, sem carregar todas as ocorrências do prédio.
+$n_ocs  = Ocorrencias::contar_por_condominio( array( $cid ), array( 'fechada' ) )[ $cid ] ?? 0;
+$ocs    = Ocorrencias::em_curso( $cid, 5 );
 $avisos = Db::where( 'mural', array( 'condominio_id' => $cid, 'oficial' => 1 ), 'criado_em DESC', 3 );
-$prox_a = null;
-foreach ( Db::where( 'assembleias', array( 'condominio_id' => $cid ), 'data ASC' ) as $a ) {
-	if ( $a->data >= condu_now() && 'cancelada' !== $a->estado ) {
-		$prox_a = $a;
-		break;
-	}
-}
+$prox_a = Assembleias::proxima( $cid );
 ?>
 <?php
 $designacoes = implode( ', ', array_map( static fn( $f ) => $f->designacao, $fracoes ) );
@@ -65,7 +63,7 @@ echo Frontend::hero( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEs
 	<?php
 	echo Frontend::stat( 'Cobrança do prédio em ' . $r['ano'], $r['cobranca'] . ' %', 'das quotas emitidas', array( 'icone' => 'grafico' ) ); // phpcs:ignore
 	echo Frontend::stat( 'Despesas do ano', condu_money( $r['despesas'] ), '', array( 'icone' => 'documento' ) ); // phpcs:ignore
-	echo Frontend::stat( 'Ocorrências abertas', (string) count( $ocs ), '', array( 'icone' => 'ferramenta' ) ); // phpcs:ignore
+	echo Frontend::stat( 'Ocorrências abertas', (string) $n_ocs, '', array( 'icone' => 'ferramenta' ) ); // phpcs:ignore
 	?>
 </div>
 
@@ -90,6 +88,6 @@ echo Frontend::hero( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEs
 	</div>
 	<div class="condu-card">
 		<h2 class="condu-h5"><?php echo condu_icon( 'ferramenta', 20 ); // phpcs:ignore ?>Ocorrências no prédio</h2>
-		<?php echo condu_template( 'partials/cartoes-ocorrencia', array( 'ocs' => array_slice( $ocs, 0, 5 ) ) ); // phpcs:ignore ?>
+		<?php echo condu_template( 'partials/cartoes-ocorrencia', array( 'ocs' => $ocs ) ); // phpcs:ignore ?>
 	</div>
 </div>

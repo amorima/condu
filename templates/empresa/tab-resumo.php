@@ -9,6 +9,7 @@
 use Condu\Condominios;
 use Condu\Db;
 use Condu\Frontend;
+use Condu\Ocorrencias;
 use Condu\Quotas;
 
 defined( 'ABSPATH' ) || exit;
@@ -16,7 +17,15 @@ defined( 'ABSPATH' ) || exit;
 $r    = Quotas::resumo( (int) $cond->id );
 $dev  = Quotas::devedores( (int) $cond->id );
 $decl = Db::where( 'declaracoes', array( 'condominio_id' => (int) $cond->id, 'estado' => 'pendente' ), 'prazo ASC' );
-$ocs  = array_filter( Db::where( 'ocorrencias', array( 'condominio_id' => (int) $cond->id ), 'atualizado_em DESC' ), static fn( $o ) => 'fechada' !== $o->estado );
+$ocs  = Ocorrencias::em_curso( (int) $cond->id, 6 );
+
+// Frações e condóminos dos devedores e das declarações numa consulta cada.
+$fr_ids = array_merge( array_keys( $dev ), array_map( static fn( $d ) => (int) $d->fracao_id, $decl ) );
+$fr_map = array();
+foreach ( $fr_ids ? Db::where( 'fracoes', array( 'id' => array_values( array_unique( $fr_ids ) ) ), '' ) : array() as $f ) {
+	$fr_map[ (int) $f->id ] = $f;
+}
+$cd_map = Condominios::condominos_atuais( array_keys( $dev ) );
 ?>
 <div class="condu-stats">
 	<?php
@@ -29,9 +38,9 @@ $ocs  = array_filter( Db::where( 'ocorrencias', array( 'condominio_id' => (int) 
 
 <?php foreach ( $decl as $d ) : ?>
 	<?php
-	$f    = Db::get( 'fracoes', (int) $d->fracao_id );
+	$f    = $fr_map[ (int) $d->fracao_id ] ?? null;
 	$dias = (int) floor( ( strtotime( $d->prazo ) - strtotime( condu_today() ) ) / DAY_IN_SECONDS );
-	echo condu_alert( $dias <= 3 ? 'erro' : 'aviso', 'Declaração de encargos por emitir · fração ' . $f->designacao, 'Prazo legal: ' . condu_date( $d->prazo ) . ' (' . max( 0, $dias ) . ' dias). Emita-a no separador Documentos.' ); // phpcs:ignore
+	echo condu_alert( $dias <= 3 ? 'erro' : 'aviso', 'Declaração de encargos por emitir · fração ' . ( $f ? $f->designacao : '—' ), 'Prazo legal: ' . condu_date( $d->prazo ) . ' (' . max( 0, $dias ) . ' dias). Emita-a no separador Documentos.' ); // phpcs:ignore
 	?>
 <?php endforeach; ?>
 
@@ -41,10 +50,10 @@ $ocs  = array_filter( Db::where( 'ocorrencias', array( 'condominio_id' => (int) 
 		<?php
 		$rows = array();
 		foreach ( $dev as $d ) {
-			$f      = Db::get( 'fracoes', (int) $d->fracao_id );
-			$cd     = Condominios::condomino_atual( (int) $d->fracao_id );
+			$f      = $fr_map[ (int) $d->fracao_id ] ?? null;
+			$cd     = $cd_map[ (int) $d->fracao_id ] ?? null;
 			$rows[] = array(
-				esc_html( $f->designacao ),
+				esc_html( $f ? $f->designacao : '—' ),
 				esc_html( $cd ? $cd->nome : '—' ),
 				esc_html( condu_money( $d->divida ) ),
 				$d->dias >= 75 ? condu_badge( 'atraso' ) . ' ' . esc_html( $d->dias . ' dias' ) : esc_html( $d->dias . ' dias' ),
@@ -57,7 +66,7 @@ $ocs  = array_filter( Db::where( 'ocorrencias', array( 'condominio_id' => (int) 
 		<h2 class="condu-h5"><?php echo condu_icon( 'ferramenta', 20 ); // phpcs:ignore ?>Ocorrências em curso</h2>
 		<?php
 		$rows = array();
-		foreach ( array_slice( $ocs, 0, 6 ) as $o ) {
+		foreach ( $ocs as $o ) {
 			$rows[] = array(
 				'<a href="' . esc_url( condu_url( array( 'vista' => 'ocorrencia', 'id' => $o->id ) ) ) . '">' . esc_html( $o->titulo ) . '</a>',
 				condu_badge( $o->estado ),

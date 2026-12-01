@@ -507,6 +507,7 @@ class Stripe {
 				$out = self::aplicar_sessao( $obj, $tipo, (string) ( $event['account'] ?? '' ) );
 				break;
 			case 'account.updated':
+				self::esquecer_estado_conta( (string) ( $obj['id'] ?? '' ) );
 				$out = 'conta';
 				break;
 		}
@@ -552,6 +553,8 @@ class Stripe {
 			$acct = $res['id'];
 			Db::update( 'condominios', $condominio_id, array( 'stripe_account_id' => $acct ) );
 		}
+		// No regresso da ativação, o separador Definições volta a ler o estado ao Stripe.
+		self::esquecer_estado_conta( (string) $acct );
 		$back = condu_url( array( 'vista' => 'condominio', 'c' => $condominio_id, 'tab' => 'definicoes' ) ) . '#pagamentos';
 		$link = self::request(
 			'POST',
@@ -701,6 +704,7 @@ class Stripe {
 			}
 		}
 		Db::update( 'condominios', $condominio_id, array( 'stripe_account_id' => '' ) );
+		self::esquecer_estado_conta( $acct );
 		Db::log( $condominio_id, 'stripe_conta_teste_apagada', $acct );
 		return true;
 	}
@@ -715,16 +719,26 @@ class Stripe {
 		if ( ! preg_match( '/^acct_[A-Za-z0-9]+$/', $acct ) ) {
 			return new \WP_Error( 'condu', 'O identificador da conta Stripe não é válido.' );
 		}
-		// Corre ao abrir o separador Definições: espera pouco para não prender a página.
+		/*
+		 * Corre ao abrir o separador Definições: guarda a resposta 5 minutos (os
+		 * erros, 1 minuto) para não pedir ao Stripe em cada abertura nem prender a
+		 * página. O webhook account.updated e a ativação limpam a cópia guardada.
+		 */
+		$chave  = self::chave_estado_conta( $acct, self::teste() );
+		$cached = get_transient( $chave );
+		if ( is_array( $cached ) && isset( $cached['estado'] ) ) {
+			return $cached['estado'] ? $cached['estado'] : new \WP_Error( 'condu', (string) $cached['erro'] );
+		}
 		$res = self::request( 'GET', 'accounts/' . $acct, array(), '', 8 );
 		if ( is_wp_error( $res ) ) {
+			set_transient( $chave, array( 'estado' => array(), 'erro' => $res->get_error_message() ), MINUTE_IN_SECONDS );
 			return $res;
 		}
 		$caps = array();
 		foreach ( (array) ( $res['capabilities'] ?? array() ) as $nome => $estado ) {
 			$caps[ sanitize_key( (string) $nome ) ] = is_string( $estado ) ? $estado : '';
 		}
-		return array(
+		$estado = array(
 			'id'              => (string) ( $res['id'] ?? $acct ),
 			'charges_enabled' => ! empty( $res['charges_enabled'] ),
 			'payouts_enabled' => ! empty( $res['payouts_enabled'] ),
@@ -733,6 +747,24 @@ class Stripe {
 			'teste'           => '1' === (string) ( $res['metadata']['condu_teste'] ?? '' ),
 			'livemode'        => ! empty( $res['livemode'] ),
 		);
+		set_transient( $chave, array( 'estado' => $estado, 'erro' => '' ), 5 * MINUTE_IN_SECONDS );
+		return $estado;
+	}
+
+	/**
+	 * Apaga o estado guardado de uma conta ligada, nos dois modos, para o próximo
+	 * pedido o ler de novo ao Stripe.
+	 */
+	public static function esquecer_estado_conta( string $acct ): void {
+		if ( '' === $acct ) {
+			return;
+		}
+		delete_transient( self::chave_estado_conta( $acct, true ) );
+		delete_transient( self::chave_estado_conta( $acct, false ) );
+	}
+
+	private static function chave_estado_conta( string $acct, bool $teste ): string {
+		return 'condu_stripe_conta_' . md5( $acct . ( $teste ? '|teste' : '|producao' ) );
 	}
 
 	/**
