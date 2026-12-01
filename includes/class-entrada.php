@@ -20,8 +20,11 @@ class Entrada {
 	/** Comprimento mínimo da palavra-passe, igual ao do registo e do perfil. */
 	public const MIN_PASSWORD = 10;
 
-	/** Vistas públicas da área: mostram-se com ou sem sessão iniciada. */
-	public const VISTAS = array( 'recuperar', 'definir-palavra-passe' );
+	/**
+	 * Vistas públicas da área: mostram-se com ou sem sessão iniciada. A
+	 * confirmar-registo é a ligação do email do registo de empresa (Registos).
+	 */
+	public const VISTAS = array( 'recuperar', 'definir-palavra-passe', 'confirmar-registo' );
 
 	/** Mensagem única para credenciais erradas ou vazias. */
 	private const MSG_FALHOU = 'Email ou palavra-passe incorretos.';

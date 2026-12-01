@@ -16,7 +16,12 @@ class Emails {
 
 	public static function init(): void {}
 
-	public static function send( string $to, string $assunto, string $titulo, string $corpo, string $botao = '', string $url = '' ): bool {
+	/**
+	 * Envia uma mensagem com o modelo partials/email.
+	 *
+	 * @param string $rodape Texto do rodapé (por omissão, o das comunicações do condomínio).
+	 */
+	public static function send( string $to, string $assunto, string $titulo, string $corpo, string $botao = '', string $url = '', string $rodape = '' ): bool {
 		if ( ! is_email( $to ) ) {
 			return false;
 		}
@@ -27,6 +32,7 @@ class Emails {
 				'corpo'  => $corpo,
 				'botao'  => $botao,
 				'url'    => $url,
+				'rodape' => $rodape,
 			)
 		);
 		return (bool) wp_mail( $to, '[CONDU] ' . $assunto, $html, array( 'Content-Type: text/html; charset=UTF-8' ) );
@@ -48,6 +54,55 @@ class Emails {
 		// A ligação abre a vista do CONDU, não o ecrã do wp-login.php.
 		$url = Entrada::url_definir( (string) $key, $u->user_login );
 		return self::send( $u->user_email, 'Acesso à área do condómino', 'Bem-vindo ao CONDU', self::p( 'A empresa que administra o seu condomínio criou-lhe um acesso à área do condómino.', 'Defina a sua palavra-passe para consultar a conta corrente, pagar quotas, reportar ocorrências e ler os documentos do prédio. A ligação é válida durante 24 horas; depois, use «Esqueceu-se da palavra-passe?» na página de entrada.' ), 'Definir palavra-passe', $url );
+	}
+
+	/** Rodapé dos emails do registo de empresa, que não vêm de um condomínio. */
+	private const RODAPE_REGISTO = 'Recebe esta mensagem porque este endereço foi indicado no registo de uma empresa gestora no CONDU.';
+
+	/**
+	 * Ligação para confirmar o email antes de criar a conta da empresa (RN01).
+	 *
+	 * @param string $to      Email indicado no registo.
+	 * @param string $empresa Nome da empresa.
+	 * @param string $url     Ligação de confirmação (válida 24 horas, uso único).
+	 */
+	public static function confirmar_registo( string $to, string $empresa, string $url ): bool {
+		$corpo = self::p(
+			'Recebemos um pedido para criar no CONDU a conta da empresa ' . $empresa . ' com este endereço.',
+			'Para criar a conta e começar a experiência, abra a ligação abaixo, escolha a palavra-passe e confirme o registo. A ligação é válida durante 24 horas e só pode ser usada uma vez.',
+			'Se não fez este pedido, ignore esta mensagem. Sem confirmação, a conta não é criada e os dados são apagados.'
+		) . '<p style="font-size:13px;line-height:20px;color:#4E5A67">' . esc_html( 'Se o botão não funcionar, copie este endereço para o navegador:' ) . '<br><span style="word-break:break-all">' . esc_html( $url ) . '</span></p>';
+		return self::send( $to, 'Confirme o registo da empresa', 'Confirme o seu email', $corpo, 'Confirmar o registo', $url, self::RODAPE_REGISTO );
+	}
+
+	/**
+	 * Aviso a quem já tem conta e voltou a registar-se com o mesmo email. O ecrã
+	 * do registo mostra a mesma mensagem que num registo novo, para não revelar
+	 * que a conta existe (RN01).
+	 */
+	public static function registo_conta_existente( string $to ): bool {
+		$corpo = self::p( 'Recebemos um pedido para registar uma empresa gestora no CONDU com este endereço, mas já existe uma conta com ele. Não criámos nenhuma conta nova.' )
+			. '<p>' . esc_html( 'Para continuar, entre com este email e a palavra-passe da conta. Se não se lembra da palavra-passe, ' ) . '<a href="' . esc_url( Entrada::url_recuperar() ) . '" style="color:#1F4E79">' . esc_html( 'peça uma nova' ) . '</a>.</p>'
+			. self::p( 'Se não fez este pedido, ignore esta mensagem. A sua conta não foi alterada.' );
+		return self::send( $to, 'Pedido de registo com este email', 'Já tem uma conta no CONDU', $corpo, 'Entrar no CONDU', condu_url(), self::RODAPE_REGISTO );
+	}
+
+	/**
+	 * Ligação para definir a palavra-passe da conta de empresa ativada pelo
+	 * administrador sem confirmação do email (RN01). A conta é criada com uma
+	 * palavra-passe aleatória: só quem recebe este email a define.
+	 */
+	public static function acesso_empresa( int $user_id ): bool {
+		$u = get_userdata( $user_id );
+		if ( ! $u ) {
+			return false;
+		}
+		$key = get_password_reset_key( $u );
+		if ( is_wp_error( $key ) ) {
+			return false;
+		}
+		$url = Entrada::url_definir( (string) $key, $u->user_login );
+		return self::send( $u->user_email, 'Defina a palavra-passe da conta', 'A conta da empresa foi criada', self::p( 'A administração do CONDU criou a conta da empresa com este endereço.', 'Para entrar, defina a sua palavra-passe com a ligação abaixo. A ligação é válida durante 24 horas; depois, use «Esqueceu-se da palavra-passe?» na página de entrada.' ), 'Definir palavra-passe', $url, self::RODAPE_REGISTO );
 	}
 
 	public static function boas_vindas_empresa( int $empresa_id ): bool {

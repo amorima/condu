@@ -6,7 +6,7 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
-- Versão 0.4.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
+- Versão 0.5.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -53,7 +53,7 @@ grep -rn "RN14" includes templates
 
 ```mermaid
 stateDiagram-v2
-    [*] --> experiencia: registo (RN01)
+    [*] --> experiencia: registo e confirmação do email (RN01)
     experiencia --> ativa: subscreve
     experiencia --> consulta: passam 30 dias (RN02)
     consulta --> ativa: subscreve
@@ -61,11 +61,17 @@ stateDiagram-v2
     cancelada --> ativa: subscreve
 ```
 
-1. A empresa regista-se na página "Registo de empresa", com NIF, responsável e uma palavra-passe de pelo menos 10 caracteres. Não é preciso cartão. O formulário tem proteção contra registos automáticos: um envio feito em menos de 3 segundos é recusado, e cada endereço só cria 5 contas por hora. As ligações para a política de privacidade e para os termos aparecem na caixa de aceitação; a página dos termos escolhe-se em CONDU › Definições.
-2. Durante 30 dias está em **experiência** e pode fazer tudo. Um alerta no topo da área mostra quantos dias faltam.
-3. Se não subscrever, a tarefa diária passa a conta a **só consulta**: vê tudo, não altera nada. Isto inclui o mural, as mensagens e as notas nas ocorrências.
-4. Ao subscrever (mensal ou anual), passa a **ativa**. No protótipo, este passo não cobra nada.
-5. Ao cancelar, a conta volta a só consulta.
+1. A empresa regista-se na página "Registo de empresa", com o nome, o NIF, o responsável e o email. Não é preciso cartão nem palavra-passe nesta fase.
+   - O formulário tem proteção contra registos automáticos: um envio feito em menos de 3 segundos é recusado, cada endereço de rede faz no máximo 10 registos por hora e cada email recebe no máximo 3 ligações por hora.
+   - As ligações para a política de privacidade e para os termos aparecem na caixa de aceitação; a página dos termos escolhe-se em CONDU › Definições.
+2. A empresa recebe um email com uma ligação válida durante 24 horas. Ao abri-la, vê os dados indicados, escolhe uma palavra-passe de pelo menos 10 caracteres e carrega em «Confirmar e criar conta». A conta só é criada nesse momento.
+   - O ecrã depois do registo diz sempre o mesmo, exista ou não conta com o email. Quem já tem conta recebe um email com ligações para entrar e para recuperar a palavra-passe.
+   - Se o email não chegar (o servidor da faculdade pode não enviar correio), o administrador usa CONDU › Empresas › Registos por confirmar: «Reenviar email», «Ativar sem email» ou «Apagar». Com «Ativar sem email», a empresa recebe uma ligação para definir a palavra-passe, ou pede-a em «Esqueceu-se da palavra-passe?».
+   - Os registos não confirmados são apagados pela tarefa diária ao fim de 24 horas.
+3. Durante 30 dias está em **experiência** e pode fazer tudo. Um alerta no topo da área mostra quantos dias faltam.
+4. Se não subscrever, a tarefa diária passa a conta a **só consulta**: vê tudo, não altera nada. Isto inclui o mural, as mensagens e as notas nas ocorrências.
+5. Ao subscrever (mensal ou anual), passa a **ativa**. No protótipo, este passo não cobra nada.
+6. Ao cancelar, a conta volta a só consulta.
 
 Em qualquer estado, a empresa pode exportar os seus dados em CSV dentro de um ZIP. A exportação nunca fica bloqueada (RN02, RN04).
 
@@ -204,6 +210,10 @@ O condómino vê o estado das suas ocorrências e recebe um email quando o estad
 ### 8. Documentos e declaração de encargos
 
 - Os documentos (atas, contratos, apólices, orçamentos, recibos) ficam numa pasta privada, protegida por `.htaccess`. O download passa sempre pelo plugin, que confirma se quem pede pode ver o ficheiro (RN23).
+- **Documentos de cada condómino.** Os recibos, as declarações de encargos, as fotografias das ocorrências e os documentos que a empresa arquiva para uma fração ficam ligados ao condómino dessa fração, e só ele os vê.
+  - Quando a fração é vendida, o novo condómino começa sem esses documentos (vê só os gerais do prédio) e o anterior deixa de ver os seus.
+  - A empresa vê todos no separador Documentos do condomínio, com o nome do condómino de cada um, e exporta-os.
+  - Um documento arquivado para uma fração sem condómino fica só para a empresa, mesmo que a fração venha a ter condómino. Para o passar ao novo condómino, a empresa volta a arquivá-lo.
 - O condómino pode pedir a declaração de encargos da sua fração (art. 1424.º-A do Código Civil), por exemplo antes de uma venda.
   - O pedido tem um prazo de 10 dias (RN20).
   - A empresa emite a declaração a partir da conta corrente.
@@ -316,6 +326,7 @@ includes/            Uma classe por área (Condu\Quotas -> class-quotas.php)
   class-stripe.php   Checkout, Connect e webhook
   class-install.php  Esquema das tabelas, papéis e páginas
   class-entrada.php  Entrada, recuperação e definição da palavra-passe
+  class-registos.php Registos de empresa por confirmar
   functions.php      Auxiliares condu_* e componentes do design system
 templates/           Ecrãs da empresa, do condómino e partes comuns
 assets/              CSS do design system, JS sem dependências, fontes locais

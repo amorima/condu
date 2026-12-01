@@ -14,6 +14,7 @@ class Install {
 	public static function activate(): void {
 		self::tables();
 		self::migrar_anexos_ocorrencias();
+		self::migrar_documentos_condomino();
 		self::roles();
 		self::pages();
 		self::private_dir();
@@ -31,9 +32,74 @@ class Install {
 		if ( get_option( 'condu_db_version' ) !== CONDU_DB_VERSION ) {
 			self::tables();
 			self::migrar_anexos_ocorrencias();
+			self::migrar_documentos_condomino();
 			self::roles();
 			update_option( 'condu_db_version', CONDU_DB_VERSION );
 		}
+	}
+
+	/**
+	 * Documentos de frações guardados antes da 0.5.0, ligados só à fração: liga
+	 * cada um ao registo de condómino a que pertence (RN08, RN20, RN23), para o
+	 * comprador de uma fração não abrir os recibos e anexos do vendedor.
+	 *
+	 * - Declarações de encargos: o registo de quem a pediu.
+	 * - Restantes documentos da fração, por esta ordem:
+	 *   1. o registo cujo período (desde/ate) inclui a data do documento; se
+	 *      houver dois (o dia da venda), o da conta que enviou o documento e,
+	 *      sem essa pista, o mais antigo, para os dados do vendedor não
+	 *      passarem ao comprador;
+	 *   2. o registo mais recente que começou antes ou no dia do documento;
+	 *   3. o condómino atual da fração.
+	 * Uma fração que nunca teve condómino deixa o documento com 0: só a empresa
+	 * o abre.
+	 *
+	 * Corre uma só vez (opção condu_docs_condomino), em SQL e por intervalos de
+	 * id, sem carregar linhas para memória (128 MB e 30 s). Só toca em linhas
+	 * com condomino_id = 0, por isso repeti-la não muda o que já foi ligado.
+	 */
+	public static function migrar_documentos_condomino(): void {
+		global $wpdb;
+		if ( get_option( 'condu_docs_condomino' ) ) {
+			return;
+		}
+		$d  = condu_table( 'documentos' );
+		$dc = condu_table( 'declaracoes' );
+		$r  = condu_table( 'condominos' );
+
+		// Declarações: o registo da conta que pediu (o que cobre a data do pedido
+		// e, sem esse, o mais recente dessa conta na fração); sem conta, a data.
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			"UPDATE {$dc} x SET x.condomino_id = COALESCE(
+				( SELECT c.id FROM {$r} c WHERE c.fracao_id = x.fracao_id AND x.pedido_por > 0 AND c.user_id = x.pedido_por ORDER BY ( ( c.desde IS NULL OR c.desde <= DATE( x.pedido_em ) ) AND ( c.ate IS NULL OR c.ate >= DATE( x.pedido_em ) ) ) DESC, c.id DESC LIMIT 1 ),
+				( SELECT c.id FROM {$r} c WHERE c.fracao_id = x.fracao_id AND ( c.desde IS NULL OR c.desde <= DATE( x.pedido_em ) ) AND ( c.ate IS NULL OR c.ate >= DATE( x.pedido_em ) ) ORDER BY c.id ASC LIMIT 1 ),
+				0 )
+			WHERE x.condomino_id = 0" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		);
+		// O documento de cada declaração emitida segue a declaração.
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			"UPDATE {$d} o INNER JOIN {$dc} x ON x.documento_id = o.id AND x.fracao_id = o.fracao_id
+			SET o.condomino_id = x.condomino_id
+			WHERE o.condomino_id = 0 AND o.fracao_id > 0 AND x.condomino_id > 0" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		);
+
+		$max   = (int) $wpdb->get_var( "SELECT MAX(id) FROM {$d} WHERE fracao_id > 0 AND condomino_id = 0" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$bloco = 2000;
+		for ( $de = 0; $de < $max; $de += $bloco ) {
+			$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->prepare(
+					"UPDATE {$d} o SET o.condomino_id = COALESCE(
+						( SELECT c.id FROM {$r} c WHERE c.fracao_id = o.fracao_id AND ( c.desde IS NULL OR c.desde <= DATE( o.criado_em ) ) AND ( c.ate IS NULL OR c.ate >= DATE( o.criado_em ) ) ORDER BY ( c.user_id > 0 AND c.user_id = o.enviado_por ) DESC, c.id ASC LIMIT 1 ),
+						( SELECT c.id FROM {$r} c WHERE c.fracao_id = o.fracao_id AND ( c.desde IS NULL OR c.desde <= DATE( o.criado_em ) ) ORDER BY c.desde DESC, c.id DESC LIMIT 1 ),
+						( SELECT c.id FROM {$r} c WHERE c.fracao_id = o.fracao_id AND c.ativo = 1 ORDER BY c.id DESC LIMIT 1 ),
+						0 )
+					WHERE o.fracao_id > 0 AND o.condomino_id = 0 AND o.id > %d AND o.id <= %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$de,
+					$de + $bloco
+				)
+			);
+		}
+		update_option( 'condu_docs_condomino', 1, false );
 	}
 
 	/**
@@ -298,15 +364,18 @@ class Install {
 				visivel tinyint(1) NOT NULL DEFAULT 1,
 				enviado_por bigint(20) unsigned NOT NULL DEFAULT 0,
 				ocorrencia_id bigint(20) unsigned NOT NULL DEFAULT 0,
+				condomino_id bigint(20) unsigned NOT NULL DEFAULT 0,
 				criado_em datetime NOT NULL,
 				PRIMARY KEY  (id),
 				KEY condominio_id (condominio_id),
-				KEY ocorrencia_id (ocorrencia_id)
+				KEY ocorrencia_id (ocorrencia_id),
+				KEY condomino_id (condomino_id)
 			) $c;",
 			"CREATE TABLE {$t('declaracoes')} (
 				id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 				fracao_id bigint(20) unsigned NOT NULL,
 				condominio_id bigint(20) unsigned NOT NULL,
+				condomino_id bigint(20) unsigned NOT NULL DEFAULT 0,
 				pedido_por bigint(20) unsigned NOT NULL DEFAULT 0,
 				pedido_em datetime NOT NULL,
 				prazo date NOT NULL,
@@ -314,7 +383,8 @@ class Install {
 				documento_id bigint(20) unsigned NOT NULL DEFAULT 0,
 				emitida_em datetime NULL,
 				PRIMARY KEY  (id),
-				KEY condominio_id (condominio_id)
+				KEY condominio_id (condominio_id),
+				KEY fracao_id (fracao_id)
 			) $c;",
 			"CREATE TABLE {$t('mural')} (
 				id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -387,6 +457,24 @@ class Install {
 				criado_em datetime NOT NULL,
 				PRIMARY KEY  (id),
 				KEY condominio_id (condominio_id)
+			) $c;",
+			// Registos de empresa por confirmar (RN01). Do token da ligação só se
+			// guarda o HMAC (token_hash). A palavra-passe escolhe-se na confirmação
+			// e nunca passa por esta tabela.
+			"CREATE TABLE {$t('registos_pendentes')} (
+				id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+				token_hash char(64) NOT NULL,
+				email varchar(190) NOT NULL,
+				dados text NOT NULL,
+				ip_hash char(64) NOT NULL DEFAULT '',
+				criado_em datetime NOT NULL,
+				expira_em datetime NOT NULL,
+				enviado_em datetime NOT NULL,
+				envios smallint(5) unsigned NOT NULL DEFAULT 1,
+				PRIMARY KEY  (id),
+				UNIQUE KEY token_hash (token_hash),
+				UNIQUE KEY email (email),
+				KEY expira_em (expira_em)
 			) $c;",
 		);
 	}

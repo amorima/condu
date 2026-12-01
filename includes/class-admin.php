@@ -15,6 +15,7 @@ class Admin {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_post_condu_admin_definicoes', array( __CLASS__, 'guardar' ) );
 		add_action( 'admin_post_condu_admin_empresa', array( __CLASS__, 'empresa' ) );
+		add_action( 'admin_post_condu_admin_registo', array( __CLASS__, 'registo' ) );
 		add_action( 'admin_post_condu_admin_diario', array( __CLASS__, 'diario' ) );
 		add_action( 'admin_post_condu_admin_stripe_testar', array( __CLASS__, 'stripe_testar' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
@@ -89,6 +90,42 @@ class Admin {
 		exit;
 	}
 
+	/**
+	 * Ações sobre um registo de empresa por confirmar (RN01): reenviar o email
+	 * com uma ligação nova, ativar sem email (quando o servidor não envia
+	 * correio) ou apagar. O resultado fica num transiente do administrador.
+	 */
+	public static function registo(): void {
+		$id = isset( $_POST['registo'] ) ? absint( $_POST['registo'] ) : 0;
+		self::check( 'condu_admin_registo_' . $id );
+		$op  = isset( $_POST['operacao'] ) ? sanitize_key( $_POST['operacao'] ) : '';
+		$res = array( 'error', 'Operação desconhecida.' );
+		if ( 'reenviar' === $op ) {
+			$r   = Registos::reenviar( $id );
+			$res = is_wp_error( $r ) ? array( 'error', $r->get_error_message() ) : array( 'success', 'Email de confirmação reenviado com uma ligação nova, válida durante 24 horas. A ligação anterior deixou de valer.' );
+		} elseif ( 'ativar' === $op ) {
+			$r = Registos::ativar( $id );
+			if ( is_wp_error( $r ) ) {
+				$res = array( 'error', 'condu_conta' === $r->get_error_code() ? 'Este email já tem conta no CONDU. O registo por confirmar foi apagado.' : $r->get_error_message() );
+			} else {
+				// A conta fica com uma palavra-passe aleatória (Registos::ativar()):
+				// só quem recebe o email da empresa a define (RN01).
+				$e    = Db::get( 'empresas', (int) $r );
+				$nome = $e ? $e->nome . ' (' . $e->email . ')' : 'empresa #' . (int) $r;
+				if ( $e && Emails::acesso_empresa( (int) $e->owner_user_id ) ) {
+					$res = array( 'success', 'Conta criada sem confirmação do email: ' . $nome . ', em experiência. Enviámos para o email da empresa uma ligação para definir a palavra-passe.' );
+				} else {
+					$res = array( 'warning', 'Conta criada sem confirmação do email: ' . $nome . ', em experiência, mas o servidor não enviou a ligação para definir a palavra-passe. O responsável pode pedi-la mais tarde em «Recuperar a palavra-passe», ou pode defini-la em Utilizadores e comunicá-la por outra via.' );
+				}
+			}
+		} elseif ( 'apagar' === $op ) {
+			$res = Registos::apagar( $id ) ? array( 'success', 'Registo por confirmar apagado. A ligação enviada deixou de valer.' ) : array( 'error', 'Não foi possível apagar o registo.' );
+		}
+		set_transient( 'condu_admin_registo_' . get_current_user_id(), $res, 5 * MINUTE_IN_SECONDS );
+		wp_safe_redirect( admin_url( 'admin.php?page=condu-empresas&registo=1#condu-registos' ) );
+		exit;
+	}
+
 	public static function diario(): void {
 		self::check( 'condu_admin_diario' );
 		$r = Quotas::diario();
@@ -126,6 +163,7 @@ class Admin {
 					'atraso'    => 'Quotas marcadas em atraso',
 					'alertas'   => 'Alertas de dívida perto dos 90 dias',
 					'ignorados' => 'Condomínios ignorados (empresa em consulta ou cancelada)',
+					'registos'  => 'Registos de empresa por confirmar apagados (ligação expirada)',
 					'stripe'    => 'Pagamentos online atualizados pelo Stripe',
 				);
 				echo '<div class="notice notice-info"><p>Tarefas diárias executadas.</p><ul>';
@@ -224,7 +262,7 @@ class Admin {
 
 		self::guia_stripe();
 
-		echo '<h2>Tarefas diárias</h2><p>Correm uma vez por dia: aplicar mudanças de canal, emitir quotas do mês, marcar atrasos, enviar lembretes, avisar dívidas perto dos 90 dias, faturar o mês anterior e terminar experiências. A emissão, os lembretes e os alertas só correm nos condomínios de empresas em experiência ou ativas.</p>';
+		echo '<h2>Tarefas diárias</h2><p>Correm uma vez por dia: aplicar mudanças de canal, emitir quotas do mês, marcar atrasos, enviar lembretes, avisar dívidas perto dos 90 dias, faturar o mês anterior, terminar experiências e apagar os registos de empresa por confirmar com a ligação expirada. A emissão, os lembretes e os alertas só correm nos condomínios de empresas em experiência ou ativas.</p>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		wp_nonce_field( 'condu_admin_diario' );
 		echo '<input type="hidden" name="action" value="condu_admin_diario">';
@@ -282,7 +320,52 @@ class Admin {
 			}
 			echo '</select><button class="button">Alterar</button></form></td></tr>';
 		}
-		echo '</tbody></table></div>';
+		echo '</tbody></table>';
+		self::registos_pendentes();
+		echo '</div>';
+	}
+
+	/**
+	 * Registos de empresa por confirmar (RN01). Sem SMTP, o mail() do servidor
+	 * pode não entregar a ligação de confirmação: daqui o administrador reenvia,
+	 * ativa sem email ou apaga.
+	 */
+	private static function registos_pendentes(): void {
+		echo '<h2 id="condu-registos">Registos por confirmar</h2>';
+		if ( isset( $_GET['registo'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$k   = 'condu_admin_registo_' . get_current_user_id();
+			$res = get_transient( $k );
+			delete_transient( $k );
+			if ( is_array( $res ) && 2 === count( $res ) ) {
+				echo '<div class="notice notice-' . esc_attr( in_array( $res[0], array( 'success', 'warning' ), true ) ? $res[0] : 'error' ) . '"><p>' . esc_html( (string) $res[1] ) . '</p></div>';
+			}
+		}
+		echo '<p>Empresas que preencheram o registo mas ainda não abriram a ligação de confirmação enviada por email. A ligação vale 24 horas; a tarefa diária apaga os registos expirados. Se o servidor não enviar correio, use «Ativar sem email» depois de confirmar por outra via que o email pertence à empresa. A conta ativada assim não fica com nenhuma palavra-passe escolhida no registo: o responsável define-a com a ligação enviada para o email da empresa ou em «Recuperar a palavra-passe».</p>';
+		echo '<table class="widefat striped"><thead><tr><th>Email</th><th>Empresa</th><th>NIF</th><th>Criado em</th><th>Expira em</th><th>Envios</th><th><span class="screen-reader-text">Ações</span></th></tr></thead><tbody>';
+		$rows = Registos::pendentes();
+		if ( ! $rows ) {
+			echo '<tr><td colspan="7">Não há registos por confirmar.</td></tr>';
+		}
+		$agora = condu_now();
+		foreach ( $rows as $p ) {
+			$d        = Registos::dados( $p );
+			$expirado = (string) $p->expira_em <= $agora;
+			echo '<tr><td>' . esc_html( $d['email'] ) . '</td><td><strong>' . esc_html( $d['nome'] ) . '</strong><br><span class="description">' . esc_html( $d['responsavel'] ) . '</span></td><td>' . esc_html( $d['nif'] ) . '</td><td>' . esc_html( condu_date( $p->criado_em, true ) ) . '</td><td>' . esc_html( condu_date( $p->expira_em, true ) ) . ( $expirado ? ' <span class="description">(expirado)</span>' : '' ) . '</td><td>' . (int) $p->envios . '</td><td>';
+			$ops = array(
+				'reenviar' => array( 'Reenviar email', 'button', '' ),
+				'ativar'   => array( 'Ativar sem email', 'button', 'Criar a conta desta empresa sem confirmação do email?' ),
+				'apagar'   => array( 'Apagar', 'button-link-delete', 'Apagar este registo por confirmar? A ligação enviada deixa de valer.' ),
+			);
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">';
+			wp_nonce_field( 'condu_admin_registo_' . (int) $p->id );
+			echo '<input type="hidden" name="action" value="condu_admin_registo"><input type="hidden" name="registo" value="' . (int) $p->id . '">';
+			foreach ( $ops as $op => $o ) {
+				$conf = $o[2] ? ' onclick="return window.confirm(' . esc_attr( wp_json_encode( $o[2] ) ) . ');"' : '';
+				echo '<button type="submit" name="operacao" value="' . esc_attr( $op ) . '" class="' . esc_attr( 'button' === $o[1] ? 'button' : 'button ' . $o[1] ) . '"' . $conf . '>' . esc_html( $o[0] ) . '</button>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			}
+			echo '</form></td></tr>';
+		}
+		echo '</tbody></table>';
 	}
 
 	public static function page_faturacao(): void {

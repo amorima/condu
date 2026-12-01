@@ -30,7 +30,7 @@ uninstall.php             Só apaga tabelas se CONDU_REMOVER_DADOS for true no w
 includes/
   functions.php           Auxiliares globais condu_* e componentes do design system
   class-plugin.php        Arranque: inicializa as classes, bloqueia o wp-admin a não editores
-  class-install.php       Esquema (22 tabelas), papéis, páginas, pasta privada
+  class-install.php       Esquema (23 tabelas), papéis, páginas, pasta privada
   class-db.php            Acesso simples às tabelas (insert, update, get, where, first, count, log)
   class-access.php        Permissões: empresa do utilizador, pode_gerir, pode_escrever, pode_ver
   class-actions.php       Todos os formulários do frontend via admin-post.php
@@ -47,6 +47,8 @@ includes/
   class-export.php        Exportação CSV em ZIP
   class-frontend.php      Shortcodes, recursos, tabelas e componentes de interface
   class-perfil.php        Imagem de perfil (envio, recorte, remoção) e filtro de get_avatar()
+  class-entrada.php       Entrada falhada, recuperação e definição da palavra-passe
+  class-registos.php      Registos de empresa por confirmar (pedido, ligação, confirmação, wp-admin, limpeza)
   class-admin.php         Páginas do wp-admin
 templates/
   login.php, registo.php, simulador.php
@@ -98,7 +100,7 @@ assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas
   1. aplica as mudanças de canal;
   2. emite as quotas do mês;
   3. marca os atrasos e envia os alertas de 90 dias;
-  4. fatura o mês anterior e trata do fim das experiências;
+  4. fatura o mês anterior, trata do fim das experiências e apaga os registos de empresa por confirmar expirados (`Registos::limpar_expirados`);
   5. verifica no Stripe os pagamentos pendentes dos últimos 14 dias (`Quotas::verificar_pagamentos_stripe`, `LIMIT 50`, até 15 s). Fica em último lugar para um Stripe lento não travar o resto.
 
   Pode correr-se à mão em CONDU › Definições, no wp-admin.
@@ -111,7 +113,17 @@ assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas
 
   A imagem de perfil fica em `wp-content/uploads/condu-avatares/` (pasta pública, nome aleatório, recortada a 256 × 256 por `Perfil::enviar_avatar()`) e na meta de utilizador `condu_avatar` = `array( 'url' => …, 'file' => 'condu-avatares/<nome>' )`. JPG, PNG ou WebP até `Perfil::limite()` (2 MB ou menos, se o servidor aceitar menos). `condu_avatar_utilizador()` e `get_avatar()` (filtro `pre_get_avatar_data`) usam essa imagem; sem ela aparecem as iniciais, sem Gravatar. Ao apagar o utilizador, o ficheiro também é apagado. No JS, `data-formatos` num campo de ficheiro substitui a lista de formatos da validação geral de `data-maxbytes`.
 - **Pedidos acima do `post_max_size`**: o PHP descarta o formulário inteiro e o `admin-post.php` chama o gancho genérico `admin_post`; `Actions::pedido_grande()` regressa à página anterior com uma mensagem em vez de uma página em branco.
-- **Segurança**: sanitiza tudo com os auxiliares `Actions::str/text/int/num/bool/file`, escapa à saída (`esc_html`, `esc_attr`, `esc_url`), usa `$wpdb->prepare`. Os `// phpcs:ignore` existentes marcam pontos já revistos; não acrescentes mais sem razão.
+- **Registo de empresa** (RN01): `Actions::a_registo_empresa` valida com `Empresas::validar()` e chama `Registos::pedir()`, que não cria conta nem recebe palavra-passe.
+  - Guarda uma linha em `{prefix}condu_registos_pendentes` (uma por email; do token só o HMAC com `wp_salt('auth')`; 24 horas) e envia `Emails::confirmar_registo()`. Se o email já tem conta, envia `Emails::registo_conta_existente()`. O ecrã é sempre o mesmo (`Frontend::registo` com `condu_enviado`).
+  - A ligação `vista=confirmar-registo&chave=…` (em `Entrada::VISTAS`, sem cache, `Referrer-Policy: no-referrer`) mostra os dados e pede a palavra-passe; abri-la não cria nada. A ação pública `registo_confirmar` chama `Registos::confirmar( $chave, $pass, $confirmar )`, que apaga o pendente de forma atómica e chama `Empresas::criar( $dados, wp_hash_password( $pass ) )`.
+  - Limites: 10 por hora por IP e 3 por hora por email (`excede_limite/contar_limite` com `$quem`).
+  - wp-admin: CONDU › Empresas › Registos por confirmar (`Admin::registo`, nonce `condu_admin_registo_<id>`). «Ativar sem email» usa uma palavra-passe aleatória e envia `Emails::acesso_empresa()`.
+- **Documentos de cada condómino** (RN08, RN20, RN23): os documentos de uma fração têm `condomino_id` (registo da tabela `condominos`).
+  - `Documentos::registar/upload( …, $condomino_id = -1 )`: -1 é o condómino atual; sem fração fica 0. `Documentos::condomino_para( $fracao, array( $user_ids ) )` escolhe o registo de quem envia.
+  - Para quem não gere, `pode_abrir()` e `lista()` exigem que `condomino_id` seja um registo ativo do utilizador nessa fração (`Access::registos_no_condominio()`), também na ficha da ocorrência. Um documento de fração com `condomino_id = 0` só a empresa o vê.
+  - `Quotas::recibos( $ids, $condominos )` filtra a ligação «Recibo» na área do condómino. As declarações têm `condomino_id` (quem pediu) e `Documentos::declaracao_pendente( $fracao, $condomino )`.
+  - A migração `Install::migrar_documentos_condomino()` corre uma só vez (opção `condu_docs_condomino`).
+- **Segurança**: sanitiza tudo com os auxiliares `Actions::str/text/int/num/bool/file`, escapa à saída (`esc_html`, `esc_attr`, `esc_url`), usa `$wpdb->prepare`. Os `// phpcs:ignore` existentes marcam pontos já revistos; não acrescentes mais sem razão. As ações de `Actions::PUBLICAS` passam por `Actions::mesma_origem()` em `dispatch()` (com `Sec-Fetch-Site` só aceita `same-origin` e `none`; sem ele recusa um Origin de outro anfitrião; aceita `Origin: null` por causa das páginas `no-referrer`). Não acrescentes ações que iniciem sessão fora de `PUBLICAS`.
 - **Estilo de código**: WordPress Coding Standards (tabs, espaços dentro de parênteses, `array()`), PHP 8.0 no mínimo, tipos nos parâmetros e retornos.
 
 ## Regras de negócio
@@ -218,17 +230,25 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
    - O MCC 6513 usado na conta de teste está por validar.
    - As quotas pagas antes da 0.4.0 não têm recibo, e os reembolsos no Stripe não anulam o recibo.
 
-7. **Por decidir com o grupo (revisão da 0.4.0).**
-   - O registo ainda deixa perceber se um email já tem conta (mensagem própria nesse caso). Opções: contar essas recusas num limite por IP ou confirmar o email antes de criar a conta.
-   - Os recibos e os anexos de ocorrências ficam ligados à fração. Depois de uma venda, o novo condómino abre os do anterior, com o NIF dele. Opção: ligar o documento ao condómino e filtrar em `Documentos::pode_abrir()`.
-   - O responsável de prédio comenta ocorrências das partes comuns, mas não abre os anexos enviados por outros; qualquer condómino lê a descrição e as notas públicas de ocorrências de outras frações (RN23).
-   - Uma linha do CSV com a designação de uma fração desativada cria uma fração nova; depois, reativar a antiga é recusado.
-   - Os limites por IP do registo (5 por hora) e da recuperação (10 por hora) são partilhados por quem está atrás do NAT da faculdade.
+7. **Decisões do grupo depois da revisão da 0.4.0.**
+   - Resolvido na 0.5.0: o registo deixava perceber se um email já tinha conta. Agora confirma-se o email antes de criar a conta (ver Registo de empresa).
+   - Resolvido na 0.5.0: depois de uma venda, o novo condómino abria os recibos e anexos do anterior. Os documentos ficam ligados ao condómino (ver Documentos de cada condómino).
+   - **Aceite pelo grupo, fica como está:** o responsável de prédio comenta ocorrências das partes comuns, mas não abre os anexos enviados por outros; qualquer condómino lê a descrição e as notas públicas de ocorrências de outras frações (RN23).
+   - **Aceite pelo grupo, fica como está:** uma linha do CSV com a designação de uma fração desativada cria uma fração nova; depois, reativar a antiga é recusado.
+   - **Aceite pelo grupo, fica como está:** os limites por IP do registo (10 por hora) e da recuperação (10 por hora) são partilhados por quem está atrás do NAT da faculdade.
+
+8. **Em aberto depois da 0.5.0.**
+   - `Actions::mesma_origem()` não distingue os outros sítios do mesmo anfitrião (`trabalhos.esmad.ipp.pt`) e aceita `Origin: null` sem `Sec-Fetch-Site` (navegadores antigos). Falta uma cookie aleatória ligada aos formulários públicos (double-submit). Confirmar também que nenhum proxy da faculdade retira esses cabeçalhos.
+   - Coproprietários: se uma fração tiver mais de um registo de condómino ativo, cada documento fica só com um. Hoje o frontend não permite um segundo registo.
+   - O responsável de prédio que junta um anexo a uma ocorrência de uma fração que não é dele deixa de o abrir (o anexo fica com o condómino da fração).
+   - O comprador de uma fração vê na conta corrente as quotas antigas da fração (mês, valor, estado), sem os recibos.
+   - Os documentos migrados de uma fração que nunca teve condómino, e os arquivados para uma fração sem condómino, ficam só para a empresa mesmo depois de a fração ter condómino.
+   - Na migração, um recibo emitido no próprio dia da venda fica com o vendedor (desempate pelo registo mais antigo); só a empresa o vê. Não há fuga de dados, mas o comprador não o vê.
 
 ## Como testar
 
 1. No wp-admin, em CONDU › Definições, confirma o modo de teste do Stripe e as chaves de teste.
-2. Numa janela anónima, abre a página "Registo de empresa" e cria uma empresa (palavra-passe com 10 ou mais caracteres). Fica em experiência durante 30 dias.
+2. Numa janela anónima, abre a página "Registo de empresa" e regista uma empresa. Abre a ligação do email, escolhe a palavra-passe (10 ou mais caracteres) e confirma. Sem correio no servidor, usa «Ativar sem email» em CONDU › Empresas › Registos por confirmar e define a palavra-passe pela ligação enviada ou em «Esqueceu-se da palavra-passe?». Fica em experiência durante 30 dias.
 3. Na área CONDU, cria um condomínio (fundo de reserva de pelo menos 10 %), acrescenta frações à mão ou por CSV (`designação; permilagem; nome; email; telefone; NIF`, até 1 MB) e emite as quotas do mês.
 4. Para testar a área do condómino, associa um email a uma fração com convite e entra com essa conta noutra janela.
 5. Para pagamentos online, segue o guia de CONDU › Definições (ou do README):
@@ -244,6 +264,10 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
    - regista um pagamento manual: o recibo aparece na lista de quotas e em Documentos; depois anula-o;
    - numa janela anónima, entra com a palavra-passe errada: volta à área com o email preenchido; experimenta «Esqueceu-se da palavra-passe?»;
    - envia o registo em menos de 3 segundos: tem de ser recusado.
+9. Desde a 0.5.0:
+   - regista uma empresa com um email que já tem conta: o ecrã é igual ao de um email novo e chega um email a dizer que a conta existe;
+   - abre a ligação de confirmação sem carregar no botão: não pode ser criada nenhuma conta;
+   - regista a venda de uma fração com recibos e anexos e confirma, com as contas do vendedor e do comprador, que nenhum vê os documentos do outro e que a empresa vê todos.
 
 Não existe ambiente local configurado. Se for preciso, propõe um (por exemplo, wp-env ou LocalWP) **instalado numa subpasta**, para reproduzir o problema dos URLs.
 

@@ -35,12 +35,19 @@ class Actions {
 
 	/**
 	 * Ações públicas, também sem sessão iniciada (admin_post_nopriv): registo
-	 * da empresa, pedido de recuperação e definição da palavra-passe.
+	 * da empresa e confirmação do email, pedido de recuperação e definição da
+	 * palavra-passe.
 	 */
-	private const PUBLICAS = array( 'registo_empresa', 'recuperar_password', 'definir_password' );
+	private const PUBLICAS = array( 'registo_empresa', 'registo_confirmar', 'recuperar_password', 'definir_password' );
 
-	/** Registos de empresa por hora a partir do mesmo endereço IP (RN01). */
-	private const LIMITE_REGISTOS = 5;
+	/**
+	 * Registos de empresa validados por hora a partir do mesmo endereço IP
+	 * (RN01). Cada um envia um email (confirmação ou aviso de conta existente).
+	 */
+	private const LIMITE_REGISTOS = 10;
+
+	/** Emails do registo por hora para o mesmo endereço, contra o envio em massa a terceiros. */
+	private const LIMITE_REGISTOS_EMAIL = 3;
 
 	/** Pedidos de recuperação da palavra-passe por hora e endereço IP. */
 	private const LIMITE_RECUPERAR = 10;
@@ -84,7 +91,14 @@ class Actions {
 		if ( ! isset( $_POST['_condu_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_condu_nonce'] ) ), $action ) ) {
 			self::back( 'A sessão do formulário expirou. Tente de novo.', 'erro' );
 		}
-		if ( ! in_array( $name, self::PUBLICAS, true ) && ! is_user_logged_in() ) {
+		if ( in_array( $name, self::PUBLICAS, true ) ) {
+			// Sem sessão, o nonce é igual para todos os visitantes: não trava um
+			// formulário de outro sítio que inicie aqui uma sessão (por exemplo,
+			// a confirmação de um registo do atacante). Recusa-se a origem alheia.
+			if ( ! self::mesma_origem() ) {
+				self::back( 'Não foi possível validar o pedido. Abra a página de novo e tente outra vez.', 'erro' );
+			}
+		} elseif ( ! is_user_logged_in() ) {
 			Access::deny();
 		}
 		if ( in_array( $name, self::GESTAO, true ) ) {
@@ -100,6 +114,31 @@ class Actions {
 		}
 		call_user_func( array( __CLASS__, 'a_' . $name ) );
 		self::back( 'Guardado.' );
+	}
+
+	/**
+	 * Diz se o pedido veio de uma página deste sítio.
+	 *
+	 * - Com Sec-Fetch-Site (navegadores atuais, que a página não consegue
+	 *   alterar), só aceita same-origin e none.
+	 * - Sem ele, recusa um Origin de outro anfitrião. Aceita Origin: null e a
+	 *   falta de Origin: as páginas com chave no endereço (confirmar-registo,
+	 *   definir-palavra-passe) enviam Referrer-Policy: no-referrer, e com essa
+	 *   política os navegadores mandam Origin: null mesmo num formulário do
+	 *   próprio sítio.
+	 */
+	private static function mesma_origem(): bool {
+		$sfs = isset( $_SERVER['HTTP_SEC_FETCH_SITE'] ) ? sanitize_key( wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ) ) : '';
+		if ( '' !== $sfs ) {
+			return in_array( $sfs, array( 'same-origin', 'none' ), true );
+		}
+		$origem = isset( $_SERVER['HTTP_ORIGIN'] ) ? trim( sanitize_text_field( wp_unslash( $_SERVER['HTTP_ORIGIN'] ) ) ) : '';
+		if ( '' === $origem || 'null' === $origem ) {
+			return true;
+		}
+		$o    = wp_parse_url( $origem );
+		$site = wp_parse_url( home_url() );
+		return is_array( $o ) && ! empty( $o['host'] ) && strtolower( (string) $o['host'] ) === strtolower( (string) ( $site['host'] ?? '' ) );
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -323,28 +362,31 @@ class Actions {
 	 * Endereço IP do pedido (REMOTE_ADDR, sem confiar em cabeçalhos de proxy),
 	 * ou texto vazio quando não é um IP válido.
 	 */
-	private static function ip(): string {
+	public static function ip(): string {
 		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
 		return false !== filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '';
 	}
 
-	/** Nome do transiente que conta os pedidos de um tipo a partir deste IP. */
-	private static function chave_limite( string $tipo ): string {
-		return 'condu_lim_' . $tipo . '_' . substr( wp_hash( self::ip() ), 0, 20 );
+	/**
+	 * Nome do transiente que conta os pedidos de um tipo a partir deste IP ou,
+	 * com $quem, de outra origem (por exemplo, um email).
+	 */
+	private static function chave_limite( string $tipo, ?string $quem = null ): string {
+		return 'condu_lim_' . $tipo . '_' . substr( wp_hash( null === $quem ? self::ip() : $quem ), 0, 20 );
 	}
 
-	/** Diz se este IP já chegou ao limite de pedidos do tipo na última hora. */
-	private static function excede_limite( string $tipo, int $max ): bool {
-		$d = get_transient( self::chave_limite( $tipo ) );
+	/** Diz se este IP (ou $quem) já chegou ao limite de pedidos do tipo na última hora. */
+	private static function excede_limite( string $tipo, int $max, ?string $quem = null ): bool {
+		$d = get_transient( self::chave_limite( $tipo, $quem ) );
 		return is_array( $d ) && (int) ( $d['n'] ?? 0 ) >= $max;
 	}
 
 	/**
-	 * Conta mais um pedido do tipo para este IP. A janela de uma hora começa no
-	 * primeiro pedido e não se prolonga com os seguintes.
+	 * Conta mais um pedido do tipo para este IP (ou $quem). A janela de uma hora
+	 * começa no primeiro pedido e não se prolonga com os seguintes.
 	 */
-	private static function contar_limite( string $tipo ): void {
-		$k = self::chave_limite( $tipo );
+	private static function contar_limite( string $tipo, ?string $quem = null ): void {
+		$k = self::chave_limite( $tipo, $quem );
 		$d = get_transient( $k );
 		$t = time();
 		if ( ! is_array( $d ) || (int) ( $d['desde'] ?? 0 ) + HOUR_IN_SECONDS <= $t ) {
@@ -385,9 +427,16 @@ class Actions {
 		return $idade >= self::REGISTO_MIN_SEGUNDOS && $idade <= 2 * DAY_IN_SECONDS;
 	}
 
+	/**
+	 * Registo da empresa (RN01). Valida os dados, mas não cria a conta: guarda
+	 * um registo por confirmar e envia a ligação de confirmação (ver Registos).
+	 * A resposta é sempre o mesmo ecrã, exista ou não conta com o email, e
+	 * também quando o limite por email não deixa enviar nada. Os erros de
+	 * formato continuam a assinalar o campo.
+	 */
 	private static function a_registo_empresa(): void {
-		// RN01: proteção contra registos automáticos, com mensagens que não
-		// explicam o que falhou.
+		// Proteção contra registos automáticos, com mensagens que não explicam o
+		// que falhou.
 		if ( ! self::registo_humano() ) {
 			self::back( 'Não foi possível concluir o registo. Confirme os dados e tente de novo.', 'erro' );
 		}
@@ -397,25 +446,63 @@ class Actions {
 		if ( ! self::bool( 'termos' ) ) {
 			self::back( 'Aceite os termos e a política de privacidade para continuar.', 'erro', '', 'termos' );
 		}
-		$r = Empresas::registar(
+		// Sem palavra-passe: escolhe-a quem abre a ligação do email, para que
+		// um registo enviado por outra pessoa não lhe dê acesso à conta.
+		$d = Empresas::validar(
 			array(
 				'nome'        => self::str( 'nome' ),
 				'nif'         => self::str( 'nif' ),
 				'email'       => self::str( 'email' ),
 				'telefone'    => self::str( 'telefone' ),
 				'responsavel' => self::str( 'responsavel' ),
-				'password'    => isset( $_POST['password'] ) ? (string) wp_unslash( $_POST['password'] ) : '', // phpcs:ignore
 				'plano'       => self::str( 'plano' ),
 			)
 		);
-		if ( is_wp_error( $r ) ) {
-			self::back( $r->get_error_message(), 'erro', '', self::campo_de( $r ) );
+		if ( is_wp_error( $d ) ) {
+			self::back( $d->get_error_message(), 'erro', '', self::campo_de( $d ) );
 		}
 		self::contar_limite( 'registo' );
-		$e = Db::get( 'empresas', $r );
+		$quem = 'registo|' . strtolower( $d['email'] );
+		if ( ! self::excede_limite( 'registo_email', self::LIMITE_REGISTOS_EMAIL, $quem ) ) {
+			self::contar_limite( 'registo_email', $quem );
+			Registos::pedir( $d );
+		}
+		$base = isset( $_POST['_condu_back'] ) ? esc_url_raw( wp_unslash( $_POST['_condu_back'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$reg  = (int) ( condu_settings()['pagina_registo'] ?? 0 );
+		$base = wp_validate_redirect( $base, $reg ? (string) get_permalink( $reg ) : condu_url() );
+		// O ecrã "Confirme o seu email" não é uma mensagem de formulário: o email
+		// mostrado fica num transiente (Registos::url_enviado()), nunca no URL.
+		wp_safe_redirect( Registos::url_enviado( $base, $d['email'] ) );
+		exit;
+	}
+
+	/**
+	 * Confirmação do email do registo (RN01): cria a conta e a empresa com a
+	 * chave da ligação e a palavra-passe escolhida agora, por quem recebeu o
+	 * email. Abrir a ligação (GET) só mostra o formulário que envia esta ação.
+	 * Com outra sessão iniciada, não troca de conta.
+	 */
+	private static function a_registo_confirmar(): void {
+		$chave = substr( (string) preg_replace( '/[^A-Za-z0-9]/', '', self::str( '_chave' ) ), 0, 64 );
+		$volta = Registos::url_confirmar( $chave );
+		if ( is_user_logged_in() ) {
+			self::back( 'Tem sessão iniciada com outra conta. Termine a sessão e abra de novo a ligação do email.', 'aviso', $volta );
+		}
+		$r = Registos::confirmar(
+			$chave,
+			isset( $_POST['password'] ) ? (string) wp_unslash( $_POST['password'] ) : '', // phpcs:ignore
+			isset( $_POST['password_confirmar'] ) ? (string) wp_unslash( $_POST['password_confirmar'] ) : '' // phpcs:ignore
+		);
+		if ( is_wp_error( $r ) ) {
+			if ( 'condu_conta' === $r->get_error_code() ) {
+				self::back( $r->get_error_message(), 'erro', condu_url() );
+			}
+			self::back( $r->get_error_message(), 'erro', $volta, self::campo_de( $r ) );
+		}
+		$e = Db::get( 'empresas', (int) $r );
 		wp_set_current_user( (int) $e->owner_user_id );
-		wp_set_auth_cookie( (int) $e->owner_user_id );
-		self::back( 'Conta criada. Tem 30 dias de experiência.', 'sucesso', condu_url() );
+		wp_set_auth_cookie( (int) $e->owner_user_id, false, is_ssl() );
+		self::back( sprintf( 'Conta criada. Tem %d dias de experiência.', (int) condu_settings()['experiencia_dias'] ), 'sucesso', condu_url() );
 	}
 
 	/**
@@ -1343,9 +1430,11 @@ class Actions {
 		);
 		$file = self::file( 'anexo' );
 		if ( $file ) {
-			// Com fração, o anexo fica no arquivo dessa fração; sem fração, só se abre
-			// pela ficha da ocorrência, e não no arquivo de todo o prédio (RN23).
-			$doc = Documentos::upload( $file, $c, 'ocorrencia', 'Ocorrência #' . $id . ' · anexo', $fracao, $fracao > 0, $id );
+			// Com fração, o anexo fica no arquivo dessa fração, ligado ao registo de
+			// condómino de quem reporta (RN08, RN23); sem fração, só se abre pela
+			// ficha da ocorrência, e não no arquivo de todo o prédio.
+			$cdm = $fracao ? Documentos::condomino_para( $fracao, array( get_current_user_id() ) ) : 0;
+			$doc = Documentos::upload( $file, $c, 'ocorrencia', 'Ocorrência #' . $id . ' · anexo', $fracao, $fracao > 0, $id, $cdm );
 			if ( is_wp_error( $doc ) ) {
 				self::back( 'Ocorrência registada, mas o anexo não foi aceite: ' . $doc->get_error_message(), 'aviso', condu_url( array( 'vista' => 'ocorrencia', 'id' => $id ) ) );
 			}
@@ -1386,7 +1475,10 @@ class Actions {
 				// Sem fração nem ocorrência associadas e invisível: só a empresa o abre.
 				$doc = Documentos::upload( $file, $c, 'ocorrencia', 'Ocorrência #' . $o->id . ' · anexo interno', 0, false );
 			} else {
-				$doc = Documentos::upload( $file, $c, 'ocorrencia', 'Ocorrência #' . $o->id . ' · anexo', $fracao, $fracao > 0, (int) $o->id );
+				// Ligado ao registo de condómino de quem envia, se for da fração; senão
+				// ao de quem reportou ou ao condómino atual (RN08, RN23).
+				$cdm = $fracao ? Documentos::condomino_para( $fracao, array( get_current_user_id(), (int) $o->autor_user_id ) ) : 0;
+				$doc = Documentos::upload( $file, $c, 'ocorrencia', 'Ocorrência #' . $o->id . ' · anexo', $fracao, $fracao > 0, (int) $o->id, $cdm );
 			}
 			if ( is_wp_error( $doc ) ) {
 				self::back( $doc->get_error_message(), 'erro' );
@@ -1586,12 +1678,27 @@ class Actions {
 		self::back( 'Ata arquivada.' );
 	}
 
+	/**
+	 * Documento arquivado pela empresa. Com fração, fica ligado ao condómino atual
+	 * dela e só ele o vê; depois de uma venda, o comprador não o vê (RN08, RN20).
+	 */
 	private static function a_documento_enviar(): void {
-		$c    = self::int( 'c' );
+		$c      = self::int( 'c' );
+		$fracao = self::int( 'fracao_id' );
+		if ( $fracao ) {
+			// A fração tem de ser deste condomínio e estar ativa (RN23).
+			$fr = Db::get( 'fracoes', $fracao );
+			if ( ! $fr || (int) $fr->condominio_id !== $c || ! (int) $fr->ativa ) {
+				self::back( 'Esta fração não existe ou está desativada.', 'erro', '', 'fracao_id' );
+			}
+		}
 		$file = self::file( 'ficheiro' );
-		$r    = Documentos::upload( $file ?: array(), $c, self::str( 'categoria' ), self::str( 'titulo' ), self::int( 'fracao_id' ), ! self::bool( 'interno' ) );
+		$r    = Documentos::upload( $file ?: array(), $c, self::str( 'categoria' ), self::str( 'titulo' ), $fracao, ! self::bool( 'interno' ) );
 		if ( is_wp_error( $r ) ) {
-			self::back( $r->get_error_message(), 'erro' );
+			self::back( $r->get_error_message(), 'erro', '', 'ficheiro' );
+		}
+		if ( $fracao && ! Condominios::condomino_atual( $fracao ) ) {
+			self::back( 'Documento arquivado. A fração não tem condómino registado, por isso só a empresa o vê.', 'aviso' );
 		}
 		self::back( 'Documento arquivado.' );
 	}

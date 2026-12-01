@@ -107,7 +107,7 @@ $hide   = array( 'c' => $cid, 'ocorrencia' => $oid );
 			<?php echo condu_form_open( 'ocorrencia_nota', $hide, true ); // phpcs:ignore ?>
 				<?php
 				echo condu_field( array( 'name' => 'texto', 'label' => 'Acrescentar nota', 'type' => 'textarea' ) ); // phpcs:ignore
-				echo condu_field( array( 'name' => 'anexo', 'label' => 'Fotografia ou documento', 'type' => 'file', 'help' => 'PDF, JPG, PNG, DOCX ou XLSX, até ' . \Condu\Documentos::limite_texto() . '.' . ( $o->fracao_id ? ' Fica também nos documentos da fração.' : ' Só se abre a partir desta ocorrência.' ), 'attrs' => array( 'accept' => '.pdf,.jpg,.jpeg,.png,.docx,.xlsx', 'data-maxbytes' => \Condu\Documentos::limite() ) ) ); // phpcs:ignore
+				echo condu_field( array( 'name' => 'anexo', 'label' => 'Fotografia ou documento', 'type' => 'file', 'help' => 'PDF, JPG, PNG, DOCX ou XLSX, até ' . \Condu\Documentos::limite_texto() . '.' . ( $o->fracao_id ? ' Fica também nos documentos do condómino da fração.' : ' Só se abre a partir desta ocorrência.' ), 'attrs' => array( 'accept' => '.pdf,.jpg,.jpeg,.png,.docx,.xlsx', 'data-maxbytes' => \Condu\Documentos::limite() ) ) ); // phpcs:ignore
 				if ( $rw ) {
 					echo condu_field( array( 'name' => 'interna', 'label' => 'Nota interna (só a empresa vê)', 'type' => 'checkbox', 'help' => 'Não aparece aos condóminos nem segue por email. O anexo fica só no arquivo da empresa.' ) ); // phpcs:ignore
 				}

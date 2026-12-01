@@ -61,6 +61,8 @@ class Quotas {
 		$out['alertas'] = self::alertas_90_dias( $servico );
 		Billing::faturar_mes_anterior();
 		Empresas::rever_experiencias();
+		// Registos de empresa com a ligação de confirmação expirada (RN01).
+		$out['registos'] = Registos::limpar_expirados();
 		// Fica no fim: cada pedido ao Stripe pode demorar até 30 s e, se o Stripe
 		// falhar ou o pedido for interrompido, as tarefas acima já correram (RN15).
 		$out['stripe'] = self::verificar_pagamentos_stripe();
@@ -307,18 +309,30 @@ class Quotas {
 	/**
 	 * Recibos em vigor de várias quotas, numa só consulta.
 	 *
-	 * @param int[] $ids Identificadores das quotas.
+	 * @param int[]      $ids        Identificadores das quotas.
+	 * @param int[]|null $condominos Só os recibos ligados a estes registos de
+	 *                               condómino (área do condómino: depois de uma
+	 *                               venda, o comprador não vê os do vendedor,
+	 *                               RN08, RN20). null para todos (empresa).
 	 * @return array quota_id => documento_id (só as quotas com recibo).
 	 */
-	public static function recibos( array $ids ): array {
+	public static function recibos( array $ids, ?array $condominos = null ): array {
 		global $wpdb;
 		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
 		if ( ! $ids ) {
 			return array();
 		}
-		$t    = condu_table( 'pagamentos' );
-		$in   = implode( ',', $ids );
-		$rows = $wpdb->get_results( "SELECT quota_id, MAX(documento_id) AS documento_id FROM {$t} WHERE estado = 'confirmado' AND documento_id > 0 AND quota_id IN ({$in}) GROUP BY quota_id" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$t     = condu_table( 'pagamentos' );
+		$in    = implode( ',', $ids );
+		$junta = '';
+		if ( null !== $condominos ) {
+			$condominos = array_values( array_unique( array_filter( array_map( 'intval', $condominos ) ) ) );
+			if ( ! $condominos ) {
+				return array();
+			}
+			$junta = ' INNER JOIN ' . condu_table( 'documentos' ) . ' d ON d.id = p.documento_id AND d.condomino_id IN (' . implode( ',', $condominos ) . ')';
+		}
+		$rows = $wpdb->get_results( "SELECT p.quota_id, MAX(p.documento_id) AS documento_id FROM {$t} p{$junta} WHERE p.estado = 'confirmado' AND p.documento_id > 0 AND p.quota_id IN ({$in}) GROUP BY p.quota_id" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$out  = array();
 		foreach ( (array) $rows as $r ) {
 			$out[ (int) $r->quota_id ] = (int) $r->documento_id;

@@ -1,6 +1,8 @@
 <?php
 /**
- * Registo de empresa gestora com 30 dias de experiência (RN01, RN02).
+ * Registo de empresa gestora com 30 dias de experiência (RN01, RN02). O envio
+ * não cria a conta: o CONDU envia uma ligação para confirmar o email, onde se
+ * escolhe a palavra-passe, e só depois cria a conta (ver Condu\Registos).
  *
  * @package Condu
  */
@@ -27,10 +29,9 @@ $rotulo_term = 'Aceito os ' . $lig_termos . ' e a ' . $lig_priv;
 		echo condu_field( array( 'name' => 'nome', 'label' => 'Nome da empresa', 'required' => true, 'attrs' => array( 'autocomplete' => 'organization' ) ) ); // phpcs:ignore
 		echo condu_field( array( 'name' => 'nif', 'label' => 'NIF', 'attrs' => array( 'inputmode' => 'numeric', 'pattern' => '[0-9 ]{9,11}' ) ) ); // phpcs:ignore
 		echo condu_field( array( 'name' => 'responsavel', 'label' => 'O seu nome', 'required' => true, 'attrs' => array( 'autocomplete' => 'name' ) ) ); // phpcs:ignore
-		echo condu_field( array( 'name' => 'email', 'label' => 'Email', 'type' => 'email', 'required' => true, 'attrs' => array( 'autocomplete' => 'email' ) ) ); // phpcs:ignore
+		echo condu_field( array( 'name' => 'email', 'label' => 'Email', 'type' => 'email', 'required' => true, 'help' => 'Enviamos para este endereço uma ligação para confirmar o registo e escolher a palavra-passe. A conta só é criada depois disso.', 'attrs' => array( 'autocomplete' => 'email', 'maxlength' => 190 ) ) ); // phpcs:ignore
 		echo condu_field( array( 'name' => 'telefone', 'label' => 'Telefone', 'type' => 'tel', 'attrs' => array( 'autocomplete' => 'tel' ) ) ); // phpcs:ignore
-		// A palavra-passe nunca é guardada depois de um erro: pede-se de novo.
-		echo condu_field( array( 'name' => 'password', 'label' => 'Palavra-passe', 'type' => 'password', 'required' => true, 'help' => condu_form_falhou( 'registo_empresa' ) ? 'Pelo menos 10 caracteres. Por segurança, volte a escrevê-la.' : 'Pelo menos 10 caracteres.', 'attrs' => array( 'minlength' => 10, 'autocomplete' => 'new-password' ) ) ); // phpcs:ignore
+		// Sem palavra-passe: escolhe-a quem abre a ligação do email (RN01).
 		echo condu_field( array( 'name' => 'plano', 'label' => 'Plano depois da experiência', 'type' => 'select', 'options' => array( 'mensal' => 'Mensal', 'anual' => 'Anual (paga 10 meses)' ) ) ); // phpcs:ignore
 		echo condu_field( array( 'name' => 'termos', 'label' => 'Aceito os termos de utilização e a política de privacidade', 'label_html' => $rotulo_term, 'type' => 'checkbox', 'required' => true ) ); // phpcs:ignore
 		?>
@@ -40,7 +41,7 @@ $rotulo_term = 'Aceito os ' . $lig_termos . ' e a ' . $lig_priv;
 			<label for="condu-registo-website">Deixe este campo em branco</label>
 			<input type="text" id="condu-registo-website" name="website" value="" tabindex="-1" autocomplete="off">
 		</div>
-		<div class="condu-actions"><?php echo condu_button( 'Começar experiência', 'primario', array( 'icon' => 'seta', 'icon_fim' => true ) ); // phpcs:ignore ?></div>
+		<div class="condu-actions"><?php echo condu_button( 'Criar conta', 'primario', array( 'icon' => 'seta', 'icon_fim' => true ) ); // phpcs:ignore ?></div>
 	<?php echo condu_form_close(); // phpcs:ignore ?>
 	<hr class="condu-sep">
 	<p class="condu-small">Já tem conta? <a href="<?php echo esc_url( condu_url() ); ?>">Entrar</a> ou <a href="<?php echo esc_url( \Condu\Entrada::url_recuperar() ); ?>">recuperar a palavra-passe</a>.</p>

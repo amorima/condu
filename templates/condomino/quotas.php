@@ -7,6 +7,7 @@
  * @var array  $fracoes
  */
 
+use Condu\Access;
 use Condu\Db;
 use Condu\Documentos;
 use Condu\Frontend;
@@ -16,6 +17,10 @@ use Condu\Stripe;
 defined( 'ABSPATH' ) || exit;
 
 $online = Stripe::disponivel( $cond );
+// Registos de condómino do utilizador neste condomínio: os recibos de quem
+// vendeu a fração não aparecem a quem a comprou (RN08, RN20).
+$registos = Access::registos_no_condominio( (int) $cond->id );
+$meus     = array_keys( $registos );
 ?>
 <div class="condu-head condu-head--icone"><span class="condu-head__icon"><?php echo condu_icon( 'euro', 24 ); // phpcs:ignore ?></span><h1 class="condu-h2">Quotas</h1></div>
 
@@ -43,8 +48,8 @@ $online = Stripe::disponivel( $cond );
 		foreach ( $q_divida ? Db::where( 'pagamentos', array( 'quota_id' => $q_divida, 'origem' => 'stripe', 'estado' => array( 'pendente', 'processamento' ) ) ) : array() as $p ) {
 			$em_curso[ (int) $p->quota_id ] = $em_curso[ (int) $p->quota_id ] ?? $p;
 		}
-		// Recibos das quotas pagas, também numa só consulta.
-		$recibos = Quotas::recibos( array_map( static fn( $q ) => (int) $q->id, array_filter( $cc['quotas'], static fn( $q ) => 'paga' === $q->estado ) ) );
+		// Recibos das quotas pagas que são do próprio condómino, numa só consulta.
+		$recibos = Quotas::recibos( array_map( static fn( $q ) => (int) $q->id, array_filter( $cc['quotas'], static fn( $q ) => 'paga' === $q->estado ) ), $meus );
 		foreach ( $cc['quotas'] as $q ) {
 			$acao = '';
 			// Pagamento online em curso: o condómino pode pedir ao Stripe o estado
@@ -73,7 +78,11 @@ $online = Stripe::disponivel( $cond );
 		<details class="condu-disclosure condu-disclosure--inline">
 			<summary>Declaração de encargos para venda da fração</summary>
 			<p class="condu-small">A empresa emite a declaração com os encargos em vigor e as dívidas da fração no prazo máximo de dez dias (Código Civil, art. 1424.º-A).</p>
-			<?php $pend = Db::first( 'declaracoes', array( 'fracao_id' => (int) $f->id, 'estado' => 'pendente' ) ); ?>
+			<?php
+			// Só o pedido do próprio registo de condómino: o de quem vendeu a fração não conta (RN08).
+			$meu  = array_search( (int) $f->id, $registos, true );
+			$pend = false !== $meu ? Documentos::declaracao_pendente( (int) $f->id, (int) $meu ) : null;
+			?>
 			<?php if ( $pend ) : ?>
 				<p class="condu-small">Pedido feito a <?php echo esc_html( condu_date( $pend->pedido_em ) ); ?>. Prazo: <?php echo esc_html( condu_date( $pend->prazo ) ); ?>.</p>
 			<?php else : ?>

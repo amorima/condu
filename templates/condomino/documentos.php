@@ -44,10 +44,10 @@ foreach ( $docs as $d ) {
 			<h2 class="condu-h5"><?php echo esc_html( $label ); ?></h2>
 			<ul class="condu-docs">
 				<?php foreach ( $by[ $k ] as $d ) : ?>
-					<?php $f = (bool) $d->fracao_id; // Documentos::lista() só devolve frações do próprio condómino. ?>
+					<?php $f = (bool) $d->fracao_id; // Documentos::lista() só devolve os documentos de fração do próprio condómino. ?>
 					<li>
 						<a href="<?php echo esc_url( Documentos::url( (int) $d->id ) ); ?>"><?php echo esc_html( $d->titulo ); ?></a>
-						<span class="condu-small condu-muted"><?php echo esc_html( condu_date( $d->criado_em ) . ' · ' . size_format( (int) $d->tamanho ) . ( $f ? ' · só a sua fração' : '' ) ); ?></span>
+						<span class="condu-small condu-muted"><?php echo esc_html( condu_date( $d->criado_em ) . ' · ' . size_format( (int) $d->tamanho ) . ( $f ? ' · só para si' : '' ) ); ?></span>
 					</li>
 				<?php endforeach; ?>
 			</ul>

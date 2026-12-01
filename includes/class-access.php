@@ -99,6 +99,30 @@ class Access {
 	}
 
 	/**
+	 * Registos de condómino ativos do utilizador num condomínio, em frações
+	 * ativas. Os documentos de uma fração ficam ligados a um destes registos, e
+	 * não à fração, para quem compra uma fração não ver os do vendedor (RN08,
+	 * RN20, RN23).
+	 *
+	 * @return array id do registo de condómino => id da fração.
+	 */
+	public static function registos_no_condominio( int $condominio_id, int $user_id = 0 ): array {
+		global $wpdb;
+		$user_id = $user_id ?: get_current_user_id();
+		if ( ! $user_id || ! $condominio_id ) {
+			return array();
+		}
+		$tc   = condu_table( 'condominos' );
+		$tf   = condu_table( 'fracoes' );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT c.id, c.fracao_id FROM {$tc} c INNER JOIN {$tf} f ON f.id = c.fracao_id WHERE c.user_id = %d AND c.ativo = 1 AND f.ativa = 1 AND f.condominio_id = %d ORDER BY c.id ASC", $user_id, $condominio_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$out  = array();
+		foreach ( (array) $rows as $r ) {
+			$out[ (int) $r->id ] = (int) $r->fracao_id;
+		}
+		return $out;
+	}
+
+	/**
 	 * Frações ativas do utilizador como condómino.
 	 */
 	public static function fracoes_do_utilizador( int $user_id = 0 ): array {

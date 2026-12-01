@@ -8,9 +8,11 @@
  * @var string $corpo HTML já escapado.
  * @var string $botao
  * @var string $url
+ * @var string $rodape Opcional: texto do rodapé.
  */
 
 defined( 'ABSPATH' ) || exit;
+$rodape = isset( $rodape ) && '' !== (string) $rodape ? (string) $rodape : 'Recebe esta mensagem porque aceitou comunicações por correio eletrónico do seu condomínio. Para deixar de as receber, fale com a empresa gestora.';
 ?>
 <!doctype html>
 <html lang="pt-PT">
@@ -31,7 +33,7 @@ defined( 'ABSPATH' ) || exit;
 					<?php endif; ?>
 				</td></tr>
 				<tr><td style="padding:16px 32px;border-top:1px solid #E1E6EB;font-size:12px;line-height:16px;color:#4E5A67">
-					Recebe esta mensagem porque aceitou comunicações por correio eletrónico do seu condomínio. Para deixar de as receber, fale com a empresa gestora.
+					<?php echo esc_html( $rodape ); ?>
 				</td></tr>
 			</table>
 		</td></tr>

@@ -25,6 +25,26 @@ $fr_map = array();
 foreach ( Condominios::fracoes( $cid, false ) as $f ) {
 	$fr_map[ (int) $f->id ] = $f;
 }
+// Condóminos a que os documentos e as declarações estão ligados, também numa só
+// consulta: cada documento de fração é de um condómino e não passa ao seguinte
+// depois de uma venda (RN08, RN20).
+$cdm_ids = array_merge( array_map( static fn( $d ) => (int) $d->condomino_id, $docs ), array_map( static fn( $d ) => (int) $d->condomino_id, $decl ) );
+$cdm_ids = array_values( array_unique( array_filter( $cdm_ids ) ) );
+$cdm_map = array();
+foreach ( $cdm_ids ? Db::where( 'condominos', array( 'id' => $cdm_ids ) ) : array() as $cd ) {
+	$cdm_map[ (int) $cd->id ] = $cd;
+}
+/**
+ * Texto de quem vê um documento ou declaração de fração.
+ */
+$de_quem = static function ( object $d, ?object $f ) use ( $cdm_map ): string {
+	$cd   = $cdm_map[ (int) $d->condomino_id ] ?? null;
+	$html = esc_html( $f ? 'Fração ' . $f->designacao : 'Fração' ) . '<br><span class="condu-small condu-muted">';
+	if ( ! $cd ) {
+		return $html . 'Sem condómino. Só a empresa vê.</span>';
+	}
+	return $html . esc_html( $cd->nome . ( (int) $cd->ativo ? '' : ' (antigo condómino). Só a empresa vê.' ) ) . '</span>';
+};
 ?>
 <?php if ( $decl ) : ?>
 	<div class="condu-card">
@@ -34,7 +54,8 @@ foreach ( Condominios::fracoes( $cid, false ) as $f ) {
 		foreach ( $decl as $d ) {
 			$f      = $fr_map[ (int) $d->fracao_id ] ?? null;
 			$acao   = 'pendente' === $d->estado && $rw ? condu_form_open( 'declaracao_emitir', array( 'c' => $cid, 'declaracao' => $d->id ) ) . condu_button( 'Emitir agora', 'primario', array( 'icon' => 'documento' ) ) . '</form>' : ( $d->documento_id ? '<a href="' . esc_url( Documentos::url( (int) $d->documento_id ) ) . '">Abrir</a>' : '' );
-			$rows[] = array( esc_html( $f ? $f->designacao : '—' ), esc_html( condu_date( $d->pedido_em ) ), esc_html( condu_date( $d->prazo ) ), condu_badge( 'pendente' === $d->estado ? ( $d->prazo < condu_today() ? 'atraso' : 'pendente' ) : 'emitida_decl' ), $acao );
+			$cd     = $cdm_map[ (int) $d->condomino_id ] ?? null;
+			$rows[] = array( esc_html( $f ? $f->designacao : '—' ) . ( $cd ? '<br><span class="condu-small condu-muted">' . esc_html( $cd->nome ) . '</span>' : '' ), esc_html( condu_date( $d->pedido_em ) ), esc_html( condu_date( $d->prazo ) ), condu_badge( 'pendente' === $d->estado ? ( $d->prazo < condu_today() ? 'atraso' : 'pendente' ) : 'emitida_decl' ), $acao );
 		}
 		echo Frontend::table( array( 'Fração', 'Pedido', 'Prazo legal', 'Estado', 'Ações' ), $rows ); // phpcs:ignore
 		?>
@@ -65,7 +86,7 @@ foreach ( Condominios::fracoes( $cid, false ) as $f ) {
 		$rows[] = array(
 			'<a href="' . esc_url( Documentos::url( (int) $d->id ) ) . '">' . esc_html( $d->titulo ) . '</a>',
 			esc_html( Documentos::CATEGORIAS[ $d->categoria ] ?? $d->categoria ),
-			esc_html( $f ? 'Fração ' . $f->designacao : 'Todos' ) . ( $d->visivel ? '' : ' ' . condu_badge( 'interno' ) ),
+			( (int) $d->fracao_id > 0 ? $de_quem( $d, $f ) : esc_html( 'Todos' ) ) . ( $d->visivel ? '' : ' ' . condu_badge( 'interno' ) ),
 			esc_html( size_format( (int) $d->tamanho ) ),
 			esc_html( condu_date( $d->criado_em ) ),
 		);
@@ -83,12 +104,12 @@ foreach ( Condominios::fracoes( $cid, false ) as $f ) {
 				$fr = array( 0 => 'Todos os condóminos' );
 				foreach ( $fr_map as $f ) {
 					if ( (int) $f->ativa ) {
-						$fr[ $f->id ] = 'Só a fração ' . $f->designacao;
+						$fr[ $f->id ] = 'Só o condómino atual da fração ' . $f->designacao;
 					}
 				}
 				echo condu_field( array( 'name' => 'titulo', 'label' => 'Título', 'required' => true ) ); // phpcs:ignore
 				echo condu_field( array( 'name' => 'categoria', 'label' => 'Tipo', 'type' => 'select', 'options' => Documentos::CATEGORIAS ) ); // phpcs:ignore
-				echo condu_field( array( 'name' => 'fracao_id', 'label' => 'Visível para', 'type' => 'select', 'options' => $fr ) ); // phpcs:ignore
+				echo condu_field( array( 'name' => 'fracao_id', 'label' => 'Visível para', 'type' => 'select', 'options' => $fr, 'help' => 'Com uma fração, o documento fica ligado ao condómino atual dela e só ele o vê. Se a fração for vendida, o novo condómino não o vê.' ) ); // phpcs:ignore
 				echo condu_field( array( 'name' => 'ficheiro', 'label' => 'Ficheiro', 'type' => 'file', 'required' => true, 'help' => 'PDF, JPG, PNG, DOCX ou XLSX, até ' . \Condu\Documentos::limite_texto() . '.', 'attrs' => array( 'accept' => '.pdf,.jpg,.jpeg,.png,.docx,.xlsx', 'data-maxbytes' => \Condu\Documentos::limite() ) ) ); // phpcs:ignore
 				?>
 			</div>

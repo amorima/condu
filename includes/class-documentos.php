@@ -65,9 +65,11 @@ class Documentos {
 	 *
 	 * @param int $ocorrencia_id Ocorrência a que o anexo pertence: abre-se também
 	 *                           pela ficha dela, a quem pode intervir (RN23).
+	 * @param int $condomino_id  Registo de condómino dono do documento da fração;
+	 *                           -1 para o condómino atual (ver registar()).
 	 * @return int|\WP_Error ID do documento.
 	 */
-	public static function upload( array $file, int $condominio_id, string $categoria, string $titulo = '', int $fracao_id = 0, bool $visivel = true, int $ocorrencia_id = 0 ) {
+	public static function upload( array $file, int $condominio_id, string $categoria, string $titulo = '', int $fracao_id = 0, bool $visivel = true, int $ocorrencia_id = 0, int $condomino_id = -1 ) {
 		if ( empty( $file['tmp_name'] ) || UPLOAD_ERR_OK !== (int) ( $file['error'] ?? UPLOAD_ERR_NO_FILE ) ) {
 			$code = (int) ( $file['error'] ?? UPLOAD_ERR_NO_FILE );
 			if ( in_array( $code, array( UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE ), true ) ) {
@@ -91,10 +93,25 @@ class Documentos {
 		if ( ! $ok ) {
 			return new \WP_Error( 'condu', 'Não foi possível guardar o ficheiro no servidor.' );
 		}
-		return self::registar( $condominio_id, $categoria, $titulo ?: pathinfo( $file['name'], PATHINFO_FILENAME ), $condominio_id . '/' . $name, $check['type'], (int) $file['size'], $fracao_id, $visivel, $ocorrencia_id );
+		return self::registar( $condominio_id, $categoria, $titulo ?: pathinfo( $file['name'], PATHINFO_FILENAME ), $condominio_id . '/' . $name, $check['type'], (int) $file['size'], $fracao_id, $visivel, $ocorrencia_id, $condomino_id );
 	}
 
-	public static function registar( int $condominio_id, string $categoria, string $titulo, string $rel, string $mime, int $size, int $fracao_id = 0, bool $visivel = true, int $ocorrencia_id = 0 ): int {
+	/**
+	 * Arquiva um documento. O documento de uma fração fica ligado a um registo de
+	 * condómino, e não só à fração: depois de uma venda, o comprador não abre os
+	 * documentos do vendedor (RN08, RN20, RN23). Sem fração, fica com 0 e vale
+	 * para todo o prédio.
+	 *
+	 * @param int $condomino_id Registo de condómino; -1 para o condómino atual da
+	 *                          fração (0 se a fração não tiver nenhum).
+	 */
+	public static function registar( int $condominio_id, string $categoria, string $titulo, string $rel, string $mime, int $size, int $fracao_id = 0, bool $visivel = true, int $ocorrencia_id = 0, int $condomino_id = -1 ): int {
+		if ( $fracao_id <= 0 ) {
+			$condomino_id = 0;
+		} elseif ( $condomino_id < 0 ) {
+			$atual        = Condominios::condomino_atual( $fracao_id );
+			$condomino_id = $atual ? (int) $atual->id : 0;
+		}
 		$id = Db::insert(
 			'documentos',
 			array(
@@ -108,6 +125,7 @@ class Documentos {
 				'visivel'       => $visivel ? 1 : 0,
 				'enviado_por'   => get_current_user_id(),
 				'ocorrencia_id' => $ocorrencia_id,
+				'condomino_id'  => $condomino_id,
 				'criado_em'     => condu_now(),
 			)
 		);
@@ -116,11 +134,40 @@ class Documentos {
 	}
 
 	/**
-	 * Quem gere vê tudo. O condómino vê os documentos visíveis, gerais ou das suas
-	 * frações. Os anexos de uma ocorrência abrem-se também, pela ficha dela, a quem
-	 * a reportou, aos condóminos da fração dela e a quem os enviou, mesmo quando
-	 * não estão no arquivo do prédio (RN23). Os anexos de notas internas não têm
-	 * ocorrência associada e ficam só para a empresa.
+	 * Registo de condómino a que fica ligado um documento da fração enviado por
+	 * uma conta: o registo ativo dessa conta na fração; sem ele, o da conta
+	 * alternativa (por exemplo, quem reportou a ocorrência); sem nenhum, o
+	 * condómino atual da fração. Devolve 0 se a fração não tiver condómino.
+	 *
+	 * @param int[] $user_ids Contas por ordem de preferência.
+	 */
+	public static function condomino_para( int $fracao_id, array $user_ids ): int {
+		foreach ( $user_ids as $uid ) {
+			$uid = (int) $uid;
+			if ( $uid > 0 ) {
+				$r = Db::first( 'condominos', array( 'fracao_id' => $fracao_id, 'user_id' => $uid, 'ativo' => 1 ) );
+				if ( $r ) {
+					return (int) $r->id;
+				}
+			}
+		}
+		$atual = Condominios::condomino_atual( $fracao_id );
+		return $atual ? (int) $atual->id : 0;
+	}
+
+	/**
+	 * Quem gere vê tudo. O condómino vê os documentos visíveis gerais e os das suas
+	 * frações que estão ligados ao seu registo de condómino: depois de uma venda, o
+	 * comprador não abre os recibos, declarações e anexos do vendedor, nem pela
+	 * ficha da ocorrência, e o vendedor deixa de os ver na área (RN08, RN20, RN23).
+	 * Um documento de fração sem condómino (0) só a empresa o abre.
+	 *
+	 * Os anexos de uma ocorrência sem fração abrem-se também, pela ficha dela, a
+	 * quem a reportou, aos condóminos da fração dela e a quem os enviou, mesmo
+	 * quando não estão no arquivo do prédio (RN23). Os anexos de notas internas não
+	 * têm ocorrência associada e ficam só para a empresa.
+	 *
+	 * lista() aplica a mesma regra em SQL.
 	 */
 	public static function pode_abrir( object $doc ): bool {
 		$cid = (int) $doc->condominio_id;
@@ -130,7 +177,13 @@ class Documentos {
 		if ( ! Access::e_condomino_de( $cid ) ) {
 			return false;
 		}
-		if ( $doc->visivel && ( ! $doc->fracao_id || Access::e_dono_fracao( (int) $doc->fracao_id ) ) ) {
+		if ( (int) $doc->fracao_id > 0 ) {
+			$meus = Access::registos_no_condominio( $cid );
+			if ( ( $meus[ (int) $doc->condomino_id ] ?? 0 ) !== (int) $doc->fracao_id ) {
+				return false;
+			}
+		}
+		if ( $doc->visivel ) {
 			return true;
 		}
 		if ( empty( $doc->ocorrencia_id ) ) {
@@ -183,17 +236,16 @@ class Documentos {
 		/*
 		 * As mesmas regras de pode_abrir(), aplicadas em SQL de uma só vez em vez
 		 * de várias consultas por documento (limite de 128 MB fora do wp-admin):
-		 * quem gere vê tudo; o condómino vê os visíveis, gerais ou das suas frações.
+		 * quem gere vê tudo; o condómino vê os visíveis gerais e os das suas frações
+		 * ligados ao seu registo de condómino (RN08, RN20, RN23).
 		 */
-		$gestor  = Access::pode_gerir( $condominio_id );
-		$minhas  = array();
+		$gestor = Access::pode_gerir( $condominio_id );
+		$meus   = array();
 		if ( ! $gestor ) {
-			foreach ( Access::fracoes_do_utilizador() as $f ) {
-				if ( (int) $f->condominio_id === $condominio_id ) {
-					$minhas[] = (int) $f->id;
-				}
+			foreach ( Access::registos_no_condominio( $condominio_id ) as $registo => $fracao ) {
+				$meus[] = '( fracao_id = ' . (int) $fracao . ' AND condomino_id = ' . (int) $registo . ' )';
 			}
-			if ( ! $minhas ) {
+			if ( ! $meus ) {
 				return array();
 			}
 		}
@@ -210,7 +262,7 @@ class Documentos {
 			$params[] = '%' . $wpdb->esc_like( $q ) . '%';
 		}
 		if ( ! $gestor ) {
-			$sql .= ' AND visivel = 1 AND ( fracao_id = 0 OR fracao_id IN (' . implode( ',', $minhas ) . ') )';
+			$sql .= ' AND visivel = 1 AND ( fracao_id = 0 OR ' . implode( ' OR ', $meus ) . ' )';
 		}
 		return (array) $wpdb->get_results( $wpdb->prepare( $sql . ' ORDER BY criado_em DESC', $params ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 	}
@@ -219,12 +271,18 @@ class Documentos {
 	 * Declaração de encargos (Código Civil, art. 1424.º-A)
 	 * ------------------------------------------------------------------ */
 
+	/**
+	 * Pedido da declaração pelo condómino da fração. Fica ligado ao registo de
+	 * condómino de quem pede: a declaração emitida é dele, e um pedido pendente do
+	 * vendedor não impede o comprador de pedir a sua (RN08, RN20).
+	 */
 	public static function pedir_declaracao( int $fracao_id ): int {
 		$f = Db::get( 'fracoes', $fracao_id );
 		if ( ! $f ) {
 			return 0;
 		}
-		$aberto = Db::first( 'declaracoes', array( 'fracao_id' => $fracao_id, 'estado' => 'pendente' ) );
+		$condomino = self::condomino_para( $fracao_id, array( get_current_user_id() ) );
+		$aberto    = self::declaracao_pendente( $fracao_id, $condomino );
 		if ( $aberto ) {
 			return (int) $aberto->id;
 		}
@@ -233,6 +291,7 @@ class Documentos {
 			array(
 				'fracao_id'     => $fracao_id,
 				'condominio_id' => (int) $f->condominio_id,
+				'condomino_id'  => $condomino,
 				'pedido_por'    => get_current_user_id(),
 				'pedido_em'     => condu_now(),
 				'prazo'         => wp_date( 'Y-m-d', strtotime( '+10 days', current_time( 'timestamp' ) ) ),
@@ -241,6 +300,20 @@ class Documentos {
 		);
 		Emails::pedido_declaracao( $id );
 		return $id;
+	}
+
+	/**
+	 * Pedido de declaração pendente da fração feito por este registo de condómino.
+	 */
+	public static function declaracao_pendente( int $fracao_id, int $condomino_id ): ?object {
+		return Db::first(
+			'declaracoes',
+			array(
+				'fracao_id'    => $fracao_id,
+				'condomino_id' => $condomino_id,
+				'estado'       => 'pendente',
+			)
+		);
 	}
 
 	/**
@@ -255,7 +328,10 @@ class Documentos {
 		$cond = Db::get( 'condominios', (int) $d->condominio_id );
 		$emp  = Db::get( 'empresas', (int) $cond->empresa_id );
 		$cc   = Quotas::conta_corrente( (int) $f->id );
-		$cdm  = Condominios::condomino_atual( (int) $f->id );
+		// A declaração é de quem a pediu, mesmo que a venda já tenha sido
+		// registada; sem esse registo, do condómino atual (RN08, RN20).
+		$cdm  = (int) $d->condomino_id > 0 ? Db::get( 'condominos', (int) $d->condomino_id ) : null;
+		$cdm  = ( $cdm && (int) $cdm->fracao_id === (int) $f->id ) ? $cdm : Condominios::condomino_atual( (int) $f->id );
 		$html = condu_template(
 			'partials/declaracao',
 			array(
@@ -271,7 +347,7 @@ class Documentos {
 		wp_mkdir_p( $dir );
 		$name = 'declaracao-' . sanitize_file_name( $f->designacao ) . '-' . wp_date( 'Ymd' ) . '-' . wp_generate_password( 6, false ) . '.html';
 		file_put_contents( $dir . '/' . $name, $html ); // phpcs:ignore WordPress.WP.AlternativeFunctions
-		$doc = self::registar( (int) $cond->id, 'declaracao', 'Declaração de encargos · fração ' . $f->designacao, $cond->id . '/' . $name, 'text/html', strlen( $html ), (int) $f->id );
+		$doc = self::registar( (int) $cond->id, 'declaracao', 'Declaração de encargos · fração ' . $f->designacao, $cond->id . '/' . $name, 'text/html', strlen( $html ), (int) $f->id, true, 0, $cdm ? (int) $cdm->id : 0 );
 		Db::update(
 			'declaracoes',
 			$declaracao_id,
@@ -338,7 +414,8 @@ class Documentos {
 			return 0;
 		}
 		$titulo = 'Recibo n.º ' . $numero . ' · fração ' . $f->designacao . ' · ' . Stripe::periodo_legivel( $q->periodo );
-		$doc    = self::registar( (int) $cond->id, 'fatura', $titulo, $cond->id . '/' . $name, 'text/html', strlen( $html ), (int) $f->id );
+		// O recibo fica ligado ao condómino que nele aparece (RN08, RN20).
+		$doc    = self::registar( (int) $cond->id, 'fatura', $titulo, $cond->id . '/' . $name, 'text/html', strlen( $html ), (int) $f->id, true, 0, $cdm ? (int) $cdm->id : 0 );
 		if ( $doc ) {
 			Db::update(
 				'pagamentos',

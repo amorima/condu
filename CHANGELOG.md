@@ -2,6 +2,27 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.5.0] - 2026-12-01
+
+Confirmação do email no registo e documentos ligados ao condómino. A versão da base de dados passa a 4: ao atualizar, o plugin cria a tabela dos registos por confirmar e liga os documentos existentes ao condómino da fração na data em que foram criados. Não se perdem dados.
+
+- **Registo com confirmação do email.**
+  - O formulário de registo já não cria a conta nem pede a palavra-passe. O CONDU envia uma ligação válida durante 24 horas e de uso único.
+  - Quem abre a ligação vê o NIF e o responsável indicados, escolhe a palavra-passe e confirma. Só então a conta é criada e começam os 30 dias de experiência. Abrir a ligação, sem carregar no botão, não cria nada.
+  - A resposta ao registo é sempre a mesma, exista ou não conta com o email. Quem já tem conta recebe um email com ligações para entrar e para recuperar a palavra-passe.
+  - Um registo enviado por outra pessoa com o mesmo email não lhe dá acesso à conta.
+  - Limite de 3 emails de registo por hora para o mesmo endereço. O limite por endereço de rede passa a 10 registos por hora e conta todos os envios.
+  - CONDU › Empresas tem a secção «Registos por confirmar», com «Reenviar email», «Ativar sem email» e «Apagar». «Ativar sem email» cria a conta com uma palavra-passe aleatória e envia à empresa uma ligação para definir a sua.
+  - A tarefa diária apaga os registos por confirmar com a ligação expirada.
+- **Documentos ligados ao condómino.**
+  - Recibos, declarações de encargos, anexos de ocorrências e documentos que a empresa arquiva para uma fração ficam ligados ao condómino a quem pertencem, e não só à fração.
+  - Depois da venda de uma fração, o comprador não vê os documentos do vendedor (nem pela ficha da ocorrência) e o vendedor deixa de os ver na área. A empresa continua a ver e a exportar tudo.
+  - A ligação «Recibo» da conta corrente só aparece nos recibos do próprio condómino.
+  - Cada condómino faz o seu pedido de declaração de encargos; um pedido pendente do vendedor não impede o do comprador.
+  - No arquivo do condomínio, a empresa vê o condómino de cada documento de fração e um aviso quando só ela o vê (antigo condómino ou fração sem condómino).
+  - Arquivar um documento para uma fração de outro condomínio ou desativada é recusado.
+- **Segurança.** Os formulários públicos (registo, confirmação do registo, recuperação e definição da palavra-passe) recusam pedidos enviados a partir de outros sítios.
+
 ## [0.4.0] - 2026-12-01
 
 Desempenho, cobrança, frações e formulários. A versão da base de dados passa a 3: ao atualizar, o plugin acrescenta as colunas novas e reorganiza os anexos antigos das ocorrências. Não se perdem dados.
@@ -56,6 +77,7 @@ Primeira versão no GitHub.
 - Conta Stripe de teste por condomínio e confirmação de pagamentos sem webhook.
 - Redesenho do frontend e README com os fluxos.
 
+[0.5.0]: https://github.com/amorima/condu/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/amorima/condu/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/amorima/condu/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/amorima/condu/compare/v0.2.0...v0.3.0

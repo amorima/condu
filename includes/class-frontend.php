@@ -128,16 +128,22 @@ class Frontend {
 	}
 
 	/**
-	 * A área privada nunca fica em cache. Tem de correr antes de o tema enviar a
-	 * saída; dentro do shortcode já seria tarde.
+	 * A área privada e o registo nunca ficam em cache (o registo leva um carimbo
+	 * temporal e, depois do envio, mostra o email indicado). Tem de correr antes
+	 * de o tema enviar a saída; dentro do shortcode já seria tarde.
 	 */
 	public static function sem_cache(): void {
-		$id = (int) condu_settings()['pagina_area'];
+		$s   = condu_settings();
+		$id  = (int) $s['pagina_area'];
+		$reg = (int) ( $s['pagina_registo'] ?? 0 );
+		if ( $reg && is_page( $reg ) ) {
+			nocache_headers();
+		}
 		if ( $id && is_page( $id ) ) {
 			nocache_headers();
-			// A chave de definição da palavra-passe vai no endereço: não pode
-			// seguir no Referer para recursos de outros sítios.
-			if ( isset( $_GET['vista'] ) && 'definir-palavra-passe' === sanitize_key( $_GET['vista'] ) && ! headers_sent() ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			// As chaves da definição da palavra-passe e da confirmação do registo
+			// vão no endereço: não podem seguir no Referer para outros sítios.
+			if ( isset( $_GET['vista'] ) && in_array( sanitize_key( $_GET['vista'] ), array( 'definir-palavra-passe', 'confirmar-registo' ), true ) && ! headers_sent() ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 				header( 'Referrer-Policy: no-referrer' );
 			}
 		}
@@ -314,7 +320,7 @@ class Frontend {
 		// Recuperação e definição da palavra-passe: páginas públicas, com ou sem
 		// sessão iniciada (a ligação do email pode abrir-se noutra sessão).
 		if ( in_array( $vista, Entrada::VISTAS, true ) ) {
-			return self::publico( '<div class="condu--auth">' . condu_template( $vista ) . '</div>', 'entrar' );
+			return self::publico( '<div class="condu--auth">' . condu_template( $vista ) . '</div>', 'confirmar-registo' === $vista ? 'registo' : 'entrar' );
 		}
 		if ( ! is_user_logged_in() ) {
 			return self::publico( '<div class="condu--auth">' . condu_template( 'login' ) . '</div>', 'entrar' );
@@ -379,7 +385,8 @@ class Frontend {
 		if ( 'confirmado' === $r ) {
 			$p = Db::get( 'pagamentos', $pid );
 			$q = $p ? Db::get( 'quotas', (int) $p->quota_id ) : null;
-			if ( $q && 'paga' === $q->estado && Quotas::recibos( array( (int) $q->id ) ) ) {
+			// Só promete o recibo se for do próprio condómino (RN08, RN20).
+			if ( $q && 'paga' === $q->estado && Quotas::recibos( array( (int) $q->id ), array_keys( Access::registos_no_condominio( (int) $q->condominio_id ) ) ) ) {
 				return condu_alert( 'sucesso', 'Pagamento confirmado', 'A quota ficou paga e o recibo está na conta corrente.' );
 			}
 			return condu_alert( 'sucesso', 'Pagamento confirmado', 'O pagamento ficou registado na conta corrente.' );
@@ -401,6 +408,21 @@ class Frontend {
 		}
 		if ( is_user_logged_in() && Access::empresa() ) {
 			return self::bloqueio( 'Já tem uma conta de empresa', 'A sua empresa já está registada. Continue na área CONDU.', $abrir );
+		}
+		// Depois do envio do formulário: o mesmo ecrã exista ou não conta com o
+		// email (RN01). A conta só é criada com a ligação de confirmação.
+		$enviado = Registos::enviado_do_pedido();
+		if ( null !== $enviado ) {
+			$reg    = (int) ( condu_settings()['pagina_registo'] ?? 0 );
+			$voltar = $reg ? (string) get_permalink( $reg ) : remove_query_arg( 'condu_enviado', condu_current_url() );
+			return self::bloqueio(
+				'Confirme o seu email',
+				'Enviámos uma ligação de confirmação para ' . $enviado . '. Abra-a nas próximas 24 horas para escolher a palavra-passe e criar a conta. Se não a receber, verifique o correio não desejado.'
+					. "\n\nSe o endereço estiver errado, volte ao registo e escreva-o de novo.",
+				condu_button( 'Voltar ao registo', 'secundario', array( 'href' => $voltar, 'icon' => 'seta-esquerda' ) )
+					. condu_button( 'Entrar', 'fantasma', array( 'href' => condu_url() ) ),
+				'mensagens'
+			);
 		}
 		return self::publico( '<div class="condu--auth">' . condu_flash() . condu_template( 'registo' ) . '</div>', 'registo' );
 	}
