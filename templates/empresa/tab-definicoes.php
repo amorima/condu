@@ -119,7 +119,23 @@ $dis = $rw ? array() : array( 'disabled' => 'disabled' );
 			<?php if ( $rw && $modo_teste ) : ?>
 				<hr class="condu-sep">
 				<h3 class="condu-h5">Conta de teste</h3>
-				<p class="condu-small">Só em modo de teste. Cria no Stripe uma conta do condomínio já verificada, com dados fictícios, para experimentar cartão, Multibanco e débito direto com o dinheiro a ir para a conta do condomínio e a tarifa descontada ao condomínio. Não serve para produção.</p>
+				<p class="condu-small">Só em modo de teste. Cria no Stripe uma conta do condomínio com dados fictícios, para experimentar cartão, Multibanco e débito direto com o dinheiro a ir para a conta do condomínio. Não serve para produção.</p>
+				<p class="condu-small condu-muted">Se a plataforma Stripe aceitar a responsabilidade pelas perdas, a conta fica logo verificada. Se o risco for gerido pelo Stripe, abre-se o formulário de ativação do Stripe: preencha-o com estes dados de teste.</p>
+				<?php
+				// Os dados ficam à vista antes de criar a conta (o Stripe abre logo o formulário), enquanto a ativação não termina e se o estado não puder ser lido.
+				$dados_teste = '' === $acct || is_wp_error( $estado_conta ) || ( is_array( $estado_conta ) && $estado_conta['teste'] && ! $estado_conta['charges_enabled'] );
+				?>
+				<?php if ( $dados_teste ) : ?>
+					<dl class="condu-dl condu-dl--compact">
+						<div><dt>Telefone</dt><dd><code>000 000 0000</code></dd></div>
+						<div><dt>Código por SMS</dt><dd><code>000000</code></dd></div>
+						<div><dt>Data de nascimento</dt><dd><code>01/01/1901</code></dd></div>
+						<div><dt>Morada (linha 1)</dt><dd><code>address_full_match</code></dd></div>
+						<div><dt>Número de identificação</dt><dd><code>000000000</code></dd></div>
+						<div><dt>IBAN</dt><dd><code>PT50000201231234567890154</code></dd></div>
+					</dl>
+					<p class="condu-small condu-muted">Nos documentos, escolha a opção de teste que o Stripe oferece.<?php echo '' !== $acct ? ' Para retomar a ativação, use «Continuar a ativação no Stripe», acima.' : ''; ?></p>
+				<?php endif; ?>
 				<?php if ( '' === $acct ) : ?>
 					<?php echo condu_form_open( 'stripe_conta_teste', array( 'c' => $cid ) ); // phpcs:ignore ?>
 						<div class="condu-actions"><?php echo condu_button( 'Criar conta de teste', 'secundario', array( 'icon' => 'mais' ) ); // phpcs:ignore ?></div>

@@ -2,6 +2,21 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.7.1] - 2026-12-02
+
+Correção da conta Stripe de teste e ajustes ao tutorial e ao perfil do condómino. Não há alterações à base de dados.
+
+- **Conta Stripe de teste.**
+  - Corrigido o erro «You tried to create a connected account with your platform as the losses collector». Acontecia nas plataformas Stripe com o risco gerido pelo Stripe, a configuração habitual de uma plataforma nova.
+  - Nesse caso, **Criar conta de teste** cria a conta com o risco e as tarifas do lado do Stripe e abre o formulário de ativação do Stripe. O formulário preenche-se com os dados de teste que aparecem no separador Definições do condomínio (telefone, código por SMS, data de nascimento, morada, número de identificação e IBAN de teste). No fim, o Stripe volta ao CONDU.
+  - Se a plataforma aceitar a responsabilidade pelas perdas no perfil de plataforma do Stripe, a conta de teste continua a ficar verificada num clique, como antes.
+  - Se o Stripe não deixar fechar uma conta de teste, a mensagem explica como desligá-la do condomínio e onde a fechar no painel do Stripe.
+- **Tutorial.**
+  - O botão **Saltar tutorial** passa a ser um só, no canto inferior direito, em vez de se repetir em cada balão. Não aparece no último passo, que já tem «Concluir». Nunca fica tapado pelo balão, também no telemóvel.
+  - **Ver tutorial** sai do menu do utilizador e passa para um cartão «Tutorial» nas definições: em Definições, na empresa, e em Perfil, no condómino.
+  - O primeiro balão diz «Boas-vindas ao CONDU». O email de acesso do condómino também.
+- **Perfil do condómino.** A página passa a duas colunas: à esquerda o perfil; à direita a palavra-passe, as comunicações, os contactos visíveis aos vizinhos e o tutorial. A caixa dos contactos deixa de ficar desalinhada e solta por baixo do perfil.
+
 ## [0.7.0] - 2026-12-02
 
 Equipa da empresa com níveis de acesso, tutorial na primeira entrada e conta Stripe de teste criada com a API de contas nova do Stripe. A versão da base de dados passa a 5: ao atualizar, o plugin acrescenta as colunas da equipa à tabela dos membros da empresa. Os membros que já existiam mantêm o acesso completo. Não se perdem dados.
@@ -124,6 +139,7 @@ Primeira versão no GitHub.
 - Conta Stripe de teste por condomínio e confirmação de pagamentos sem webhook.
 - Redesenho do frontend e README com os fluxos.
 
+[0.7.1]: https://github.com/amorima/condu/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/amorima/condu/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/amorima/condu/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/amorima/condu/compare/v0.5.0...v0.6.0

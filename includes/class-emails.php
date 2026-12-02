@@ -53,7 +53,7 @@ class Emails {
 		}
 		// A ligação abre a vista do CONDU, não o ecrã do wp-login.php.
 		$url = Entrada::url_definir( (string) $key, $u->user_login );
-		return self::send( $u->user_email, 'Acesso à área do condómino', 'Bem-vindo ao CONDU', self::p( 'A empresa que administra o seu condomínio criou-lhe um acesso à área do condómino.', 'Defina a sua palavra-passe para consultar a conta corrente, pagar quotas, reportar ocorrências e ler os documentos do prédio. A ligação é válida durante 24 horas; depois, use «Esqueceu-se da palavra-passe?» na página de entrada.' ), 'Definir palavra-passe', $url );
+		return self::send( $u->user_email, 'Acesso à área do condómino', 'Boas-vindas ao CONDU', self::p( 'A empresa que administra o seu condomínio criou-lhe um acesso à área do condómino.', 'Defina a sua palavra-passe para consultar a conta corrente, pagar quotas, reportar ocorrências e ler os documentos do prédio. A ligação é válida durante 24 horas; depois, use «Esqueceu-se da palavra-passe?» na página de entrada.' ), 'Definir palavra-passe', $url );
 	}
 
 	/**

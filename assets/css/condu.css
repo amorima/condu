@@ -1109,15 +1109,24 @@ html:not(.condu-js) .condu .condu-bar__menu { display: none; }
 .condu .condu-tour__titulo:focus { outline: none; }
 .condu .condu-tour__titulo:focus-visible { outline: 2px solid var(--condu-action-primary); outline-offset: 2px; border-radius: 4px; }
 .condu .condu-tour__texto { margin: 0 0 var(--condu-spacing-md); font-size: 15px; line-height: 22px; }
-.condu .condu-tour__acoes { display: flex; align-items: center; justify-content: space-between; gap: var(--condu-spacing-xs); flex-wrap: wrap; }
-.condu .condu-tour__nav { display: flex; gap: var(--condu-spacing-xs); margin-left: auto; }
-.condu .condu-tour [hidden] { display: none; }
+.condu .condu-tour__acoes { display: flex; align-items: center; justify-content: flex-end; gap: var(--condu-spacing-xs); }
+.condu .condu-tour__nav { display: flex; gap: var(--condu-spacing-xs); }
+.condu .condu-tour [hidden], .condu .condu-tour__saltar[hidden], .condu [data-condu-tour-item][hidden] { display: none; }
+/* Um só «Saltar tutorial», por cima do véu, no canto inferior direito. */
+.condu .condu-tour__saltar {
+	position: fixed; z-index: 96;
+	right: max(var(--condu-spacing-lg), env(safe-area-inset-right));
+	bottom: max(var(--condu-spacing-lg), env(safe-area-inset-bottom));
+}
+@media (max-width: 640px) {
+	.condu .condu-tour__saltar { right: var(--condu-spacing-sm); bottom: var(--condu-spacing-sm); }
+}
 @media (prefers-reduced-motion: no-preference) {
 	.condu .condu-tour { transition: left .18s ease, top .18s ease; }
 	.condu .condu-tour__realce { transition: left .18s ease, top .18s ease, width .18s ease, height .18s ease; }
 }
 @media print {
-	.condu .condu-tour, .condu .condu-tour__realce { display: none; }
+	.condu .condu-tour, .condu .condu-tour__realce, .condu .condu-tour__saltar { display: none; }
 }
 
 @media print {

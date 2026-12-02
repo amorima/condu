@@ -597,53 +597,64 @@ class Stripe {
 	}
 
 	/**
-	 * Cria a conta ligada do condomínio (o Stripe cobra as tarifas à conta ligada)
-	 * e devolve a ligação de ativação.
+	 * Cria no Stripe uma conta ligada com o risco gerido pelo Stripe
+	 * (fees_collector e losses_collector = stripe, com painel próprio) e liga-a ao
+	 * condomínio.
 	 *
 	 * Desde 2026 o Stripe só aceita contas novas pela API v2 (POST
-	 * /v2/core/accounts). fees_collector=stripe e losses_collector=stripe
-	 * correspondem à conta v1 com controller.fees.payer=account: nas cobranças
-	 * diretas o Stripe desconta a tarifa ao condomínio (RN13) e o dinheiro fica na
-	 * conta dele (RN12). O condomínio ativa a conta no Stripe, com painel próprio.
+	 * /v2/core/accounts). Esta combinação corresponde à antiga conta v1 com
+	 * controller.fees.payer=account: nas cobranças diretas o Stripe desconta a
+	 * tarifa ao condomínio (RN13) e o dinheiro fica na conta dele (RN12). É também a
+	 * única que o Stripe aceita a uma plataforma com o risco gerido pelo Stripe
+	 * (managed risk). Os termos e a verificação são entregues pelo próprio
+	 * condomínio, na ativação pelo Stripe (ligacao_ativacao()).
+	 *
+	 * @param object $cond     Condomínio.
+	 * @param string $email    Email de contacto da conta.
+	 * @param array  $metadata Metadados além de condu_condominio (condu_teste nas contas de teste).
+	 * @param string $registo  Ação gravada no registo do condomínio.
+	 * @return string|\WP_Error Identificador acct_ da conta, já guardado no condomínio.
+	 */
+	private static function criar_conta_gerida( object $cond, string $email, array $metadata = array(), string $registo = 'stripe_conta_criada' ) {
+		$res = self::request_v2(
+			'POST',
+			'core/accounts',
+			array(
+				'display_name'  => mb_substr( (string) $cond->nome, 0, 100 ),
+				'contact_email' => $email,
+				'identity'      => array( 'country' => 'PT' ),
+				'dashboard'     => 'full',
+				'defaults'      => array(
+					'responsibilities' => array(
+						'fees_collector'   => 'stripe',
+						'losses_collector' => 'stripe',
+					),
+				),
+				'configuration' => self::configuracao_conta(),
+				'metadata'      => array_merge( array( 'condu_condominio' => (string) $cond->id ), $metadata ),
+			)
+		);
+		if ( is_wp_error( $res ) ) {
+			return self::erro_conta( $res );
+		}
+		$acct = (string) ( $res['id'] ?? '' );
+		if ( ! preg_match( '/^acct_[A-Za-z0-9]+$/', $acct ) ) {
+			return new \WP_Error( 'condu', 'O Stripe não devolveu o identificador da conta.' );
+		}
+		// A conta já existe no Stripe: liga-a logo, para nunca ficar perdida.
+		Db::update( 'condominios', (int) $cond->id, array( 'stripe_account_id' => $acct ) );
+		Db::log( (int) $cond->id, $registo, $acct );
+		return $acct;
+	}
+
+	/**
+	 * Ligação de ativação da conta no Stripe (termos, identidade e IBAN), que
+	 * regressa ao separador Definições do condomínio. Usa account_links da v1, que
+	 * aceita contas v2, e recorre às ligações da v2 se a v1 a recusar.
 	 *
 	 * @return string|\WP_Error
 	 */
-	public static function ligar_conta( int $condominio_id ) {
-		$cond = Db::get( 'condominios', $condominio_id );
-		if ( ! $cond ) {
-			return new \WP_Error( 'condu', 'Condomínio inexistente.' );
-		}
-		$acct = (string) $cond->stripe_account_id;
-		if ( '' === $acct ) {
-			$email = (string) wp_get_current_user()->user_email;
-			$res   = self::request_v2(
-				'POST',
-				'core/accounts',
-				array(
-					'display_name'  => mb_substr( (string) $cond->nome, 0, 100 ),
-					'contact_email' => $email,
-					'identity'      => array( 'country' => 'PT' ),
-					'dashboard'     => 'full',
-					'defaults'      => array(
-						'responsibilities' => array(
-							'fees_collector'   => 'stripe',
-							'losses_collector' => 'stripe',
-						),
-					),
-					'configuration' => self::configuracao_conta(),
-					'metadata'      => array( 'condu_condominio' => (string) $condominio_id ),
-				)
-			);
-			if ( is_wp_error( $res ) ) {
-				return self::erro_conta( $res );
-			}
-			$acct = (string) ( $res['id'] ?? '' );
-			if ( '' === $acct ) {
-				return new \WP_Error( 'condu', 'O Stripe não devolveu o identificador da conta.' );
-			}
-			Db::update( 'condominios', $condominio_id, array( 'stripe_account_id' => $acct ) );
-			Db::log( $condominio_id, 'stripe_conta_criada', $acct );
-		}
+	private static function ligacao_ativacao( string $acct, int $condominio_id ) {
 		// No regresso da ativação, o separador Definições volta a ler o estado ao Stripe.
 		self::esquecer_estado_conta( $acct );
 		$back = condu_url( array( 'vista' => 'condominio', 'c' => $condominio_id, 'tab' => 'definicoes' ) ) . '#pagamentos';
@@ -658,7 +669,6 @@ class Stripe {
 			)
 		);
 		if ( is_wp_error( $link ) ) {
-			// As contas v2 também têm ligações de ativação próprias na v2.
 			$link = self::request_v2(
 				'POST',
 				'core/account_links',
@@ -678,7 +688,29 @@ class Stripe {
 		if ( is_wp_error( $link ) ) {
 			return $link;
 		}
-		return (string) ( $link['url'] ?? '' );
+		$url = (string) ( $link['url'] ?? '' );
+		return 0 === strpos( $url, 'https://' ) ? $url : new \WP_Error( 'condu', 'O Stripe não devolveu a ligação de ativação.' );
+	}
+
+	/**
+	 * Cria a conta ligada do condomínio, se ainda não existir, e devolve a ligação
+	 * de ativação no Stripe.
+	 *
+	 * @return string|\WP_Error
+	 */
+	public static function ligar_conta( int $condominio_id ) {
+		$cond = Db::get( 'condominios', $condominio_id );
+		if ( ! $cond ) {
+			return new \WP_Error( 'condu', 'Condomínio inexistente.' );
+		}
+		$acct = (string) $cond->stripe_account_id;
+		if ( '' === $acct ) {
+			$acct = self::criar_conta_gerida( $cond, (string) wp_get_current_user()->user_email );
+			if ( is_wp_error( $acct ) ) {
+				return $acct;
+			}
+		}
+		return self::ligacao_ativacao( $acct, $condominio_id );
 	}
 
 	/**
@@ -700,30 +732,31 @@ class Stripe {
 	}
 
 	/**
-	 * Cria uma conta ligada de teste, já verificada, para o condomínio. Só existe
-	 * em modo de teste e com uma chave sk_test_: os dados pessoais, a morada, o
-	 * documento e o IBAN são os valores fictícios publicados pelo Stripe
-	 * (docs.stripe.com/connect/testing) e a aceitação dos termos é simulada.
+	 * Cria uma conta ligada de teste para o condomínio. Só existe em modo de teste e
+	 * com uma chave sk_test_. Os dados pessoais, a morada, o documento e o IBAN são
+	 * os valores fictícios publicados pelo Stripe (docs.stripe.com/connect/testing).
 	 *
-	 * Desde 2026 o Stripe só aceita contas novas pela API v2. A criação faz-se em
-	 * dois passos:
-	 * 1. POST /v2/core/accounts, com o corpo que o próprio Stripe propõe para a
-	 *    antiga conta type=custom: sem painel (dashboard=none) e com a plataforma
-	 *    responsável pelas tarifas e perdas (fees_collector e losses_collector =
-	 *    application). É a única combinação em que a plataforma pode aceitar os
-	 *    termos e entregar a verificação pela API, por isso a aceitação dos termos
-	 *    vai já neste pedido.
-	 * 2. POST /v1/accounts/{id}, que o Stripe continua a aceitar para contas v2,
-	 *    com os dados de verificação e o IBAN de teste nos campos da v1.
+	 * Desde 2026 o Stripe só aceita contas novas pela API v2. Há dois caminhos,
+	 * conforme a responsabilidade pelas perdas definida no perfil de plataforma do
+	 * Stripe:
 	 *
-	 * Nesta combinação o Stripe cobra as tarifas das cobranças diretas à
-	 * plataforma, e não ao condomínio. Como só existe em modo de teste, com
-	 * dinheiro fictício, não afeta a RN13; em produção usa-se sempre ligar_conta(),
-	 * em que a tarifa é descontada ao condomínio.
+	 * 1. Plataforma responsável pelas perdas: conta já verificada num clique.
+	 *    POST /v2/core/accounts sem painel (dashboard=none), com fees_collector e
+	 *    losses_collector = application, que é a única combinação em que a
+	 *    plataforma pode aceitar os termos e entregar a verificação pela API. Depois,
+	 *    POST /v1/accounts/{id} com os dados de verificação e o IBAN de teste. Nesta
+	 *    combinação o Stripe cobra as tarifas das cobranças diretas à plataforma;
+	 *    como só existe em modo de teste, com dinheiro fictício, não afeta a RN13.
+	 * 2. Risco gerido pelo Stripe (o Stripe recusa o primeiro caminho e pede
+	 *    losses_collector=stripe): conta igual à de produção (criar_conta_gerida()),
+	 *    marcada como de teste, e ligação de ativação do Stripe, onde se preenchem os
+	 *    dados de teste. Aqui o Stripe não deixa a plataforma aceitar os termos.
 	 *
-	 * @return string|\WP_Error Identificador acct_ da conta criada. Se a conta for
-	 *                          criada mas o segundo passo falhar, devolve um erro
-	 *                          condu_stripe_parcial, com a conta já ligada.
+	 * @return array|\WP_Error acct (identificador da conta) e ativacao (ligação de
+	 *                         ativação no Stripe, vazia se a conta já ficou
+	 *                         verificada). Se a conta for criada mas um passo
+	 *                         seguinte falhar, devolve um erro condu_stripe_parcial,
+	 *                         com a conta já ligada.
 	 */
 	public static function criar_conta_teste( int $condominio_id ) {
 		if ( ! self::teste() || ! self::chave_teste() ) {
@@ -775,7 +808,25 @@ class Stripe {
 			)
 		);
 		if ( is_wp_error( $res ) ) {
-			return self::erro_conta( $res );
+			if ( ! self::perdas_so_stripe( $res ) ) {
+				return self::erro_conta( $res );
+			}
+			// Caminho 2: risco gerido pelo Stripe, com ativação pelo Stripe.
+			$acct = self::criar_conta_gerida( $cond, $email, array( 'condu_teste' => '1' ), 'stripe_conta_teste' );
+			if ( is_wp_error( $acct ) ) {
+				return $acct;
+			}
+			$url = self::ligacao_ativacao( $acct, $condominio_id );
+			if ( is_wp_error( $url ) ) {
+				return new \WP_Error(
+					'condu_stripe_parcial',
+					'A conta de teste foi criada e ligada ao condomínio, mas o Stripe não devolveu a ligação de ativação: ' . rtrim( $url->get_error_message(), '. ' ) . '. Carregue em «Continuar a ativação no Stripe».'
+				);
+			}
+			return array(
+				'acct'     => $acct,
+				'ativacao' => $url,
+			);
 		}
 		$acct = (string) ( $res['id'] ?? '' );
 		if ( ! preg_match( '/^acct_[A-Za-z0-9]+$/', $acct ) ) {
@@ -830,7 +881,26 @@ class Stripe {
 				'A conta de teste foi criada e ligada ao condomínio, mas o Stripe recusou os dados de verificação: ' . rtrim( $upd->get_error_message(), '. ' ) . '. O estado da conta aparece abaixo. Se não puder receber pagamentos, apague-a e tente de novo.'
 			);
 		}
-		return $acct;
+		return array(
+			'acct'     => $acct,
+			'ativacao' => '',
+		);
+	}
+
+	/**
+	 * O Stripe recusou a conta porque a plataforma não aceitou a responsabilidade
+	 * pelas perdas (perfil de plataforma com o risco gerido pelo Stripe) e pede
+	 * losses_collector=stripe.
+	 */
+	private static function perdas_so_stripe( \WP_Error $e ): bool {
+		if ( 'condu_stripe' !== $e->get_error_code() ) {
+			return false;
+		}
+		$dados  = $e->get_error_data();
+		$codigo = is_array( $dados ) ? (string) ( $dados['codigo'] ?? '' ) : '';
+		$msg    = $e->get_error_message();
+		return false !== stripos( $msg, 'losses_collector' ) || false !== stripos( $msg, 'losses collector' )
+			|| in_array( $codigo, array( 'account_creation_liability_unacknowledged', 'account_creation_identity_verification_incomplete' ), true );
 	}
 
 	/**
@@ -891,7 +961,11 @@ class Stripe {
 			}
 			// Se o fecho pela v2 falhar, tenta ainda o DELETE da v1, que também fecha contas v2.
 			$del = self::request( 'DELETE', 'accounts/' . $acct );
-			return is_wp_error( $del ) ? $fecho : true;
+			if ( ! is_wp_error( $del ) ) {
+				return true;
+			}
+			// As contas com o risco gerido pelo Stripe podem não se deixar fechar pela plataforma.
+			return new \WP_Error( 'condu_stripe', 'O Stripe não deixou fechar a conta de teste: ' . rtrim( $fecho->get_error_message(), '. ' ) . '. Para a desligar do condomínio, limpe o campo «Conta Stripe ligada» e guarde. A conta pode ser fechada no painel do Stripe, em Connect.' );
 		}
 		// A v2 não a encontrou (conta antiga, criada pela v1, ou conta que já não
 		// existe): confirma e apaga pela v1.

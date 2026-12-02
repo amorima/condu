@@ -915,13 +915,19 @@ class Actions {
 	}
 
 	/**
-	 * Conta ligada de teste, já verificada, só em modo de teste (RN12, RN13).
+	 * Conta ligada de teste, só em modo de teste (RN12, RN13). Fica verificada
+	 * logo, ou segue para a ativação no Stripe quando a plataforma tem o risco
+	 * gerido pelo Stripe (ver Stripe::criar_conta_teste()).
 	 */
 	private static function a_stripe_conta_teste(): void {
 		$c = self::int( 'c' );
 		$r = Stripe::criar_conta_teste( $c );
 		if ( is_wp_error( $r ) ) {
 			self::back( $r->get_error_message(), 'condu_stripe_parcial' === $r->get_error_code() ? 'aviso' : 'erro', self::url_pagamentos( $c ) );
+		}
+		if ( '' !== $r['ativacao'] ) {
+			wp_redirect( $r['ativacao'] ); // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect
+			exit;
 		}
 		self::back( 'Conta de teste criada no Stripe. Para a experimentar, ative os pagamentos online com a referência da ata.', 'sucesso', self::url_pagamentos( $c ) );
 	}
@@ -2020,6 +2026,6 @@ class Actions {
 			status_header( 204 );
 			exit;
 		}
-		self::back( 'Pode rever o tutorial no menu do utilizador.', 'info' );
+		self::back( 'Pode rever o tutorial nas definições da conta.', 'info' );
 	}
 }

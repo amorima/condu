@@ -264,7 +264,7 @@ class Admin {
 
 		echo '<h3>Preparar o modo de teste (uma única vez)</h3><ol>';
 		echo '<li>Criar uma conta Stripe gratuita com país Portugal e abrir uma sandbox. Convidar os colegas do grupo para a sandbox, em vez de partilhar as chaves.</li>';
-		echo '<li>Na sandbox, iniciar o Connect como plataforma e aceitar a responsabilidade pelas perdas, necessária para as contas de teste que o CONDU cria.</li>';
+		echo '<li>Na sandbox, iniciar o Connect como plataforma. Se, no perfil de plataforma, a plataforma aceitar a responsabilidade pelas perdas, «Criar conta de teste» cria contas já verificadas; se o risco ficar com o Stripe, o CONDU abre o formulário de ativação do Stripe, onde se usam os dados de teste.</li>';
 		echo '<li>Nos métodos de pagamento da sandbox, ativar o Multibanco e o débito direto SEPA.</li>';
 		echo '<li>Copiar a chave publicável (<code>pk_test_…</code>) e a chave secreta (<code>sk_test_…</code>) para os campos acima, guardar e carregar em «Testar ligação ao Stripe».</li>';
 		echo '<li>No separador Definições de cada condomínio, usar «Criar conta de teste» e ativar os pagamentos online com a referência da ata.</li>';

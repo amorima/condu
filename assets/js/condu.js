@@ -539,8 +539,9 @@
 
 /*
  * Tutorial da primeira entrada (Condu\Tutorial): balões que apontam as funções
- * principais. Abre sozinho na primeira vez, salta-se com «Saltar tutorial» ou
- * Esc e revê-se em «Ver tutorial», no menu do utilizador. Cada passo aponta um
+ * principais. Abre sozinho na primeira vez, salta-se com o botão «Saltar
+ * tutorial», um só, no canto inferior direito, ou com Esc, e revê-se em «Ver
+ * tutorial», nas definições da conta (partials/tutorial-rever). Cada passo aponta um
  * elemento [data-tour]; os passos sem elemento na página (por exemplo, itens a
  * que um funcionário não tem acesso) ficam de fora, e os de elementos fora do
  * ecrã (gaveta fechada em ecrãs estreitos) aparecem ao centro.
@@ -628,7 +629,8 @@
 		var w = b.offsetWidth;
 		var h = b.offsetHeight;
 		var vw = window.innerWidth;
-		var vh = window.innerHeight;
+		// O balão não tapa o botão «Saltar tutorial», no canto inferior direito.
+		var vh = window.innerHeight - ( t.saltar && ! t.saltar.hidden ? t.saltar.offsetHeight + m : 0 );
 		if ( ! alvo ) {
 			b.setAttribute( 'data-lado', 'centro' );
 			b.style.left = Math.max( m, Math.round( ( vw - w ) / 2 ) ) + 'px';
@@ -662,7 +664,8 @@
 			y = r.top - 16 - h;
 		}
 		x = Math.min( Math.max( m, x ), vw - w - m );
-		y = Math.min( Math.max( m, y ), vh - h - m );
+		// Em ecrãs baixos, o topo do balão nunca sai do ecrã: aí o Saltar fica por cima dele.
+		y = Math.max( m, Math.min( Math.max( m, y ), vh - h - m ) );
 		b.setAttribute( 'data-lado', lado );
 		b.style.left = Math.round( x ) + 'px';
 		b.style.top = Math.round( y ) + 'px';
@@ -702,6 +705,7 @@
 		var voltar = t.foco;
 		t.balao.remove();
 		t.realce.remove();
+		t.saltar.remove();
 		window.removeEventListener( 'resize', posicionar );
 		window.removeEventListener( 'scroll', posicionar, true );
 		document.removeEventListener( 'keydown', teclas, true );
@@ -752,13 +756,11 @@
 		var texto = criar( 'p', 'condu-tour__texto' );
 		texto.id = 'condu-tour-texto';
 		var acoes = criar( 'div', 'condu-tour__acoes' );
-		var saltar = botao( 'Saltar tutorial', 'fantasma', 'saltar' );
 		var nav = criar( 'div', 'condu-tour__nav' );
 		var anterior = botao( 'Anterior', 'secundario', 'anterior' );
 		var seguinte = botao( 'Seguinte', 'primario', 'seguinte' );
 		nav.appendChild( anterior );
 		nav.appendChild( seguinte );
-		acoes.appendChild( saltar );
 		acoes.appendChild( nav );
 		balao.appendChild( contador );
 		balao.appendChild( titulo );
@@ -768,6 +770,10 @@
 		realce.setAttribute( 'aria-hidden', 'true' );
 		raiz.appendChild( realce );
 		raiz.appendChild( balao );
+		// Um só «Saltar tutorial», fora do balão, feito no servidor com o design system.
+		var modelo = document.getElementById( 'condu-tour-saltar' );
+		var saltar = modelo && modelo.content && modelo.content.firstElementChild ? modelo.content.firstElementChild.cloneNode( true ) : botao( 'Saltar tutorial', 'claro condu-tour__saltar', 'saltar' );
+		raiz.appendChild( saltar );
 
 		t = {
 			passos: passos,
@@ -783,15 +789,14 @@
 			alvo: null,
 			foco: foco || document.activeElement
 		};
+		saltar.addEventListener( 'click', fechar );
 		balao.addEventListener( 'click', function ( e ) {
 			var b = e.target.closest( '[data-acao]' );
 			if ( ! b || ! t ) {
 				return;
 			}
 			var acao = b.getAttribute( 'data-acao' );
-			if ( 'saltar' === acao ) {
-				fechar();
-			} else if ( 'anterior' === acao && t.i > 0 ) {
+			if ( 'anterior' === acao && t.i > 0 ) {
 				mostrar( t.i - 1 );
 			} else if ( 'seguinte' === acao ) {
 				if ( t.i < t.passos.length - 1 ) {

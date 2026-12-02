@@ -6,7 +6,7 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
-- Versão 0.7.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
+- Versão 0.7.1 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -276,7 +276,7 @@ O funcionário só vê no menu, nos separadores e no painel o que pode ver, e o 
 
 ### 13. Tutorial
 
-Na primeira entrada na área, a empresa e o condómino veem uma visita guiada em balões pelas funções principais (condomínios, mensagens, equipa e conta, no caso da empresa; quotas, ocorrências, documentos, assembleias, mural, mensagens e reservas, no caso do condómino). Pode ser saltada com **Saltar** ou com Esc e revista em **Ver tutorial**, no menu do utilizador.
+Na primeira entrada na área, a empresa e o condómino veem uma visita guiada em balões pelas funções principais (condomínios, mensagens, equipa e conta, no caso da empresa; quotas, ocorrências, documentos, assembleias, mural, mensagens e reservas, no caso do condómino). Pode ser saltada com **Saltar tutorial**, no canto inferior direito, ou com Esc. Revê-se em **Ver tutorial**, no cartão «Tutorial» das Definições (empresa) ou do Perfil (condómino).
 
 ### 14. Tarefa diária
 
@@ -318,7 +318,9 @@ O plugin não consegue arranjar sozinho uma conta Stripe. Alguém do grupo cria 
 **Em cada condomínio**
 
 1. No separador Definições, ativar os pagamentos online com uma referência de ata (RN14).
-2. Carregar em **Criar conta de teste**. O plugin cria uma conta ligada já verificada, com dados de teste do Stripe, e o dinheiro de teste passa a ir para essa conta. Se o Stripe criar a conta mas recusar os dados de verificação, aparece um aviso com o motivo: nesse caso, apagar a conta e tentar de novo.
+2. Carregar em **Criar conta de teste**. O dinheiro de teste passa a ir para essa conta. O que acontece depende do perfil de plataforma no Stripe (Definições › Connect › Perfil de plataforma):
+   - **Risco gerido pelo Stripe** (o habitual numa plataforma nova): o CONDU cria a conta e abre o formulário de ativação do Stripe. Preenche-se com os dados de teste que o separador Definições mostra: telefone `000 000 0000`, código por SMS `000000`, data de nascimento `01/01/1901`, morada `address_full_match`, número de identificação `000000000` e IBAN `PT50000201231234567890154`. Nos documentos, escolhe-se a opção de teste do Stripe. No fim, o Stripe volta ao CONDU; se a ativação ficar a meio, retoma-se em **Continuar a ativação no Stripe**.
+   - **Plataforma responsável pelas perdas**: a conta fica logo verificada, sem formulário. Se o Stripe criar a conta mas recusar os dados de verificação, aparece um aviso com o motivo: nesse caso, apagar a conta e tentar de novo.
 3. Quando já não for precisa, carregar em **Apagar conta de teste**.
 
 **Dados de teste**

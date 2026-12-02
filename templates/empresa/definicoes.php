@@ -61,5 +61,7 @@ $editavel = $dono && in_array( $empresa->estado, array( 'experiencia', 'ativa' )
 				<p class="condu-small">Plano, faturas, exportação e cancelamento estão em <a href="<?php echo esc_url( condu_url( array( 'vista' => 'conta' ) ) ); ?>">Conta e subscrição</a>. Os funcionários e o que cada um pode fazer estão em <a href="<?php echo esc_url( condu_url( array( 'vista' => 'equipa' ) ) ); ?>">Equipa</a>.</p>
 			<?php endif; ?>
 		</div>
+
+		<?php echo condu_template( 'partials/tutorial-rever' ); // phpcs:ignore ?>
 	</div>
 </div>

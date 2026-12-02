@@ -53,10 +53,6 @@ if ( 'plataforma' !== $perfil && ( current_user_can( 'edit_posts' ) || current_u
 			<?php foreach ( $itens as list( $label, $url, $icone ) ) : ?>
 				<li><a class="condu-umenu__item" href="<?php echo esc_url( $url ); ?>"><?php echo condu_icon( $icone, 18 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span><?php echo esc_html( $label ); ?></span></a></li>
 			<?php endforeach; ?>
-			<?php if ( in_array( $perfil, \Condu\Tutorial::PERFIS, true ) ) : ?>
-				<?php // O tutorial precisa do condu.js: o botão só aparece quando o script o ativa. ?>
-				<li hidden data-condu-tour-item><button type="button" class="condu-umenu__item" data-condu-tour-abrir><?php echo condu_icon( 'info', 18 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span>Ver tutorial</span></button></li>
-			<?php endif; ?>
 			<li class="condu-umenu__sep"><a class="condu-umenu__item" href="<?php echo esc_url( wp_logout_url( condu_url() ) ); ?>"><?php echo condu_icon( 'sair', 18 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span>Sair</span></a></li>
 		</ul>
 	</div>
