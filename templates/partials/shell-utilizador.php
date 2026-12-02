@@ -4,7 +4,7 @@
  * Funciona sem JavaScript (<details>); o condu.js fecha-o com Esc e ao clicar fora.
  *
  * @package Condu
- * @var string $perfil empresa, condomino, minimo ou publico.
+ * @var string $perfil empresa, condomino, plataforma, minimo ou publico.
  * @var string $meta   Texto por baixo do nome (empresa, "Condómino", ...).
  */
 
@@ -22,10 +22,13 @@ if ( 'empresa' === $perfil ) {
 	$itens[] = array( 'Conta e subscrição', condu_url( array( 'vista' => 'conta' ) ), 'cartao' );
 } elseif ( 'condomino' === $perfil ) {
 	$itens[] = array( 'Definições', condu_url( array( 'vista' => 'perfil' ) ), 'engrenagem' );
+} elseif ( 'plataforma' === $perfil ) {
+	$itens[] = array( 'Definições', condu_url( array( 'vista' => 'definicoes' ) ), 'engrenagem' );
+	$itens[] = array( 'CONDU › Definições', admin_url( 'admin.php?page=condu' ), 'wp-admin' );
 } elseif ( 'publico' === $perfil ) {
 	$itens[] = array( 'Área CONDU', condu_url(), 'inicio' );
 }
-if ( current_user_can( 'edit_posts' ) || current_user_can( 'condu_admin' ) ) {
+if ( 'plataforma' !== $perfil && ( current_user_can( 'edit_posts' ) || current_user_can( 'condu_admin' ) ) ) {
 	$itens[] = array( 'wp-admin', admin_url(), 'wp-admin' );
 }
 ?>

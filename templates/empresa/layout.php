@@ -119,7 +119,7 @@ $conteudo = (string) ob_get_clean();
 echo Frontend::shell( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	array(
 		'perfil'   => 'empresa',
-		'meta'     => $empresa ? $empresa->nome : 'Administração da plataforma',
+		'meta'     => $empresa ? $empresa->nome : '',
 		'grupos'   => $grupos,
 		'conteudo' => $conteudo,
 	)

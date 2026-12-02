@@ -14,8 +14,7 @@ use Condu\Frontend;
 defined( 'ABSPATH' ) || exit;
 
 if ( ! $empresa ) {
-	echo condu_alert( 'info', 'Administração da plataforma', 'A gestão das empresas e da faturação faz-se no wp-admin, em CONDU.' ); // phpcs:ignore
-	return;
+	return; // Só a empresa chega a esta vista (Frontend::area()).
 }
 $n     = Billing::fracoes_ativas( (int) $empresa->id );
 $mes   = Billing::subscricao( $n );

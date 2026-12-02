@@ -4,7 +4,7 @@
  * públicas ou o menu do utilizador.
  *
  * @package Condu
- * @var string $perfil  empresa, condomino, minimo ou publico.
+ * @var string $perfil  empresa, condomino, plataforma, minimo ou publico.
  * @var string $meta    Texto por baixo do nome no menu do utilizador.
  * @var bool   $com_nav Mostra o botão que recolhe o menu lateral (ou abre a gaveta).
  * @var string $atual   Na barra pública: entrar, registo ou simulador.
@@ -17,6 +17,10 @@ $meta    = isset( $meta ) ? (string) $meta : '';
 $com_nav = ! empty( $com_nav );
 $atual   = isset( $atual ) ? (string) $atual : '';
 $ligacoes = 'publico' === $perfil ? \Condu\Frontend::ligacoes_publicas() : array();
+if ( 'plataforma' === $perfil ) {
+	// Administrador da plataforma: as definições, os preços e o Stripe ficam no wp-admin.
+	$ligacoes['wp-admin'] = array( 'label' => 'CONDU › Definições', 'url' => admin_url( 'admin.php?page=condu' ), 'opcional' => true );
+}
 ?>
 <header class="condu-bar">
 	<?php if ( $com_nav ) : ?>

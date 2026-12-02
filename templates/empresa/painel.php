@@ -7,7 +7,6 @@
 
 use Condu\Access;
 use Condu\Condominios;
-use Condu\Db;
 use Condu\Empresas;
 use Condu\Frontend;
 use Condu\Ocorrencias;
@@ -40,19 +39,10 @@ foreach ( $conds as $c ) {
 }
 
 /*
- * Quem pode criar condomínios (RN02, RN04): a empresa em experiência ou ativa e,
- * para o administrador da plataforma sem empresa própria, qualquer empresa nesses
- * estados, escolhida no formulário.
+ * Só a própria empresa, em experiência ou ativa, cria condomínios (RN02, RN04).
+ * O administrador da plataforma não chega a esta vista (Frontend::area()).
  */
-$e_admin_sem_empresa = ! $empresa && Access::is_admin();
-$empresas_opcoes     = array();
-if ( $e_admin_sem_empresa ) {
-	foreach ( Db::where( 'empresas', array( 'estado' => array( 'experiencia', 'ativa' ) ), 'nome ASC' ) as $emp ) {
-		$empresas_opcoes[ (int) $emp->id ] = $emp->nome;
-	}
-}
-$pode_criar = $e_admin_sem_empresa ? (bool) $empresas_opcoes : ( $empresa && in_array( $empresa->estado, array( 'experiencia', 'ativa' ), true ) );
-$registo_id = (int) ( condu_settings()['pagina_registo'] ?? 0 );
+$pode_criar = $empresa && in_array( $empresa->estado, array( 'experiencia', 'ativa' ), true );
 
 /*
  * Hero: só usa os valores já calculados acima (sem consultas novas, por causa
@@ -60,13 +50,9 @@ $registo_id = (int) ( condu_settings()['pagina_registo'] ?? 0 );
  */
 $n_conds = count( $conds );
 $plural  = static fn( int $n, string $um, string $varios ): string => 1 === $n ? '1 ' . $um : $n . ' ' . $varios;
-if ( $empresa ) {
-	$h_eyebrow = '<span>' . esc_html( $empresa->nome ) . '</span>' . condu_badge( $empresa->estado );
-} else {
-	$h_eyebrow = '<span>Administração da plataforma</span>';
-}
+$h_eyebrow = $empresa ? '<span>' . esc_html( $empresa->nome ) . '</span>' . condu_badge( $empresa->estado ) : '';
 if ( $n_conds ) {
-	$h_texto = sprintf( '%s %s e %s.', $empresa ? 'Tem' : 'A plataforma tem', $plural( $n_conds, 'condomínio', 'condomínios' ), $plural( (int) $fracoes, 'fração ativa', 'frações ativas' ) );
+	$h_texto = sprintf( 'Tem %s e %s.', $plural( $n_conds, 'condomínio', 'condomínios' ), $plural( (int) $fracoes, 'fração ativa', 'frações ativas' ) );
 } else {
 	$h_texto = $pode_criar ? 'São três passos: condomínio, frações e quotas.' : 'Ainda não há condomínios na carteira.';
 }
@@ -147,7 +133,7 @@ echo Frontend::hero( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEs
 	<div class="condu-card">
 		<?php
 		echo condu_empty( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-			$empresa ? 'Ainda não tem condomínios' : 'Ainda não há condomínios',
+			'Ainda não tem condomínios',
 			$pode_criar ? 'Crie o primeiro, acrescente as frações à mão ou por CSV e emita as quotas do mês.' : '',
 			'predio',
 			$pode_criar ? condu_button( 'Criar o primeiro condomínio', 'primario', array( 'href' => '#novo-condominio', 'icon' => 'mais' ) ) : ''
@@ -157,12 +143,7 @@ echo Frontend::hero( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEs
 <?php endif; ?>
 
 <?php if ( ! $pode_criar ) : ?>
-	<?php if ( $e_admin_sem_empresa ) : ?>
-		<?php echo condu_alert( 'info', 'Ainda não há empresas gestoras ativas', 'Para criar um condomínio, registe primeiro uma empresa (numa janela anónima, na página de registo) ou reative uma empresa em CONDU › Empresas no wp-admin.' ); // phpcs:ignore ?>
-		<?php if ( $registo_id ) : ?>
-			<p><?php echo condu_button( 'Abrir o registo de empresa', 'secundario', array( 'href' => get_permalink( $registo_id ), 'icon' => 'externo' ) ); // phpcs:ignore ?></p>
-		<?php endif; ?>
-	<?php elseif ( $empresa ) : ?>
+	<?php if ( $empresa ) : ?>
 		<?php echo condu_alert( 'aviso', 'Não é possível criar condomínios', 'A conta está só de consulta. Subscreva um plano para voltar a criar e editar condomínios.' ); // phpcs:ignore ?>
 		<p><?php echo condu_button( 'Ver conta e subscrição', 'secundario', array( 'href' => condu_url( array( 'vista' => 'conta' ) ), 'icon' => 'cartao' ) ); // phpcs:ignore ?></p>
 	<?php endif; ?>
@@ -175,9 +156,6 @@ echo Frontend::hero( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEs
 				<fieldset class="condu-fieldset">
 					<legend>Identificação</legend>
 					<?php
-					if ( $e_admin_sem_empresa ) {
-						echo condu_field( array( 'name' => 'empresa_id', 'label' => 'Empresa gestora', 'type' => 'select', 'required' => true, 'options' => array( '' => 'Escolha a empresa' ) + $empresas_opcoes, 'help' => 'Como administrador da plataforma, escolha a empresa que vai gerir o condomínio.', 'largo' => true ) ); // phpcs:ignore
-					}
 					echo condu_field( array( 'name' => 'nome', 'label' => 'Nome', 'required' => true, 'help' => 'Por exemplo, Edifício Atlântico.', 'largo' => true, 'attrs' => array( 'maxlength' => 190 ) ) ); // phpcs:ignore
 					echo condu_field( array( 'name' => 'morada', 'label' => 'Morada', 'attrs' => array( 'maxlength' => 255 ) ) ); // phpcs:ignore
 					echo condu_field( array( 'name' => 'nif', 'label' => 'NIF do condomínio', 'help' => '9 algarismos.', 'attrs' => array( 'inputmode' => 'numeric', 'maxlength' => 11, 'pattern' => '[0-9 ]{9,11}' ) ) ); // phpcs:ignore

@@ -4,8 +4,9 @@
  * conteúdo. Usada por todas as vistas do CONDU através de Frontend::shell().
  *
  * @package Condu
- * @var string $perfil   empresa, condomino, minimo (ecrãs bloqueantes, só Sair)
- *                       ou publico (entrada, registo e simulador).
+ * @var string $perfil   empresa, condomino, plataforma (administrador da
+ *                       plataforma), minimo (ecrãs bloqueantes, só Sair) ou
+ *                       publico (entrada, registo e simulador).
  * @var string $meta     Texto por baixo do nome no menu do utilizador.
  * @var array  $grupos   Grupos do menu lateral (ver partials/shell-nav). Vazio: sem menu lateral.
  * @var string $topo_nav HTML já escapado para o topo do menu lateral.

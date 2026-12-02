@@ -34,6 +34,13 @@ class Actions {
 	);
 
 	/**
+	 * Ações do administrador da plataforma no painel da área CONDU: estado das
+	 * empresas e registos por confirmar. Exigem a capacidade condu_admin,
+	 * verificada em dispatch(). Nenhuma toca em condomínios (RN23).
+	 */
+	private const PLATAFORMA = array( 'plataforma_empresa_estado', 'plataforma_registo' );
+
+	/**
 	 * Ações públicas, também sem sessão iniciada (admin_post_nopriv): registo
 	 * da empresa e confirmação do email, pedido de recuperação e definição da
 	 * palavra-passe.
@@ -56,7 +63,7 @@ class Actions {
 	private const REGISTO_MIN_SEGUNDOS = 3;
 
 	public static function init(): void {
-		foreach ( array_merge( self::GESTAO, self::GERAIS ) as $a ) {
+		foreach ( array_merge( self::GESTAO, self::GERAIS, self::PLATAFORMA ) as $a ) {
 			add_action( 'admin_post_condu_' . $a, array( __CLASS__, 'dispatch' ) );
 		}
 		foreach ( self::PUBLICAS as $a ) {
@@ -99,6 +106,9 @@ class Actions {
 				self::back( 'Não foi possível validar o pedido. Abra a página de novo e tente outra vez.', 'erro' );
 			}
 		} elseif ( ! is_user_logged_in() ) {
+			Access::deny();
+		}
+		if ( in_array( $name, self::PLATAFORMA, true ) && ! Access::is_admin() ) {
 			Access::deny();
 		}
 		if ( in_array( $name, self::GESTAO, true ) ) {
@@ -631,6 +641,55 @@ class Actions {
 	}
 
 	/* ---------------------------------------------------------------------
+	 * Administrador da plataforma (painel da área CONDU). dispatch() já
+	 * exigiu a capacidade condu_admin. Só empresas e registos de empresas:
+	 * nenhuma destas ações abre condomínios nem dados de condóminos (RN23).
+	 * ------------------------------------------------------------------ */
+
+	/**
+	 * Estado da conta de uma empresa (RN02, RN04), com as mesmas regras de
+	 * CONDU › Empresas no wp-admin (Empresas::mudar_estado()).
+	 */
+	private static function a_plataforma_empresa_estado(): void {
+		$id     = self::int( 'empresa' );
+		$estado = sanitize_key( self::str( 'estado' ) );
+		$ficha  = condu_url( array( 'vista' => 'empresa', 'e' => $id ) );
+		$e      = $id ? Db::get( 'empresas', $id ) : null;
+		if ( ! $e ) {
+			self::back( 'Esta empresa já não existe.', 'erro', condu_url() );
+		}
+		if ( ! isset( Empresas::ESTADOS[ $estado ] ) ) {
+			self::back( 'Escolha um estado válido.', 'erro', $ficha, 'estado' );
+		}
+		if ( $estado === $e->estado && 'experiencia' !== $estado ) {
+			self::back( 'A empresa já estava neste estado.', 'info', $ficha );
+		}
+		$r = Empresas::mudar_estado( $id, $estado );
+		if ( is_wp_error( $r ) ) {
+			self::back( $r->get_error_message(), 'erro', $ficha );
+		}
+		$msg = sprintf( 'Estado de %s mudado para «%s».', $e->nome, Empresas::ESTADOS[ $estado ] );
+		if ( 'experiencia' === $estado ) {
+			$e    = Db::get( 'empresas', $id );
+			$msg .= ' A experiência termina a ' . condu_date( $e ? $e->trial_ends : '' ) . '.';
+		}
+		self::back( $msg, 'sucesso', $ficha );
+	}
+
+	/**
+	 * Registo de empresa por confirmar (RN01): reenviar o email, ativar sem
+	 * email ou apagar, como em CONDU › Empresas no wp-admin (Registos::operar()).
+	 */
+	private static function a_plataforma_registo(): void {
+		$op = sanitize_key( self::str( 'operacao' ) );
+		if ( ! in_array( $op, Registos::OPERACOES, true ) ) {
+			self::back( 'Operação desconhecida.', 'erro' );
+		}
+		$r = Registos::operar( self::int( 'registo' ), $op );
+		self::back( $r[1], $r[0], condu_url( array( 'vista' => 'registos' ) ) );
+	}
+
+	/* ---------------------------------------------------------------------
 	 * Perfil do utilizador (empresa e condómino). Cada pessoa só altera a
 	 * própria conta: o ID vem sempre da sessão, nunca do formulário.
 	 * ------------------------------------------------------------------ */
@@ -742,20 +801,13 @@ class Actions {
 	}
 
 	/**
-	 * Cria um condomínio. O administrador da plataforma não tem empresa própria e
-	 * escolhe a empresa gestora no formulário. Só empresas em experiência ou ativas
-	 * podem criar (RN02, RN04).
+	 * Cria um condomínio na empresa do utilizador. Só a própria empresa, em
+	 * experiência ou ativa, cria condomínios (RN02, RN04); o administrador da
+	 * plataforma não gere condomínios nem escolhe a empresa (RN23).
 	 */
 	private static function a_condominio_criar(): void {
 		$painel = condu_url();
 		$e      = Access::empresa();
-		if ( ! $e && Access::is_admin() ) {
-			$eid = self::int( 'empresa_id' );
-			$e   = $eid ? Db::get( 'empresas', $eid ) : null;
-			if ( ! $e ) {
-				self::back( 'Escolha a empresa gestora do condomínio.', 'erro', $painel, 'empresa_id' );
-			}
-		}
 		if ( ! $e ) {
 			self::back( 'Esta conta não está associada a nenhuma empresa gestora.', 'erro', $painel );
 		}

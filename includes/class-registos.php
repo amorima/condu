@@ -299,6 +299,56 @@ class Registos {
 		return Db::delete( 'registos_pendentes', $id );
 	}
 
+	/** Operações do administrador sobre um registo por confirmar. */
+	public const OPERACOES = array( 'reenviar', 'ativar', 'apagar' );
+
+	/**
+	 * Operação do administrador da plataforma sobre um registo por confirmar
+	 * (RN01): reenviar o email com uma ligação nova, ativar sem email (quando o
+	 * servidor não envia correio) ou apagar. Comum ao wp-admin (Admin::registo())
+	 * e ao painel da plataforma na área CONDU. Fica no registo de auditoria.
+	 *
+	 * Quem chama verifica a capacidade condu_admin e o nonce.
+	 *
+	 * @return array array( tipo, mensagem ), com o tipo sucesso, aviso ou erro.
+	 */
+	public static function operar( int $id, string $op ): array {
+		if ( 'reenviar' === $op ) {
+			$r = self::reenviar( $id );
+			if ( is_wp_error( $r ) ) {
+				return array( 'erro', $r->get_error_message() );
+			}
+			Db::log( 0, 'registo_reenviado', 'Registo por confirmar #' . $id );
+			return array( 'sucesso', 'Email de confirmação reenviado com uma ligação nova, válida durante 24 horas. A ligação anterior deixou de valer.' );
+		}
+		if ( 'ativar' === $op ) {
+			$r = self::ativar( $id );
+			if ( is_wp_error( $r ) ) {
+				return array( 'erro', 'condu_conta' === $r->get_error_code() ? 'Este email já tem conta no CONDU. O registo por confirmar foi apagado.' : $r->get_error_message() );
+			}
+			Db::log( 0, 'registo_ativado', 'Registo por confirmar #' . $id . ': empresa #' . (int) $r . ' criada sem confirmação do email' );
+			// A conta fica com uma palavra-passe aleatória (ativar()): só quem
+			// recebe o email da empresa a define (RN01).
+			$e    = Db::get( 'empresas', (int) $r );
+			$nome = $e ? $e->nome . ' (' . $e->email . ')' : 'empresa #' . (int) $r;
+			if ( $e && Emails::acesso_empresa( (int) $e->owner_user_id ) ) {
+				return array( 'sucesso', 'Conta criada sem confirmação do email: ' . $nome . ', em experiência. Enviámos para o email da empresa uma ligação para definir a palavra-passe.' );
+			}
+			return array( 'aviso', 'Conta criada sem confirmação do email: ' . $nome . ', em experiência, mas o servidor não enviou a ligação para definir a palavra-passe. O responsável pode pedi-la mais tarde em «Recuperar a palavra-passe», ou pode defini-la no wp-admin, em Utilizadores, e comunicá-la por outra via.' );
+		}
+		if ( 'apagar' === $op ) {
+			if ( ! Db::get( 'registos_pendentes', $id ) ) {
+				return array( 'erro', 'Este registo já não existe.' );
+			}
+			if ( ! self::apagar( $id ) ) {
+				return array( 'erro', 'Não foi possível apagar o registo.' );
+			}
+			Db::log( 0, 'registo_apagado', 'Registo por confirmar #' . $id );
+			return array( 'sucesso', 'Registo por confirmar apagado. A ligação enviada deixou de valer.' );
+		}
+		return array( 'erro', 'Operação desconhecida.' );
+	}
+
 	/** Apaga os registos com a ligação expirada. Corre na tarefa diária. */
 	public static function limpar_expirados(): int {
 		global $wpdb;

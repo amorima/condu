@@ -80,16 +80,138 @@ class Billing {
 		return round( (float) $sum, 2 );
 	}
 
+	/**
+	 * Comissão de várias empresas num período, numa só consulta agrupada por
+	 * empresa (RN16). Mesmas regras de comissao(): pagamentos do Stripe
+	 * confirmados no período, em qualquer condomínio da empresa.
+	 *
+	 * @param string $periodo Mês no formato AAAA-MM.
+	 * @param int[]  $ids     Identificadores das empresas; vazio para todas.
+	 * @return array empresa_id => comissão.
+	 */
+	public static function comissao_por_empresa( string $periodo, array $ids = array() ): array {
+		global $wpdb;
+		$tp  = condu_table( 'pagamentos' );
+		$tc  = condu_table( 'condominios' );
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+		$sql = "SELECT c.empresa_id, SUM(p.comissao) AS v FROM {$tp} p INNER JOIN {$tc} c ON c.id = p.condominio_id WHERE p.origem = 'stripe' AND p.estado = 'confirmado' AND p.confirmado_em LIKE %s";
+		if ( $ids ) {
+			$sql .= ' AND c.empresa_id IN (' . implode( ',', $ids ) . ')';
+		}
+		$out = array();
+		foreach ( (array) $wpdb->get_results( $wpdb->prepare( $sql . ' GROUP BY c.empresa_id', $wpdb->esc_like( $periodo ) . '%' ) ) as $r ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			$out[ (int) $r->empresa_id ] = round( (float) $r->v, 2 );
+		}
+		return $out;
+	}
+
+	/**
+	 * Número de condomínios de cada empresa (ativos ou não, como na lista de
+	 * empresas do wp-admin), numa só consulta.
+	 *
+	 * @param int[] $ids Identificadores das empresas; vazio para todas.
+	 * @return array empresa_id => número de condomínios.
+	 */
+	public static function condominios_por_empresa( array $ids = array() ): array {
+		global $wpdb;
+		$tc  = condu_table( 'condominios' );
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+		$sql = "SELECT empresa_id, COUNT(*) AS n FROM {$tc}";
+		if ( $ids ) {
+			$sql .= ' WHERE empresa_id IN (' . implode( ',', $ids ) . ')';
+		}
+		$out = array();
+		foreach ( (array) $wpdb->get_results( $sql . ' GROUP BY empresa_id' ) as $r ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			$out[ (int) $r->empresa_id ] = (int) $r->n;
+		}
+		return $out;
+	}
+
+	/**
+	 * Subscrição a faturar à empresa no mês, com as regras de faturar(): sem
+	 * subscrição em experiência nem depois de cancelada (RN02, RN04), e o plano
+	 * anual ativo não entra na fatura mensal, porque se fatura de uma vez.
+	 *
+	 * Decisão em aberto: uma conta em consulta (experiência terminada sem
+	 * subscrever) paga o escalão ou o mínimo mensal, regra que já existia em
+	 * faturar(). A RN02 diz «depois só consulta»; se o grupo decidir que a conta
+	 * em consulta não paga, junta 'consulta' à primeira condição e dá-lhe um
+	 * motivo em sem_subscricao_motivo().
+	 *
+	 * @param object $e       Linha da tabela empresas (estado e plano).
+	 * @param int    $fracoes Frações ativas da empresa.
+	 */
+	public static function subscricao_do_mes( object $e, int $fracoes ): float {
+		if ( 'experiencia' === $e->estado || 'cancelada' === $e->estado ) {
+			return 0.0;
+		}
+		if ( 'anual' === $e->plano && 'ativa' === $e->estado ) {
+			return 0.0; // O plano anual é faturado de uma vez, equivalente a dez meses.
+		}
+		return self::subscricao( $fracoes ); // RN03.
+	}
+
+	/**
+	 * Porque é que a empresa não paga subscrição no mês (subscricao_do_mes()),
+	 * em texto para a interface. Vazio quando paga.
+	 *
+	 * @param object $e Linha da tabela empresas (estado e plano).
+	 */
+	public static function sem_subscricao_motivo( object $e ): string {
+		if ( 'experiencia' === $e->estado ) {
+			return 'Em experiência, sem subscrição';
+		}
+		if ( 'cancelada' === $e->estado ) {
+			return 'Cancelada, sem subscrição';
+		}
+		if ( 'anual' === $e->plano && 'ativa' === $e->estado ) {
+			return 'Plano anual, faturado de uma vez';
+		}
+		return '';
+	}
+
+	/**
+	 * Totais de várias empresas no período, com um número fixo de consultas
+	 * (três), seja qual for o número de empresas: condomínios, frações ativas,
+	 * subscrição a faturar (RN03) e comissão das quotas pagas online (RN16).
+	 * Só totais: nenhum dado de condóminos.
+	 *
+	 * @param object[] $empresas Linhas da tabela empresas.
+	 * @param string   $periodo  Mês no formato AAAA-MM.
+	 * @return array empresa_id => array( condominios, fracoes, subscricao, comissao, total ).
+	 */
+	public static function totais_por_empresa( array $empresas, string $periodo ): array {
+		$ids = array_map( static fn( $e ) => (int) $e->id, $empresas );
+		if ( ! $ids ) {
+			return array();
+		}
+		$conds = self::condominios_por_empresa( $ids );
+		$fr    = self::fracoes_ativas_por_empresa( $ids );
+		$com   = self::comissao_por_empresa( $periodo, $ids );
+		$out   = array();
+		foreach ( $empresas as $e ) {
+			$id         = (int) $e->id;
+			$n          = $fr[ $id ] ?? 0;
+			$sub        = self::subscricao_do_mes( $e, $n );
+			$c          = $com[ $id ] ?? 0.0;
+			$out[ $id ] = array(
+				'condominios' => $conds[ $id ] ?? 0,
+				'fracoes'     => $n,
+				'subscricao'  => $sub,
+				'comissao'    => $c,
+				'total'       => round( $sub + $c, 2 ),
+			);
+		}
+		return $out;
+	}
+
 	public static function faturar( int $empresa_id, string $periodo ): int {
 		$e = Db::get( 'empresas', $empresa_id );
 		if ( ! $e || Db::first( 'faturas', array( 'empresa_id' => $empresa_id, 'periodo' => $periodo ) ) ) {
 			return 0;
 		}
 		$n     = self::fracoes_ativas( $empresa_id );
-		$sub   = 'experiencia' === $e->estado || 'cancelada' === $e->estado ? 0 : self::subscricao( $n );
-		if ( 'anual' === $e->plano && 'ativa' === $e->estado ) {
-			$sub = 0; // O plano anual é faturado de uma vez, equivalente a dez meses.
-		}
+		$sub   = self::subscricao_do_mes( $e, $n );
 		$com   = self::comissao( $empresa_id, $periodo );
 		return Db::insert(
 			'faturas',

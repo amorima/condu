@@ -11,6 +11,14 @@ defined( 'ABSPATH' ) || exit;
 
 class Empresas {
 
+	/** Estados da conta da empresa (RN02, RN04): só os dois primeiros escrevem. */
+	public const ESTADOS = array(
+		'experiencia' => 'Experiência',
+		'ativa'       => 'Ativa',
+		'consulta'    => 'Só consulta',
+		'cancelada'   => 'Cancelada',
+	);
+
 	/**
 	 * Valida os dados do formulário de registo (RN01), sem criar nada nem dizer
 	 * se o email já tem conta: essa verificação fica para Registos::pedir(),
@@ -157,6 +165,37 @@ class Empresas {
 				'plano'  => 'anual' === $plano ? 'anual' : 'mensal',
 			)
 		);
+	}
+
+	/**
+	 * Muda o estado da conta da empresa por decisão do administrador da
+	 * plataforma (wp-admin, CONDU › Empresas, ou painel da plataforma na área
+	 * CONDU). Voltar a experiência dá um período novo, contado a partir de hoje
+	 * com os dias das definições (RN02). Fica no registo de auditoria.
+	 *
+	 * Quem chama verifica a capacidade condu_admin e o nonce.
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function mudar_estado( int $empresa_id, string $estado ) {
+		if ( ! isset( self::ESTADOS[ $estado ] ) ) {
+			return new \WP_Error( 'condu', 'Escolha um estado válido.' );
+		}
+		$e = $empresa_id ? Db::get( 'empresas', $empresa_id ) : null;
+		if ( ! $e ) {
+			return new \WP_Error( 'condu', 'Esta empresa já não existe.' );
+		}
+		$upd = array( 'estado' => $estado );
+		if ( 'experiencia' === $estado ) {
+			$dias              = max( 0, (int) ( condu_settings()['experiencia_dias'] ?? 30 ) );
+			$upd['trial_ends'] = wp_date( 'Y-m-d', strtotime( '+' . $dias . ' days', current_time( 'timestamp' ) ) );
+		}
+		if ( ! Db::update( 'empresas', (int) $e->id, $upd ) ) {
+			Db::last_error();
+			return new \WP_Error( 'condu', 'Não foi possível mudar o estado da empresa. Tente de novo.' );
+		}
+		Db::log( 0, 'empresa_estado', sprintf( 'Empresa #%d: de %s para %s', (int) $e->id, $e->estado, $estado ) );
+		return true;
 	}
 
 	/**

@@ -79,13 +79,8 @@ class Admin {
 		self::check( 'condu_admin_empresa' );
 		$id     = isset( $_POST['empresa'] ) ? absint( $_POST['empresa'] ) : 0;
 		$estado = isset( $_POST['estado'] ) ? sanitize_key( $_POST['estado'] ) : '';
-		if ( $id && in_array( $estado, array( 'experiencia', 'ativa', 'consulta', 'cancelada' ), true ) ) {
-			$upd = array( 'estado' => $estado );
-			if ( 'experiencia' === $estado ) {
-				$upd['trial_ends'] = wp_date( 'Y-m-d', strtotime( '+30 days', current_time( 'timestamp' ) ) );
-			}
-			Db::update( 'empresas', $id, $upd );
-		}
+		// Mesma regra do painel da plataforma na área CONDU (Empresas::mudar_estado()).
+		Empresas::mudar_estado( $id, $estado );
 		wp_safe_redirect( admin_url( 'admin.php?page=condu-empresas' ) );
 		exit;
 	}
@@ -98,30 +93,13 @@ class Admin {
 	public static function registo(): void {
 		$id = isset( $_POST['registo'] ) ? absint( $_POST['registo'] ) : 0;
 		self::check( 'condu_admin_registo_' . $id );
-		$op  = isset( $_POST['operacao'] ) ? sanitize_key( $_POST['operacao'] ) : '';
-		$res = array( 'error', 'Operação desconhecida.' );
-		if ( 'reenviar' === $op ) {
-			$r   = Registos::reenviar( $id );
-			$res = is_wp_error( $r ) ? array( 'error', $r->get_error_message() ) : array( 'success', 'Email de confirmação reenviado com uma ligação nova, válida durante 24 horas. A ligação anterior deixou de valer.' );
-		} elseif ( 'ativar' === $op ) {
-			$r = Registos::ativar( $id );
-			if ( is_wp_error( $r ) ) {
-				$res = array( 'error', 'condu_conta' === $r->get_error_code() ? 'Este email já tem conta no CONDU. O registo por confirmar foi apagado.' : $r->get_error_message() );
-			} else {
-				// A conta fica com uma palavra-passe aleatória (Registos::ativar()):
-				// só quem recebe o email da empresa a define (RN01).
-				$e    = Db::get( 'empresas', (int) $r );
-				$nome = $e ? $e->nome . ' (' . $e->email . ')' : 'empresa #' . (int) $r;
-				if ( $e && Emails::acesso_empresa( (int) $e->owner_user_id ) ) {
-					$res = array( 'success', 'Conta criada sem confirmação do email: ' . $nome . ', em experiência. Enviámos para o email da empresa uma ligação para definir a palavra-passe.' );
-				} else {
-					$res = array( 'warning', 'Conta criada sem confirmação do email: ' . $nome . ', em experiência, mas o servidor não enviou a ligação para definir a palavra-passe. O responsável pode pedi-la mais tarde em «Recuperar a palavra-passe», ou pode defini-la em Utilizadores e comunicá-la por outra via.' );
-				}
-			}
-		} elseif ( 'apagar' === $op ) {
-			$res = Registos::apagar( $id ) ? array( 'success', 'Registo por confirmar apagado. A ligação enviada deixou de valer.' ) : array( 'error', 'Não foi possível apagar o registo.' );
-		}
-		set_transient( 'condu_admin_registo_' . get_current_user_id(), $res, 5 * MINUTE_IN_SECONDS );
+		$op      = isset( $_POST['operacao'] ) ? sanitize_key( $_POST['operacao'] ) : '';
+		$r       = Registos::operar( $id, $op );
+		$classes = array(
+			'sucesso' => 'success',
+			'aviso'   => 'warning',
+		);
+		set_transient( 'condu_admin_registo_' . get_current_user_id(), array( $classes[ $r[0] ] ?? 'error', $r[1] ), 5 * MINUTE_IN_SECONDS );
 		wp_safe_redirect( admin_url( 'admin.php?page=condu-empresas&registo=1#condu-registos' ) );
 		exit;
 	}
@@ -308,14 +286,16 @@ class Admin {
 		if ( ! $rows ) {
 			echo '<tr><td colspan="8">Ainda não há empresas registadas.</td></tr>';
 		}
-		$n_fracoes = Billing::fracoes_ativas_por_empresa();
+		// Totais com um número fixo de consultas, como no painel da plataforma.
+		$totais = Billing::totais_por_empresa( $rows, substr( condu_today(), 0, 7 ) );
 		foreach ( $rows as $e ) {
-			$n = $n_fracoes[ (int) $e->id ] ?? 0;
-			echo '<tr><td><strong>' . esc_html( $e->nome ) . '</strong><br><span class="description">' . esc_html( $e->email ) . '</span></td><td>' . esc_html( $e->nif ) . '</td><td>' . (int) Db::count( 'condominios', array( 'empresa_id' => (int) $e->id ) ) . '</td><td>' . (int) $n . '</td><td>' . esc_html( condu_money( Billing::subscricao( $n ) ) ) . ' / mês</td><td>' . esc_html( $e->estado ) . '</td><td>' . esc_html( condu_date( $e->trial_ends ) ) . '</td><td>';
+			$t = $totais[ (int) $e->id ];
+			$n = $t['fracoes'];
+			echo '<tr><td><strong>' . esc_html( $e->nome ) . '</strong><br><span class="description">' . esc_html( $e->email ) . '</span></td><td>' . esc_html( $e->nif ) . '</td><td>' . (int) $t['condominios'] . '</td><td>' . (int) $n . '</td><td>' . esc_html( condu_money( Billing::subscricao( $n ) ) ) . ' / mês</td><td>' . esc_html( $e->estado ) . '</td><td>' . esc_html( condu_date( $e->trial_ends ) ) . '</td><td>';
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:flex;gap:4px">';
 			wp_nonce_field( 'condu_admin_empresa' );
 			echo '<input type="hidden" name="action" value="condu_admin_empresa"><input type="hidden" name="empresa" value="' . (int) $e->id . '"><select name="estado">';
-			foreach ( array( 'experiencia', 'ativa', 'consulta', 'cancelada' ) as $st ) {
+			foreach ( array_keys( Empresas::ESTADOS ) as $st ) {
 				echo '<option value="' . esc_attr( $st ) . '"' . selected( $e->estado, $st, false ) . '>' . esc_html( $st ) . '</option>';
 			}
 			echo '</select><button class="button">Alterar</button></form></td></tr>';
@@ -374,9 +354,14 @@ class Admin {
 		if ( ! $rows ) {
 			echo '<tr><td colspan="7">Sem faturas.</td></tr>';
 		}
+		// Nomes das empresas numa só consulta, em vez de uma por fatura.
+		$ids   = array_values( array_unique( array_map( static fn( $f ) => (int) $f->empresa_id, $rows ) ) );
+		$nomes = array();
+		foreach ( Db::where( 'empresas', array( 'id' => $ids ) ) as $e ) {
+			$nomes[ (int) $e->id ] = (string) $e->nome;
+		}
 		foreach ( $rows as $f ) {
-			$e = Db::get( 'empresas', (int) $f->empresa_id );
-			echo '<tr><td>' . esc_html( $f->periodo ) . '</td><td>' . esc_html( $e ? $e->nome : '—' ) . '</td><td>' . (int) $f->fracoes_ativas . '</td><td>' . esc_html( condu_money( $f->valor_subscricao ) ) . '</td><td>' . esc_html( condu_money( $f->valor_comissao ) ) . '</td><td><strong>' . esc_html( condu_money( $f->valor_total ) ) . '</strong></td><td>' . esc_html( $f->estado ) . '</td></tr>';
+			echo '<tr><td>' . esc_html( $f->periodo ) . '</td><td>' . esc_html( $nomes[ (int) $f->empresa_id ] ?? '—' ) . '</td><td>' . (int) $f->fracoes_ativas . '</td><td>' . esc_html( condu_money( $f->valor_subscricao ) ) . '</td><td>' . esc_html( condu_money( $f->valor_comissao ) ) . '</td><td><strong>' . esc_html( condu_money( $f->valor_total ) ) . '</strong></td><td>' . esc_html( $f->estado ) . '</td></tr>';
 		}
 		echo '</tbody></table></div>';
 	}

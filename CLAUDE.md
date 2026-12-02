@@ -8,7 +8,7 @@ O CONDU é um plugin WordPress feito à medida para o protótipo de uma platafor
 
 Há três perfis:
 
-- **Plataforma** (administrador do WordPress, capacidade `condu_admin`): define preços, chaves do Stripe e estados das empresas no wp-admin, em CONDU › Definições, Empresas e Faturação.
+- **Plataforma** (administrador do WordPress, capacidade `condu_admin`): gere as empresas registadas, as subscrições e a faturação (relatório, Quadro 2). Define preços, chaves do Stripe e estados das empresas no wp-admin (CONDU › Definições, Empresas e Faturação) e tem um painel próprio na área CONDU (`templates/admin/`). **Não intervém na gestão dos condomínios**: sem empresa própria, não vê nem altera condomínios, frações, condóminos, quotas, ocorrências nem documentos (RN23, minimização de dados do RGPD).
 - **Empresa gestora** (papel `condu_empresa`, capacidade `condu_gerir`): gere os seus condomínios, frações, condóminos, quotas, ocorrências, assembleias e documentos numa área privada no frontend.
 - **Condómino** (papel `condu_condomino`, capacidade `condu_condomino`): vê e paga quotas, abre ocorrências, consulta documentos e assembleias, usa o mural, as mensagens e as reservas.
 
@@ -54,6 +54,7 @@ templates/
   login.php, registo.php, simulador.php
   empresa/                layout, painel, condominio, conta, definicoes, mensagens, ocorrencia, tab-*
   condomino/              layout, painel, quotas, ocorrencias, documentos, assembleias, mural, mensagens, reservas, perfil
+  admin/                  layout, painel, empresa, registos, definicoes (painel da plataforma)
   partials/               marca, email, mural, mensagens, ocorrencia, declaracao, convocatorias-papel, form-ocorrencia, cartoes-ocorrencia, perfil-dados, perfil-password
 assets/css/               condu.css (design system), admin.css, fontes.css
 assets/js/condu.js        Confirmações, autosubmit, simulador. Sem dependências
@@ -73,6 +74,12 @@ assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas
 
   As ações que correm sem sessão (registo, recuperação e definição da palavra-passe) ficam em `Actions::PUBLICAS`. Num erro de validação, usa `self::back( 'Mensagem', 'erro', '', 'nome_do_campo' )` ou um `WP_Error` com `array( 'campo' => … )`: o formulário volta preenchido (transiente `condu_old_<id>`, até 64 KB, sem palavras-passe nem ficheiros), aberto e com o campo assinalado. Só os campos feitos com `condu_field` são repostos; fecha formulários longos com `condu_form_close()` e abre o `<details>` à volta com `condu_form_falhou()`.
 - **Mensagens**: `Actions::back()` grava-as num transiente com `condu_flash_url()` e redireciona com `?condu_flash=<id>`. `condu_flash()` mostra-as uma vez e só ao mesmo utilizador.
+- **Administrador da plataforma**: `Access::pode_gerir()`, `pode_escrever()` e `condominios_geridos()` dependem só de `Access::empresa()` (dono ou membro); `Access::is_admin()` não dá acesso a nada de condomínio. `is_admin()` serve só o wp-admin, as ações de `Actions::PLATAFORMA` e o detalhe dos erros da base de dados. O papel administrator mantém a capacidade `condu_gerir`, que não dá acesso a nada por si. Não reintroduzas ramos `is_admin()` em permissões de condomínio, documentos, downloads ou exportação.
+  - `Frontend::area()` decide por esta ordem: empresa do utilizador (área da empresa), frações do utilizador (área do condómino), `condu_admin` (`Frontend::area_admin()`, painel da plataforma) e, por fim, os ecrãs de bloqueio.
+  - Painel da plataforma: `templates/admin/layout.php` com o perfil de shell `plataforma`; vistas `painel`, `empresa` (`&e=ID`), `registos` e `definicoes`; qualquer outra mostra o painel. Só totais, nunca dados de condóminos.
+  - Ações em `Actions::PLATAFORMA` (`plataforma_empresa_estado`, `plataforma_registo`); `dispatch()` exige `condu_admin`. A lógica é partilhada com o wp-admin: `Empresas::mudar_estado()` (com `Empresas::ESTADOS`) e `Registos::operar()`, que gravam no registo de auditoria.
+  - Totais com `Billing::totais_por_empresa()` (3 consultas agregadas, seja qual for o número de empresas). `Billing::subscricao_do_mes()` aplica as regras de `faturar()`.
+  - **Acesso de suporte** (não implementado): se um dia for preciso que o administrador veja um condomínio, o acesso tem de ser temporário, só de leitura, autorizado pela empresa e guardado no registo de auditoria.
 - **Permissões**: nunca confies no ID que vem do formulário. Usa `Access::pode_gerir()`, `pode_escrever()`, `pode_ver()`, `e_condomino_de()`, `e_dono_fracao()`. `Actions::condominio_de_objeto()` deduz o condomínio a partir de todos os objetos enviados (fração, quota, pagamento, publicação, ocorrência, etc.) e recusa se apontarem para condomínios diferentes ou não baterem com o `c` enviado. Um objeto novo que uma ação de `GESTAO` receba tem de entrar nesse mapa.
 - **Frações desativadas** (`fracoes.ativa = 0`) não contam para quotas, permilagem, subscrição nem acesso: `Access::condominos_do_utilizador()` só junta frações ativas.
 - **Entrada**: `Condu\Entrada` (`includes/class-entrada.php`) trata da entrada falhada, da recuperação e da definição da palavra-passe em vistas do CONDU (`vista=recuperar`, `vista=definir-palavra-passe`). Uma ligação para definir a palavra-passe usa sempre `Entrada::url_definir()`, nunca `wp-login.php?action=rp`. A página de termos fica em `condu_settings` (`pagina_termos`).
@@ -178,6 +185,8 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
 - **Testar ligação**: em CONDU › Definições, o botão «Testar ligação ao Stripe» faz `GET balance`. A mesma página tem o guia de preparação e os dados de teste. A versão para o grupo está no README.
 - `a_empresa_subscrever` passa a empresa a `ativa` sem cobrar nada. É uma simplificação do protótipo.
 
+**Regra de faturação por decidir**: uma empresa em `consulta` (experiência terminada sem subscrever) continua a pagar a subscrição, o escalão ou o mínimo de 19 €. `Billing::subscricao_do_mes()` só isenta `experiencia`, `cancelada` e o plano anual ativo, e `faturar_mes_anterior()` emite a fatura; o painel da plataforma conta-a na receita prevista. Isto contraria a leitura de «depois só consulta» da RN02. A correção está descrita no docblock da função; não a apliques sem o grupo decidir.
+
 **Divergência por decidir**: o relatório do grupo (Quadro 12) prevê WooCommerce para as subscrições e Dokan para os painéis das empresas. O código não usa nenhum dos dois. No servidor, o WooCommerce e o WooCommerce Stripe Gateway estão ativos e o Dokan está inativo. Não alinhes um com o outro sem o grupo decidir; assinala a divergência quando for relevante.
 
 ## Ambiente de produção (servidor da faculdade)
@@ -209,9 +218,8 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
 
 1. **Resolvido na 0.2.0: redirecionamentos com a subpasta duplicada.** `condu_current_url()` juntava o `REQUEST_URI` (que já traz `/~tdw/26-27/nec/wp-group01/`) a `home_url()`, e qualquer erro de formulário acabava em "Not Found". Agora junta-o só ao esquema, ao anfitrião e à porta. Além disso, os erros de `a_condominio_criar` regressam sempre ao painel. Ainda falta testar um formulário em cada área no servidor real.
 
-2. **Resolvido na 0.2.0: o administrador não conseguia criar condomínios.**
-   - O formulário mostra ao administrador sem empresa um campo «Empresa gestora», só com empresas em experiência ou ativas. `a_condominio_criar` aplica a RN02 à empresa escolhida.
-   - Sem empresas nesses estados, aparece um alerta com ligação ao registo.
+2. **Resolvido na 0.2.0 e revisto na 0.6.0: criação de condomínios.**
+   - Na 0.2.0, o administrador sem empresa passou a escolher a empresa gestora no formulário. **Na 0.6.0 isso foi retirado**: o administrador não gere condomínios e só a própria empresa, em experiência ou ativa, os cria. Os condomínios criados antes pelo administrador continuam na empresa escolhida.
    - Na página de registo, o administrador vê uma explicação em vez de "Já tem uma conta de empresa".
    - Empresas em consulta ou canceladas deixam de ver o formulário.
    - Se `Db::insert` falhar, aparece uma mensagem; o administrador vê também o erro da base de dados, que fica ainda em WooCommerce › Estado › Registos (origem `condu`, através de `Db::last_error()`).
@@ -257,14 +265,15 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
    3. paga com `4242 4242 4242 4242`, com o IBAN SEPA `PT50000201231234567890154` ou com Multibanco usando um email com `succeed_immediately`.
 6. Para mudar o estado de uma empresa (por exemplo, simular o fim da experiência), usa CONDU › Empresas no wp-admin.
 7. Para correr a tarefa diária sem esperar pelo cron, usa o botão em CONDU › Definições.
-8. Desde a 0.4.0:
+8. Como administrador da plataforma (sem empresa): abre `?page_id=1502` (painel da plataforma), a ficha de uma empresa e os registos por confirmar; muda o estado de uma empresa; tenta `?page_id=1502&vista=condominio&c=<id>` e o download de um documento: tem de cair no painel ou ser recusado.
+9. Desde a 0.4.0:
    - cria um condomínio com um NIF de 8 algarismos: o formulário volta preenchido, aberto e com o foco no NIF;
    - importa duas vezes o mesmo CSV: a segunda vez atualiza, não duplica;
    - desativa uma fração sem quotas por pagar e reativa-a;
    - regista um pagamento manual: o recibo aparece na lista de quotas e em Documentos; depois anula-o;
    - numa janela anónima, entra com a palavra-passe errada: volta à área com o email preenchido; experimenta «Esqueceu-se da palavra-passe?»;
    - envia o registo em menos de 3 segundos: tem de ser recusado.
-9. Desde a 0.5.0:
+10. Desde a 0.5.0:
    - regista uma empresa com um email que já tem conta: o ecrã é igual ao de um email novo e chega um email a dizer que a conta existe;
    - abre a ligação de confirmação sem carregar no botão: não pode ser criada nenhuma conta;
    - regista a venda de uma fração com recibos e anexos e confirma, com as contas do vendedor e do comprador, que nenhum vê os documentos do outro e que a empresa vê todos.

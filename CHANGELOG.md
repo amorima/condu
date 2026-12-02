@@ -2,6 +2,24 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.6.0] - 2026-12-02
+
+O administrador da plataforma deixa de funcionar como empresa gestora. Gere as empresas, as subscrições e a faturação, mas não entra nos condomínios. Não há alterações à base de dados e nenhum dado existente muda: os condomínios criados pelo administrador em versões anteriores continuam na empresa a que foram associados.
+
+- **Separação de papéis.**
+  - O administrador sem empresa própria já não vê nem gere nenhum condomínio, fração, condómino, quota, ocorrência, assembleia ou documento, nem pelo endereço direto nem por pedidos ao servidor. Os documentos privados também não abrem para ele.
+  - O formulário de novo condomínio deixa de ter o campo «Empresa gestora». Só a própria empresa, em experiência ou ativa, cria condomínios.
+  - Um administrador que seja também dono ou membro de uma empresa gere os condomínios dessa empresa como qualquer outra, com as mesmas regras de estado.
+- **Painel da plataforma** na área CONDU, com o mesmo aspeto da área da empresa:
+  - Empresas: empresas por estado, frações ativas na plataforma e receita prevista do mês (subscrições a faturar e comissão das quotas pagas online até hoje). A lista mostra NIF, estado, fim da experiência, plano, condomínios, frações ativas, subscrição e comissão do mês.
+  - Ficha de cada empresa: dados, totais do mês, faturas e mudança de estado.
+  - Registos por confirmar: reenviar o email, ativar sem email ou apagar.
+  - Definições: perfil e palavra-passe do administrador.
+  - Só mostra totais, nunca dados de condóminos. Tem ligação para CONDU › Definições no wp-admin, na barra superior e no menu do utilizador.
+- **Registo de auditoria.** As mudanças de estado das empresas e as operações sobre registos por confirmar ficam registadas, também quando feitas no wp-admin.
+- **Alterado.** Voltar uma empresa a experiência, no wp-admin ou no painel, dá um período novo com os dias de experiência das definições (antes eram 30 dias fixos no wp-admin).
+- **Desempenho.** CONDU › Empresas e CONDU › Faturação no wp-admin calculam os totais com consultas agregadas, em vez de uma consulta por empresa ou por fatura. O painel da plataforma tem sempre o mesmo número de consultas, seja qual for o número de empresas.
+
 ## [0.5.0] - 2026-12-01
 
 Confirmação do email no registo e documentos ligados ao condómino. A versão da base de dados passa a 4: ao atualizar, o plugin cria a tabela dos registos por confirmar e liga os documentos existentes ao condómino da fração na data em que foram criados. Não se perdem dados.
@@ -77,6 +95,7 @@ Primeira versão no GitHub.
 - Conta Stripe de teste por condomínio e confirmação de pagamentos sem webhook.
 - Redesenho do frontend e README com os fluxos.
 
+[0.6.0]: https://github.com/amorima/condu/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/amorima/condu/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/amorima/condu/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/amorima/condu/compare/v0.3.0...v0.3.1

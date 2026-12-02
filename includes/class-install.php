@@ -504,6 +504,11 @@ class Install {
 				'condu_condomino' => true,
 			)
 		);
+		/*
+		 * O administrador do WordPress recebe condu_gerir desde as primeiras
+		 * versões. A capacidade não dá acesso a condomínios: esse acesso depende
+		 * sempre da empresa do utilizador (Access::empresa(), RN23).
+		 */
 		$admin = get_role( 'administrator' );
 		if ( $admin ) {
 			$admin->add_cap( 'condu_admin' );

@@ -327,13 +327,20 @@ class Frontend {
 		}
 		$flash = condu_flash() . self::regresso_stripe();
 
-		if ( Access::empresa() || Access::is_admin() ) {
+		// O acesso a condomínios depende só da empresa do utilizador ou das suas
+		// frações, nunca do papel de administrador (RN23).
+		if ( Access::empresa() ) {
 			self::enqueue();
 			return condu_template( 'empresa/layout', array( 'vista' => $vista, 'flash' => $flash ) );
 		}
 		if ( Access::fracoes_do_utilizador() ) {
 			self::enqueue();
 			return condu_template( 'condomino/layout', array( 'vista' => $vista, 'flash' => $flash ) );
+		}
+		// Antes do ramo condu_gerir: o papel de administrador também tem essa
+		// capacidade, mas não é uma conta de gestor por associar.
+		if ( Access::is_admin() ) {
+			return self::area_admin( $vista, $flash );
 		}
 		if ( current_user_can( 'condu_gerir' ) ) {
 			$reg   = (int) ( condu_settings()['pagina_registo'] ?? 0 );
@@ -351,6 +358,28 @@ class Frontend {
 			'Peça à empresa que administra o seu prédio que associe este endereço de correio eletrónico à sua fração.',
 			'',
 			'predio'
+		);
+	}
+
+	/**
+	 * Painel da plataforma, para o administrador sem empresa própria nem frações
+	 * (templates/admin/layout.php): empresas e os seus totais, ficha de cada
+	 * empresa com faturas e mudança de estado, e registos por confirmar. O
+	 * administrador gere as empresas, as subscrições e a faturação e não entra
+	 * em condomínios: nenhuma vista mostra dados de condóminos (RN23).
+	 *
+	 * @param string $vista Vista pedida (painel, empresa, registos ou definicoes;
+	 *                      qualquer outra mostra o painel).
+	 * @param string $flash Mensagens já preparadas (HTML).
+	 */
+	public static function area_admin( string $vista, string $flash ): string {
+		self::enqueue();
+		return condu_template(
+			'admin/layout',
+			array(
+				'vista' => $vista,
+				'flash' => $flash,
+			)
 		);
 	}
 
@@ -404,7 +433,7 @@ class Frontend {
 	public static function registo(): string {
 		$abrir = condu_button( 'Abrir o CONDU', 'primario', array( 'href' => condu_url(), 'icon' => 'seta', 'icon_fim' => true ) );
 		if ( is_user_logged_in() && ! Access::empresa() && Access::is_admin() ) {
-			return self::bloqueio( 'Sessão de administrador', 'Para registar uma empresa de teste, abra esta página numa janela anónima. Como administrador, pode criar condomínios na área CONDU escolhendo a empresa gestora.', $abrir );
+			return self::bloqueio( 'Sessão de administrador', 'Para registar uma empresa de teste, abra esta página numa janela anónima. A conta de administrador gere as empresas, as subscrições e a faturação, mas não gere condomínios: cada condomínio é criado e gerido pela própria empresa.', $abrir );
 		}
 		if ( is_user_logged_in() && Access::empresa() ) {
 			return self::bloqueio( 'Já tem uma conta de empresa', 'A sua empresa já está registada. Continue na área CONDU.', $abrir );

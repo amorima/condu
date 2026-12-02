@@ -6,7 +6,7 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
-- Versão 0.5.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
+- Versão 0.6.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -23,7 +23,7 @@ Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
 | Perfil | Quem é | Onde trabalha |
 |---|---|---|
-| Plataforma | Administrador do WordPress | wp-admin, em CONDU › Definições, Empresas e Faturação |
+| Plataforma | Administrador do WordPress | Painel da plataforma na área CONDU e wp-admin (CONDU › Definições, Empresas e Faturação). Gere empresas, subscrições e faturação; não entra nos condomínios |
 | Empresa gestora | Quem administra os prédios | Área CONDU, no frontend |
 | Condómino | Proprietário de uma fração | Área CONDU, no frontend |
 
@@ -91,7 +91,7 @@ Em qualquer estado, a empresa pode exportar os seus dados em CSV dentro de um ZI
 
 Quando um formulário é recusado (um NIF com 8 algarismos, por exemplo), volta preenchido com o que foi escrito, aberto e com o foco no campo errado, que fica assinalado com a mensagem por baixo. As palavras-passe e os ficheiros não são repostos.
 
-O administrador da plataforma não tem empresa própria. Quando cria um condomínio, escolhe no formulário a empresa gestora. Se não houver nenhuma empresa em experiência ou ativa, o formulário não aparece e surge uma ligação para o registo.
+Só a própria empresa, em experiência ou ativa, cria condomínios. O administrador da plataforma não cria nem gere condomínios (ver «Painel da plataforma»).
 
 ### 3. Regimes de serviço e canais
 
@@ -247,7 +247,18 @@ A subscrição é calculada por escalões progressivos (RN03):
 
 O "Simulador de custos" mostra estas contas a quem ainda está a decidir se adere.
 
-### 11. Tarefa diária
+### 11. Painel da plataforma
+
+O administrador da plataforma gere as empresas registadas, as subscrições e a faturação. Não intervém na gestão dos condomínios: não vê condomínios, condóminos, quotas, ocorrências nem documentos, nem pelo endereço direto. Na área CONDU tem um painel próprio:
+
+- **Empresas**: empresas por estado (experiência, ativa, só consulta, cancelada), frações ativas na plataforma e receita prevista do mês (subscrições e comissões). A lista mostra NIF, estado, fim da experiência, plano, número de condomínios, frações ativas, subscrição e comissão do mês.
+- **Ficha da empresa**: dados da empresa, totais do mês, faturas e mudança de estado. Só totais, sem dados de condóminos.
+- **Registos por confirmar**: reenviar o email, ativar sem email ou apagar.
+- **Definições**: perfil e palavra-passe. A ligação «CONDU › Definições» leva às definições do wp-admin (preços, Stripe, tarefa diária).
+
+As mudanças de estado e as operações sobre registos ficam no registo de auditoria. Um administrador que seja também dono de uma empresa vê a área da empresa e gere só os condomínios dela.
+
+### 12. Tarefa diária
 
 O WP-Cron corre `condu_diario` todos os dias às 06:00. A tarefa:
 
@@ -262,7 +273,7 @@ A emissão de quotas, os lembretes e os alertas dos 90 dias só correm nos condo
 
 O WP-Cron depende de visitas ao site. Num site com pouco tráfego, a tarefa pode atrasar-se. Para a correr à mão, há um botão em CONDU › Definições.
 
-### 12. Perfil e definições
+### 13. Perfil e definições
 
 - **Quem**: cada utilizador altera só a própria conta. A empresa usa **Definições** no menu lateral ou no menu do utilizador; o condómino usa **Perfil**.
 - **Perfil**: nome a apresentar, nome próprio, apelido e imagem de perfil (JPG, PNG ou WebP, até 2 MB, recortada em quadrado). Sem imagem, aparecem as iniciais. O email da conta só se vê; para o mudar, fala-se com a empresa ou com o administrador da plataforma.

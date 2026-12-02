@@ -27,27 +27,33 @@ class Access {
 		return $m ? Db::get( 'empresas', (int) $m->empresa_id ) : null;
 	}
 
+	/**
+	 * Administrador da plataforma: gere as empresas registadas, as subscrições e
+	 * a faturação, no wp-admin. Não dá acesso a condomínios: esse acesso depende
+	 * sempre da empresa do utilizador (empresa()) ou de ser condómino (RN23).
+	 * Serve ao wp-admin e para mostrar os detalhes dos erros da base de dados.
+	 */
 	public static function is_admin(): bool {
 		return current_user_can( 'condu_admin' );
 	}
 
 	/**
-	 * Condomínios que o utilizador pode gerir.
+	 * Condomínios que o utilizador pode gerir: só os da sua empresa (RN23). O
+	 * administrador da plataforma sem empresa própria não gere nenhum.
 	 */
 	public static function condominios_geridos(): array {
-		if ( self::is_admin() ) {
-			return Db::where( 'condominios', array(), 'nome ASC' );
-		}
 		$e = self::empresa();
 		return $e ? Db::where( 'condominios', array( 'empresa_id' => (int) $e->id ), 'nome ASC' ) : array();
 	}
 
+	/**
+	 * O condomínio pertence à empresa do utilizador (dono ou membro). É a única
+	 * via de gestão: nem o papel de administrador nem a capacidade condu_gerir
+	 * sozinha dão acesso a um condomínio (RN23).
+	 */
 	public static function pode_gerir( int $condominio_id ): bool {
 		if ( ! $condominio_id ) {
 			return false;
-		}
-		if ( self::is_admin() ) {
-			return true;
 		}
 		$c = Db::get( 'condominios', $condominio_id );
 		$e = self::empresa();
@@ -60,9 +66,6 @@ class Access {
 	public static function pode_escrever( int $condominio_id ): bool {
 		if ( ! self::pode_gerir( $condominio_id ) ) {
 			return false;
-		}
-		if ( self::is_admin() ) {
-			return true;
 		}
 		$e = self::empresa();
 		return $e && in_array( $e->estado, array( 'experiencia', 'ativa' ), true );

@@ -561,6 +561,7 @@
 .condu .condu-table tbody tr:hover td { background: var(--condu-bg-page); }
 .condu .condu-table th.condu-num, .condu .condu-table td.condu-num { text-align: right; }
 .condu .condu-table form { margin: 0; }
+.condu .condu-table .condu-actions { margin-top: 0; }
 @media (max-width: 640px) {
 	.condu .condu-table-wrap { overflow: visible; }
 	.condu .condu-table thead { display: none; }
