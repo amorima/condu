@@ -1056,6 +1056,70 @@ html:not(.condu-js) .condu .condu-bar__menu { display: none; }
 	.condu-js .condu-shell.is-gaveta .condu-nav { transition: transform 220ms var(--condu-ease), visibility 0s; }
 }
 
+/* ---------------------------------------------------------------- Equipa */
+
+.condu .condu-perm th[scope="row"] { text-align: left; font-weight: 400; display: grid; gap: 2px; padding: var(--condu-spacing-sm); border-bottom: var(--condu-border-width) solid var(--condu-border-default); }
+.condu .condu-perm tbody tr:last-child th[scope="row"] { border-bottom: 0; }
+.condu .condu-perm__area { font-weight: 600; color: var(--condu-text-heading); }
+.condu .condu-perm__nivel { text-align: center; width: 1%; white-space: nowrap; vertical-align: middle; }
+.condu .condu-perm input[type="radio"] { width: 20px; height: 20px; margin: 0; accent-color: var(--condu-action-primary); cursor: pointer; }
+.condu .condu-fieldset--1 { grid-template-columns: minmax(0, 1fr); }
+.condu .condu-escolha { display: flex; flex-wrap: wrap; gap: var(--condu-spacing-xs) var(--condu-spacing-lg); }
+.condu .condu-escolha label, .condu .condu-checks label { display: inline-flex; align-items: center; gap: var(--condu-spacing-xs); cursor: pointer; }
+.condu .condu-escolha input, .condu .condu-checks input { width: 18px; height: 18px; margin: 0; accent-color: var(--condu-action-primary); }
+.condu .condu-checks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--condu-spacing-xs) var(--condu-spacing-md); }
+.condu .condu-equipa-form { display: flex; flex-direction: column; gap: var(--condu-spacing-md); }
+@media (max-width: 640px) {
+	.condu .condu-perm th[scope="row"] { display: grid; width: 100%; padding: 0 0 6px; border: 0; }
+	.condu .condu-perm td.condu-perm__nivel { width: 100%; justify-content: space-between; text-align: right; }
+}
+
+/* ---------------------------------------------------------------- Tutorial */
+
+/*
+ * Balão do tutorial (condu.js, Condu\Tutorial). O realce fica por cima do
+ * elemento apontado e escurece o resto com uma sombra; sem alvo, escurece tudo.
+ * Não interceta cliques.
+ */
+.condu .condu-tour__realce {
+	position: fixed; z-index: 90; pointer-events: none;
+	border-radius: var(--condu-radius-md);
+	box-shadow: 0 0 0 3px var(--condu-white), 0 0 0 9999px rgba(15, 42, 68, .45);
+}
+.condu .condu-tour__realce--total { inset: 0; border-radius: 0; box-shadow: none; background: rgba(15, 42, 68, .45); }
+.condu .condu-tour {
+	position: fixed; z-index: 95; width: min(360px, calc(100vw - 24px));
+	background: var(--condu-bg-surface); color: var(--condu-text-body, inherit);
+	border: var(--condu-border-width) solid var(--condu-border-default);
+	border-radius: var(--condu-radius-lg); box-shadow: var(--condu-shadow-lg);
+	padding: var(--condu-spacing-md) var(--condu-spacing-md) var(--condu-spacing-sm);
+	--condu-seta: 24px;
+}
+.condu .condu-tour::before {
+	content: ""; position: absolute; width: 14px; height: 14px; background: inherit;
+	border: inherit; border-width: 0 0 var(--condu-border-width) var(--condu-border-width);
+	transform: rotate(45deg);
+}
+.condu .condu-tour[data-lado="direita"]::before { left: -8px; top: calc(var(--condu-seta) - 7px); }
+.condu .condu-tour[data-lado="baixo"]::before { top: -8px; left: calc(var(--condu-seta) - 7px); transform: rotate(135deg); }
+.condu .condu-tour[data-lado="cima"]::before { bottom: -8px; left: calc(var(--condu-seta) - 7px); transform: rotate(-45deg); }
+.condu .condu-tour[data-lado="centro"]::before { display: none; }
+.condu .condu-tour__passo { margin: 0 0 4px; font-size: var(--condu-fs-xs, 13px); font-weight: 600; color: var(--condu-text-muted); }
+.condu .condu-tour__titulo { margin: 0 0 var(--condu-spacing-xs); font: 700 18px/26px var(--condu-font-heading); color: var(--condu-text-heading); }
+.condu .condu-tour__titulo:focus { outline: none; }
+.condu .condu-tour__titulo:focus-visible { outline: 2px solid var(--condu-action-primary); outline-offset: 2px; border-radius: 4px; }
+.condu .condu-tour__texto { margin: 0 0 var(--condu-spacing-md); font-size: 15px; line-height: 22px; }
+.condu .condu-tour__acoes { display: flex; align-items: center; justify-content: space-between; gap: var(--condu-spacing-xs); flex-wrap: wrap; }
+.condu .condu-tour__nav { display: flex; gap: var(--condu-spacing-xs); margin-left: auto; }
+.condu .condu-tour [hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+	.condu .condu-tour { transition: left .18s ease, top .18s ease; }
+	.condu .condu-tour__realce { transition: left .18s ease, top .18s ease, width .18s ease, height .18s ease; }
+}
+@media print {
+	.condu .condu-tour, .condu .condu-tour__realce { display: none; }
+}
+
 @media print {
 	.condu .condu-bar, .condu .condu-nav, .condu .condu-nav__veu, .condu .condu-saltar { display: none; }
 	.condu .condu-shell__corpo { display: block; }

@@ -14,13 +14,19 @@ use Condu\Access;
 use Condu\Comunicacao;
 use Condu\Db;
 use Condu\Empresas;
+use Condu\Equipa;
 use Condu\Frontend;
 
 defined( 'ABSPATH' ) || exit;
 
 $empresa = Access::empresa();
-$vistas  = array( 'painel', 'condominio', 'ocorrencia', 'conta', 'mensagens', 'definicoes' );
+$titular = Access::e_titular();
+$vistas  = array( 'painel', 'condominio', 'ocorrencia', 'conta', 'mensagens', 'definicoes', 'equipa' );
 $vista   = in_array( $vista, $vistas, true ) ? $vista : 'painel';
+// A equipa é só do titular da conta.
+if ( 'equipa' === $vista && ! $titular ) {
+	$vista = 'painel';
+}
 $lidas   = Comunicacao::nao_lidas();
 
 /*
@@ -48,6 +54,7 @@ $grupos = array(
 				'label' => 'Condomínios',
 				'url'   => condu_url(),
 				'icone' => 'predio',
+				'tour'  => 'condominios',
 				// Na ficha ou numa ocorrência, o item ativo é a secção do condomínio; sem condomínio válido, fica Condomínios.
 				'atual' => 'painel' === $vista || ( ! $cond_ctx && in_array( $vista, array( 'condominio', 'ocorrencia' ), true ) ),
 			),
@@ -55,15 +62,26 @@ $grupos = array(
 				'label' => 'Mensagens',
 				'url'   => condu_url( array( 'vista' => 'mensagens' ) ),
 				'icone' => 'mensagem',
+				'tour'  => 'mensagens',
 				'atual' => 'mensagens' === $vista,
 				'count' => (int) $lidas,
 				'sr'    => (int) $lidas . ' por ler',
 			),
 			array(
+				'label' => 'Equipa',
+				'url'   => condu_url( array( 'vista' => 'equipa' ) ),
+				'icone' => 'utilizadores',
+				'tour'  => 'equipa',
+				'atual' => 'equipa' === $vista,
+				'so'    => $titular,
+			),
+			array(
 				'label' => 'Conta e subscrição',
 				'url'   => condu_url( array( 'vista' => 'conta' ) ),
 				'icone' => 'cartao',
+				'tour'  => 'conta',
 				'atual' => 'conta' === $vista,
+				'so'    => $titular,
 			),
 			array(
 				'label' => 'Definições',
@@ -74,9 +92,24 @@ $grupos = array(
 		),
 	),
 );
+// Itens só para o titular (Equipa, Conta e subscrição).
+$grupos[0]['itens'] = array_values(
+	array_map(
+		static function ( $i ) {
+			unset( $i['so'] );
+			return $i;
+		},
+		array_filter( $grupos[0]['itens'], static fn( $i ) => $i['so'] ?? true )
+	)
+);
 if ( $cond_ctx ) {
 	$itens = array();
 	foreach ( $seccoes as $k => $s ) {
+		// O funcionário só vê as secções das áreas a que tem acesso (Equipa::AREAS).
+		$area = Equipa::area_do_separador( $k );
+		if ( '' !== $area && ! Access::pode_area( $area, (int) $cond_ctx->id ) ) {
+			continue;
+		}
 		$itens[] = array(
 			'label' => $s['label'],
 			'url'   => condu_url( array( 'vista' => 'condominio', 'c' => (int) $cond_ctx->id, 'tab' => $k ) ),

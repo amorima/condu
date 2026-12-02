@@ -17,6 +17,13 @@ class Stripe {
 
 	private const API = 'https://api.stripe.com/v1/';
 
+	/** API v2, usada só para criar e fechar contas ligadas (Accounts v2). */
+	private const API_V2 = 'https://api.stripe.com/v2/';
+
+	/** Versões da API: a v1 mantém a versão com que o CONDU foi feito; a v2 exige a sua. */
+	private const VERSAO_V1 = '2024-06-20';
+	private const VERSAO_V2 = '2026-11-18.endive';
+
 	public const MEIOS = array(
 		'card'       => 'Cartão',
 		'multibanco' => 'Referência Multibanco',
@@ -81,7 +88,7 @@ class Stripe {
 		}
 		$headers = array(
 			'Authorization'  => 'Bearer ' . $key,
-			'Stripe-Version' => '2024-06-20',
+			'Stripe-Version' => self::VERSAO_V1,
 		);
 		if ( $account ) {
 			$headers['Stripe-Account'] = $account;
@@ -99,17 +106,69 @@ class Stripe {
 			$headers['Idempotency-Key'] = wp_generate_uuid4();
 			$args['headers']            = $headers;
 		}
-		$res = wp_remote_request( $url, $args );
+		return self::resposta( wp_remote_request( $url, $args ) );
+	}
+
+	/**
+	 * Pedido à API v2 do Stripe: corpo em JSON e versão própria. Serve só para as
+	 * contas ligadas, que o Stripe deixou de aceitar criar pela v1. O resto do
+	 * CONDU continua na v1, que aceita os identificadores das contas v2.
+	 *
+	 * @return array|\WP_Error
+	 */
+	public static function request_v2( string $method, string $path, array $body = array(), int $timeout = 30 ) {
+		$key = self::secret();
+		if ( '' === $key ) {
+			return new \WP_Error( 'condu_stripe', 'A chave secreta do Stripe não está configurada.' );
+		}
+		$args = array(
+			'method'  => $method,
+			'headers' => array(
+				'Authorization'  => 'Bearer ' . $key,
+				'Stripe-Version' => self::VERSAO_V2,
+			),
+			'timeout' => max( 1, $timeout ),
+		);
+		if ( 'GET' !== $method ) {
+			$args['headers']['Content-Type']    = 'application/json';
+			$args['headers']['Idempotency-Key'] = wp_generate_uuid4();
+			$args['body']                       = $body ? wp_json_encode( $body ) : '{}';
+		}
+		return self::resposta( wp_remote_request( self::API_V2 . ltrim( $path, '/' ), $args ) );
+	}
+
+	/**
+	 * Lê a resposta do Stripe. Os erros da v1 e da v2 têm a mesma forma
+	 * (error.message e error.code); o código fica nos dados do erro.
+	 *
+	 * @param array|\WP_Error $res Resposta de wp_remote_request().
+	 * @return array|\WP_Error
+	 */
+	private static function resposta( $res ) {
 		if ( is_wp_error( $res ) ) {
 			return $res;
 		}
 		$data = json_decode( wp_remote_retrieve_body( $res ), true );
 		$code = wp_remote_retrieve_response_code( $res );
 		if ( $code >= 400 || ! is_array( $data ) ) {
-			$msg = $data['error']['message'] ?? 'Erro na comunicação com o Stripe.';
-			return new \WP_Error( 'condu_stripe', $msg, array( 'status' => $code ) );
+			$erro = is_array( $data ) && is_array( $data['error'] ?? null ) ? $data['error'] : array();
+			$msg  = (string) ( $erro['message'] ?? $erro['user_message'] ?? '' );
+			return new \WP_Error(
+				'condu_stripe',
+				'' !== $msg ? $msg : 'Erro na comunicação com o Stripe.',
+				array(
+					'status' => $code,
+					'codigo' => (string) ( $erro['code'] ?? '' ),
+				)
+			);
 		}
 		return $data;
+	}
+
+	/** Estado HTTP de um erro devolvido por request() ou request_v2(). */
+	private static function estado_erro( \WP_Error $e ): int {
+		$dados = $e->get_error_data();
+		return is_array( $dados ) ? (int) ( $dados['status'] ?? 0 ) : 0;
 	}
 
 	/**
@@ -515,8 +574,37 @@ class Stripe {
 	}
 
 	/**
+	 * Configurações pedidas em todas as contas ligadas: receber pagamentos por
+	 * cartão, Multibanco e débito direto SEPA (merchant) e saldo Stripe com
+	 * transferências (recipient). Equivalem às capacidades da antiga conta v1.
+	 */
+	private static function configuracao_conta(): array {
+		return array(
+			'merchant'  => array(
+				'mcc'          => '6513',
+				'capabilities' => array(
+					'card_payments'       => array( 'requested' => true ),
+					'multibanco_payments' => array( 'requested' => true ),
+					'sepa_debit_payments' => array( 'requested' => true ),
+				),
+			),
+			'recipient' => array(
+				'capabilities' => array(
+					'stripe_balance' => array( 'stripe_transfers' => array( 'requested' => true ) ),
+				),
+			),
+		);
+	}
+
+	/**
 	 * Cria a conta ligada do condomínio (o Stripe cobra as tarifas à conta ligada)
 	 * e devolve a ligação de ativação.
+	 *
+	 * Desde 2026 o Stripe só aceita contas novas pela API v2 (POST
+	 * /v2/core/accounts). fees_collector=stripe e losses_collector=stripe
+	 * correspondem à conta v1 com controller.fees.payer=account: nas cobranças
+	 * diretas o Stripe desconta a tarifa ao condomínio (RN13) e o dinheiro fica na
+	 * conta dele (RN12). O condomínio ativa a conta no Stripe, com painel próprio.
 	 *
 	 * @return string|\WP_Error
 	 */
@@ -525,36 +613,39 @@ class Stripe {
 		if ( ! $cond ) {
 			return new \WP_Error( 'condu', 'Condomínio inexistente.' );
 		}
-		$acct = $cond->stripe_account_id;
-		if ( ! $acct ) {
-			$res = self::request(
+		$acct = (string) $cond->stripe_account_id;
+		if ( '' === $acct ) {
+			$email = (string) wp_get_current_user()->user_email;
+			$res   = self::request_v2(
 				'POST',
-				'accounts',
+				'core/accounts',
 				array(
-					'country'      => 'PT',
-					'controller'   => array(
-						'fees'             => array( 'payer' => 'account' ),
-						'losses'           => array( 'payments' => 'stripe' ),
-						'stripe_dashboard' => array( 'type' => 'full' ),
+					'display_name'  => mb_substr( (string) $cond->nome, 0, 100 ),
+					'contact_email' => $email,
+					'identity'      => array( 'country' => 'PT' ),
+					'dashboard'     => 'full',
+					'defaults'      => array(
+						'responsibilities' => array(
+							'fees_collector'   => 'stripe',
+							'losses_collector' => 'stripe',
+						),
 					),
-					'capabilities' => array(
-						'card_payments'       => array( 'requested' => 'true' ),
-						'multibanco_payments' => array( 'requested' => 'true' ),
-						'sepa_debit_payments' => array( 'requested' => 'true' ),
-						'transfers'           => array( 'requested' => 'true' ),
-					),
-					'business_profile' => array( 'name' => $cond->nome ),
-					'metadata'         => array( 'condu_condominio' => $condominio_id ),
+					'configuration' => self::configuracao_conta(),
+					'metadata'      => array( 'condu_condominio' => (string) $condominio_id ),
 				)
 			);
 			if ( is_wp_error( $res ) ) {
-				return $res;
+				return self::erro_conta( $res );
 			}
-			$acct = $res['id'];
+			$acct = (string) ( $res['id'] ?? '' );
+			if ( '' === $acct ) {
+				return new \WP_Error( 'condu', 'O Stripe não devolveu o identificador da conta.' );
+			}
 			Db::update( 'condominios', $condominio_id, array( 'stripe_account_id' => $acct ) );
+			Db::log( $condominio_id, 'stripe_conta_criada', $acct );
 		}
 		// No regresso da ativação, o separador Definições volta a ler o estado ao Stripe.
-		self::esquecer_estado_conta( (string) $acct );
+		self::esquecer_estado_conta( $acct );
 		$back = condu_url( array( 'vista' => 'condominio', 'c' => $condominio_id, 'tab' => 'definicoes' ) ) . '#pagamentos';
 		$link = self::request(
 			'POST',
@@ -566,7 +657,46 @@ class Stripe {
 				'type'        => 'account_onboarding',
 			)
 		);
-		return is_wp_error( $link ) ? $link : (string) $link['url'];
+		if ( is_wp_error( $link ) ) {
+			// As contas v2 também têm ligações de ativação próprias na v2.
+			$link = self::request_v2(
+				'POST',
+				'core/account_links',
+				array(
+					'account'  => $acct,
+					'use_case' => array(
+						'type'               => 'account_onboarding',
+						'account_onboarding' => array(
+							'configurations' => array( 'merchant', 'recipient' ),
+							'refresh_url'    => $back,
+							'return_url'     => $back,
+						),
+					),
+				)
+			);
+		}
+		if ( is_wp_error( $link ) ) {
+			return $link;
+		}
+		return (string) ( $link['url'] ?? '' );
+	}
+
+	/**
+	 * Explica os erros mais prováveis ao criar uma conta ligada, sem esconder a
+	 * mensagem original do Stripe.
+	 */
+	private static function erro_conta( \WP_Error $e ): \WP_Error {
+		$msg = $e->get_error_message();
+		if ( 'condu_stripe' !== $e->get_error_code() ) {
+			return $e;
+		}
+		$dica = '';
+		if ( false !== stripos( $msg, 'connect' ) && false !== stripos( $msg, 'sign' ) ) {
+			$dica = ' A conta Stripe da plataforma ainda não tem o Connect ativo: no painel do Stripe, em Connect, conclua a configuração da plataforma.';
+		} elseif ( 401 === self::estado_erro( $e ) ) {
+			$dica = ' Confirme a chave secreta em CONDU › Definições.';
+		}
+		return new \WP_Error( 'condu_stripe', 'O Stripe recusou a criação da conta: ' . $msg . $dica, $e->get_error_data() );
 	}
 
 	/**
@@ -575,14 +705,25 @@ class Stripe {
 	 * documento e o IBAN são os valores fictícios publicados pelo Stripe
 	 * (docs.stripe.com/connect/testing) e a aceitação dos termos é simulada.
 	 *
-	 * Usa type=custom porque só assim a plataforma pode preencher a verificação e
-	 * os termos pela API. Nesse tipo de conta o Stripe atribui
-	 * fees.payer=application_custom: nas cobranças diretas, como as do CONDU, a
-	 * tarifa é paga pela conta ligada, ou seja, pelo condomínio, e nunca somada ao
-	 * condómino (RN13). O dinheiro fica na conta do condomínio (RN12). Em produção
-	 * usa-se sempre ligar_conta(), com a ativação feita pelo condomínio no Stripe.
+	 * Desde 2026 o Stripe só aceita contas novas pela API v2. A criação faz-se em
+	 * dois passos:
+	 * 1. POST /v2/core/accounts, com o corpo que o próprio Stripe propõe para a
+	 *    antiga conta type=custom: sem painel (dashboard=none) e com a plataforma
+	 *    responsável pelas tarifas e perdas (fees_collector e losses_collector =
+	 *    application). É a única combinação em que a plataforma pode aceitar os
+	 *    termos e entregar a verificação pela API, por isso a aceitação dos termos
+	 *    vai já neste pedido.
+	 * 2. POST /v1/accounts/{id}, que o Stripe continua a aceitar para contas v2,
+	 *    com os dados de verificação e o IBAN de teste nos campos da v1.
 	 *
-	 * @return string|\WP_Error Identificador acct_ da conta criada.
+	 * Nesta combinação o Stripe cobra as tarifas das cobranças diretas à
+	 * plataforma, e não ao condomínio. Como só existe em modo de teste, com
+	 * dinheiro fictício, não afeta a RN13; em produção usa-se sempre ligar_conta(),
+	 * em que a tarifa é descontada ao condomínio.
+	 *
+	 * @return string|\WP_Error Identificador acct_ da conta criada. Se a conta for
+	 *                          criada mas o segundo passo falhar, devolve um erro
+	 *                          condu_stripe_parcial, com a conta já ligada.
 	 */
 	public static function criar_conta_teste( int $condominio_id ) {
 		if ( ! self::teste() || ! self::chave_teste() ) {
@@ -600,24 +741,59 @@ class Stripe {
 			$ip = '127.0.0.1';
 		}
 		$email = sprintf( 'condominio-%d@example.com', $condominio_id );
-		$res   = self::request(
+		$nome  = mb_substr( (string) $cond->nome, 0, 100 );
+		$res   = self::request_v2(
 			'POST',
-			'accounts',
+			'core/accounts',
 			array(
-				'type'             => 'custom',
-				'country'          => 'PT',
-				'business_type'    => 'individual',
-				'email'            => $email,
-				'capabilities'     => array(
-					'card_payments'       => array( 'requested' => 'true' ),
-					'transfers'           => array( 'requested' => 'true' ),
-					'sepa_debit_payments' => array( 'requested' => 'true' ),
-					'multibanco_payments' => array( 'requested' => 'true' ),
+				'display_name'  => $nome,
+				'contact_email' => $email,
+				'identity'      => array(
+					'country'      => 'PT',
+					'entity_type'  => 'individual',
+					'attestations' => array(
+						'terms_of_service' => array(
+							'account' => array(
+								'date' => gmdate( 'Y-m-d\\TH:i:s.000\\Z' ),
+								'ip'   => $ip,
+							),
+						),
+					),
 				),
+				'dashboard'     => 'none',
+				'defaults'      => array(
+					'responsibilities' => array(
+						'fees_collector'   => 'application',
+						'losses_collector' => 'application',
+					),
+				),
+				'configuration' => self::configuracao_conta(),
+				'metadata'      => array(
+					'condu_condominio' => (string) $condominio_id,
+					'condu_teste'      => '1',
+				),
+			)
+		);
+		if ( is_wp_error( $res ) ) {
+			return self::erro_conta( $res );
+		}
+		$acct = (string) ( $res['id'] ?? '' );
+		if ( ! preg_match( '/^acct_[A-Za-z0-9]+$/', $acct ) ) {
+			return new \WP_Error( 'condu', 'O Stripe não devolveu o identificador da conta.' );
+		}
+		// A conta já existe no Stripe: liga-a logo, para nunca ficar perdida.
+		Db::update( 'condominios', $condominio_id, array( 'stripe_account_id' => $acct ) );
+		Db::log( $condominio_id, 'stripe_conta_teste', $acct );
+
+		$upd = self::request(
+			'POST',
+			'accounts/' . $acct,
+			array(
+				'business_type'    => 'individual',
 				'business_profile' => array(
 					'mcc'  => '6513',
 					'url'  => 'https://accessible.stripe.com',
-					'name' => mb_substr( (string) $cond->nome, 0, 100 ),
+					'name' => $nome,
 				),
 				'individual'       => array(
 					'first_name'   => 'Teste',
@@ -645,25 +821,15 @@ class Stripe {
 					'currency'       => 'eur',
 					'account_number' => 'PT50000201231234567890154',
 				),
-				'tos_acceptance'   => array(
-					'date' => time(),
-					'ip'   => $ip,
-				),
-				'metadata'         => array(
-					'condu_condominio' => $condominio_id,
-					'condu_teste'      => 1,
-				),
 			)
 		);
-		if ( is_wp_error( $res ) ) {
-			return $res;
+		self::esquecer_estado_conta( $acct );
+		if ( is_wp_error( $upd ) ) {
+			return new \WP_Error(
+				'condu_stripe_parcial',
+				'A conta de teste foi criada e ligada ao condomínio, mas o Stripe recusou os dados de verificação: ' . rtrim( $upd->get_error_message(), '. ' ) . '. O estado da conta aparece abaixo. Se não puder receber pagamentos, apague-a e tente de novo.'
+			);
 		}
-		$acct = (string) ( $res['id'] ?? '' );
-		if ( '' === $acct ) {
-			return new \WP_Error( 'condu', 'O Stripe não devolveu o identificador da conta.' );
-		}
-		Db::update( 'condominios', $condominio_id, array( 'stripe_account_id' => $acct ) );
-		Db::log( $condominio_id, 'stripe_conta_teste', $acct );
 		return $acct;
 	}
 
@@ -672,6 +838,10 @@ class Stripe {
 	 * criadas por criar_conta_teste() (metadata condu_teste=1), em modo de teste e
 	 * com chave de teste. Se a conta já não existir ou não pertencer à plataforma,
 	 * limita-se a desligá-la.
+	 *
+	 * As contas criadas pela v2 fecham-se com POST /v2/core/accounts/{id}/close,
+	 * que exige a lista de todas as configurações da conta. As contas de teste
+	 * criadas pela v1, antes da versão 0.7.0, continuam a apagar-se pela v1.
 	 *
 	 * @return true|\WP_Error
 	 */
@@ -687,26 +857,53 @@ class Stripe {
 		if ( ! preg_match( '/^acct_[A-Za-z0-9]+$/', $acct ) ) {
 			return new \WP_Error( 'condu', 'Este condomínio não tem uma conta Stripe ligada.' );
 		}
-		$conta = self::request( 'GET', 'accounts/' . $acct );
-		if ( is_wp_error( $conta ) ) {
-			$dados  = $conta->get_error_data();
-			$status = is_array( $dados ) ? (int) ( $dados['status'] ?? 0 ) : 0;
-			if ( ! in_array( $status, array( 403, 404 ), true ) ) {
-				return $conta;
-			}
-		} else {
-			if ( ! empty( $conta['livemode'] ) || '1' !== (string) ( $conta['metadata']['condu_teste'] ?? '' ) ) {
-				return new \WP_Error( 'condu', 'Só é possível apagar contas de teste criadas pelo CONDU. Para desligar outra conta, limpe o campo «Conta Stripe ligada».' );
-			}
-			$del = self::request( 'DELETE', 'accounts/' . $acct );
-			if ( is_wp_error( $del ) ) {
-				return $del;
-			}
+		$fechar = self::fechar_conta_teste( $acct );
+		if ( is_wp_error( $fechar ) ) {
+			return $fechar;
 		}
 		Db::update( 'condominios', $condominio_id, array( 'stripe_account_id' => '' ) );
 		self::esquecer_estado_conta( $acct );
 		Db::log( $condominio_id, 'stripe_conta_teste_apagada', $acct );
 		return true;
+	}
+
+	/**
+	 * Fecha uma conta de teste no Stripe. Devolve true também quando a conta já
+	 * não existe ou não é acessível à plataforma (403, 404): nesse caso só falta
+	 * desligá-la.
+	 *
+	 * @return true|\WP_Error
+	 */
+	private static function fechar_conta_teste( string $acct ) {
+		$nao_e_teste = new \WP_Error( 'condu', 'Só é possível apagar contas de teste criadas pelo CONDU. Para desligar outra conta, limpe o campo «Conta Stripe ligada».' );
+		$v2          = self::request_v2( 'GET', 'core/accounts/' . $acct );
+		if ( ! is_wp_error( $v2 ) ) {
+			if ( ! empty( $v2['livemode'] ) || '1' !== (string) ( $v2['metadata']['condu_teste'] ?? '' ) ) {
+				return $nao_e_teste;
+			}
+			if ( ! empty( $v2['closed'] ) ) {
+				return true;
+			}
+			$configs = array_values( array_filter( array_map( 'strval', (array) ( $v2['applied_configurations'] ?? array() ) ) ) );
+			$fecho   = self::request_v2( 'POST', 'core/accounts/' . $acct . '/close', array( 'applied_configurations' => $configs ) );
+			if ( ! is_wp_error( $fecho ) ) {
+				return true;
+			}
+			// Se o fecho pela v2 falhar, tenta ainda o DELETE da v1, que também fecha contas v2.
+			$del = self::request( 'DELETE', 'accounts/' . $acct );
+			return is_wp_error( $del ) ? $fecho : true;
+		}
+		// A v2 não a encontrou (conta antiga, criada pela v1, ou conta que já não
+		// existe): confirma e apaga pela v1.
+		$conta = self::request( 'GET', 'accounts/' . $acct );
+		if ( is_wp_error( $conta ) ) {
+			return in_array( self::estado_erro( $conta ), array( 403, 404 ), true ) ? true : $conta;
+		}
+		if ( ! empty( $conta['livemode'] ) || '1' !== (string) ( $conta['metadata']['condu_teste'] ?? '' ) ) {
+			return $nao_e_teste;
+		}
+		$del = self::request( 'DELETE', 'accounts/' . $acct );
+		return is_wp_error( $del ) ? $del : true;
 	}
 
 	/**

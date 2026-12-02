@@ -172,7 +172,13 @@ class Documentos {
 	public static function pode_abrir( object $doc ): bool {
 		$cid = (int) $doc->condominio_id;
 		if ( Access::pode_gerir( $cid ) ) {
-			return true;
+			// Na empresa, o funcionário abre os documentos das áreas que vê.
+			foreach ( Equipa::areas_do_documento( $doc ) as $area ) {
+				if ( Access::pode_area( $area, $cid ) ) {
+					return true;
+				}
+			}
+			return false;
 		}
 		if ( ! Access::e_condomino_de( $cid ) ) {
 			return false;
@@ -240,6 +246,9 @@ class Documentos {
 		 * ligados ao seu registo de condómino (RN08, RN20, RN23).
 		 */
 		$gestor = Access::pode_gerir( $condominio_id );
+		if ( $gestor && ! Access::pode_area( 'documentos', $condominio_id ) ) {
+			return array();
+		}
 		$meus   = array();
 		if ( ! $gestor ) {
 			foreach ( Access::registos_no_condominio( $condominio_id ) as $registo => $fracao ) {

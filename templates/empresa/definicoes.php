@@ -56,8 +56,10 @@ $editavel = $dono && in_array( $empresa->estado, array( 'experiencia', 'ativa' )
 					<p class="condu-small">Só o titular da conta da empresa pode alterar estes dados.</p>
 				<?php endif; ?>
 			<?php endif; ?>
-			<hr class="condu-sep">
-			<p class="condu-small">Plano, faturas, exportação e cancelamento estão em <a href="<?php echo esc_url( condu_url( array( 'vista' => 'conta' ) ) ); ?>">Conta e subscrição</a>.</p>
+			<?php if ( $dono ) : ?>
+				<hr class="condu-sep">
+				<p class="condu-small">Plano, faturas, exportação e cancelamento estão em <a href="<?php echo esc_url( condu_url( array( 'vista' => 'conta' ) ) ); ?>">Conta e subscrição</a>. Os funcionários e o que cada um pode fazer estão em <a href="<?php echo esc_url( condu_url( array( 'vista' => 'equipa' ) ) ); ?>">Equipa</a>.</p>
+			<?php endif; ?>
 		</div>
 	</div>
 </div>

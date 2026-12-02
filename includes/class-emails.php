@@ -56,6 +56,27 @@ class Emails {
 		return self::send( $u->user_email, 'Acesso à área do condómino', 'Bem-vindo ao CONDU', self::p( 'A empresa que administra o seu condomínio criou-lhe um acesso à área do condómino.', 'Defina a sua palavra-passe para consultar a conta corrente, pagar quotas, reportar ocorrências e ler os documentos do prédio. A ligação é válida durante 24 horas; depois, use «Esqueceu-se da palavra-passe?» na página de entrada.' ), 'Definir palavra-passe', $url );
 	}
 
+	/**
+	 * Convite de um funcionário para a equipa da empresa. Com conta nova, leva a
+	 * ligação para definir a palavra-passe; com conta já existente, só avisa.
+	 */
+	public static function convite_funcionario( int $user_id, object $empresa, bool $conta_nova ): bool {
+		$u = get_userdata( $user_id );
+		if ( ! $u ) {
+			return false;
+		}
+		$intro = 'A empresa ' . $empresa->nome . ' deu a este endereço acesso à sua equipa no CONDU, a plataforma onde gere os condomínios.';
+		if ( ! $conta_nova ) {
+			return self::send( $u->user_email, 'Acesso à equipa de ' . $empresa->nome, 'Novo acesso a uma equipa', self::p( $intro, 'Entre com a conta que já tem para ver os condomínios a que tem acesso.' ), 'Abrir o CONDU', condu_url() );
+		}
+		$key = get_password_reset_key( $u );
+		if ( is_wp_error( $key ) ) {
+			return false;
+		}
+		$url = Entrada::url_definir( (string) $key, $u->user_login );
+		return self::send( $u->user_email, 'Acesso à equipa de ' . $empresa->nome, 'Novo acesso a uma equipa', self::p( $intro, 'Para entrar, defina a sua palavra-passe com a ligação abaixo. A ligação é válida durante 24 horas; depois, use «Esqueceu-se da palavra-passe?» na página de entrada.' ), 'Definir palavra-passe', $url );
+	}
+
 	/** Rodapé dos emails do registo de empresa, que não vêm de um condomínio. */
 	private const RODAPE_REGISTO = 'Recebe esta mensagem porque este endereço foi indicado no registo de uma empresa gestora no CONDU.';
 

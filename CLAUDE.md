@@ -49,13 +49,15 @@ includes/
   class-perfil.php        Imagem de perfil (envio, recorte, remoção) e filtro de get_avatar()
   class-entrada.php       Entrada falhada, recuperação e definição da palavra-passe
   class-registos.php      Registos de empresa por confirmar (pedido, ligação, confirmação, wp-admin, limpeza)
+  class-equipa.php        Funcionários da empresa: áreas, níveis, perfis, âmbito, convite, suspensão
+  class-tutorial.php      Passos do tutorial da primeira entrada (empresa e condómino)
   class-admin.php         Páginas do wp-admin
 templates/
   login.php, registo.php, simulador.php
-  empresa/                layout, painel, condominio, conta, definicoes, mensagens, ocorrencia, tab-*
+  empresa/                layout, painel, condominio, conta, definicoes, equipa, mensagens, ocorrencia, tab-*
   condomino/              layout, painel, quotas, ocorrencias, documentos, assembleias, mural, mensagens, reservas, perfil
   admin/                  layout, painel, empresa, registos, definicoes (painel da plataforma)
-  partials/               marca, email, mural, mensagens, ocorrencia, declaracao, convocatorias-papel, form-ocorrencia, cartoes-ocorrencia, perfil-dados, perfil-password
+  partials/               marca, email, mural, mensagens, ocorrencia, declaracao, convocatorias-papel, form-ocorrencia, cartoes-ocorrencia, perfil-dados, perfil-password, equipa-form
 assets/css/               condu.css (design system), admin.css, fontes.css
 assets/js/condu.js        Confirmações, autosubmit, simulador. Sem dependências
 ferramentas/empacotar.sh  Cria o ZIP do plugin com a pasta condu/ (fora do ZIP)
@@ -83,6 +85,17 @@ assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas
   - Totais com `Billing::totais_por_empresa()` (3 consultas agregadas, seja qual for o número de empresas). `Billing::subscricao_do_mes()` aplica as regras de `faturar()`.
   - **Acesso de suporte** (não implementado): se um dia for preciso que o administrador veja um condomínio, o acesso tem de ser temporário, só de leitura, autorizado pela empresa e guardado no registo de auditoria.
 - **Permissões**: nunca confies no ID que vem do formulário. Usa `Access::pode_gerir()`, `pode_escrever()`, `pode_ver()`, `e_condomino_de()`, `e_dono_fracao()`. `Actions::condominio_de_objeto()` deduz o condomínio a partir de todos os objetos enviados (fração, quota, pagamento, publicação, ocorrência, etc.) e recusa se apontarem para condomínios diferentes ou não baterem com o `c` enviado. Um objeto novo que uma ação de `GESTAO` receba tem de entrar nesse mapa.
+- **Equipa da empresa** (`Condu\Equipa`, tabela `empresa_membros`):
+  - O titular é o `owner_user_id` (`Access::e_titular()`): tem sempre acesso total e é o único que gere a equipa, a subscrição (`empresa_subscrever`), os dados da empresa e a exportação.
+  - Os funcionários têm `papel = funcionario`, `estado` (`ativo` ou `suspenso`), `permissoes` (JSON área => nível) e `condominios` (JSON de IDs; vazio é todos). Membros antigos com `permissoes` NULL ficam com `completo`.
+  - Áreas em `Equipa::AREAS` (`fracoes`, `quotas`, `ocorrencias`, `sinistros`, `assembleias`, `documentos`, `comunicacao`, `definicoes`), cada uma com os separadores do condomínio que cobre; níveis `nenhum`, `ver`, `gerir`; perfis prontos em `Equipa::PERFIS`.
+  - `Access::nivel( $area, $c )`, `pode_area( $area, $c, $nivel )`, `pode_escrever( $c, $area )` e `pode_participar( $c, $area )` juntam a área ao estado da empresa. `pode_gerir()` e `condominios_geridos()` respeitam o âmbito. `pode_criar_condominios()`: titular, ou funcionário com `definicoes = gerir` em todos os condomínios.
+  - **Cada ação de `GESTAO` tem a sua área em `Equipa::ACOES`**; `dispatch()` exige `pode_escrever( $c, $area )`. Uma ação que não esteja no mapa fica só para o titular. Uma ação nova entra sempre aí.
+  - Documentos: `Equipa::areas_do_documento()` diz que áreas abrem cada documento (por exemplo, apólices para `sinistros`, recibos para `quotas`); sem a área `documentos`, `Documentos::lista()` devolve vazio.
+  - Ocorrências: `Ocorrencias::area( $o )` devolve `sinistros` quando o funcionário só gere sinistros e a ocorrência tem sinistro.
+  - Suspender destrói as sessões (`WP_Session_Tokens`) e `Frontend::area()` mostra um bloqueio. Retirar apaga só a linha do membro.
+  - Templates: escondem o que não se pode ver com `pode_area()` e desativam o que não se pode alterar com `pode_escrever( $c, $area )`. O servidor verifica sempre.
+- **Tutorial** (`Condu\Tutorial`): na primeira entrada (vista vazia ou painel), `partials/shell` emite os passos em JSON (`#condu-tour-dados`) e o `condu.js` mostra os balões sobre os elementos com `data-tour` (itens do menu com a chave `tour`). Passos sem alvo no ecrã são ignorados. Saltar ou concluir envia a ação geral `tutorial` por `sendBeacon` e grava a meta `condu_tutorial`. «Ver tutorial», no menu do utilizador, só aparece com JavaScript.
 - **Frações desativadas** (`fracoes.ativa = 0`) não contam para quotas, permilagem, subscrição nem acesso: `Access::condominos_do_utilizador()` só junta frações ativas.
 - **Entrada**: `Condu\Entrada` (`includes/class-entrada.php`) trata da entrada falhada, da recuperação e da definição da palavra-passe em vistas do CONDU (`vista=recuperar`, `vista=definir-palavra-passe`). Uma ligação para definir a palavra-passe usa sempre `Entrada::url_definir()`, nunca `wp-login.php?action=rp`. A página de termos fica em `condu_settings` (`pagina_termos`).
 - **Listas e consultas**: para não fazer uma consulta por linha, usa `Quotas::pagos()`, `Quotas::recibos()`, `Condominios::condominos_atuais()`, os contadores agregados (`Condominios::contar_fracoes`, `Ocorrencias::contar_por_condominio`, `Quotas::dividas_por_condominio`) e `Db::por_blocos()` para percorrer muitas linhas. `Db::count()` faz `SELECT COUNT(*)`.
@@ -168,13 +181,17 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
 ## Pagamentos
 
 - O `class-stripe.php` fala diretamente com `https://api.stripe.com/v1/` por `wp_remote_request`, com `Stripe-Version: 2024-06-20`. **Não usa o WooCommerce nem o WooCommerce Stripe Gateway.**
+- **Contas ligadas pela API v2.** O Stripe deixou de aceitar `POST /v1/accounts`. `Stripe::request_v2()` fala com `https://api.stripe.com/v2/` (corpo JSON, `Stripe-Version: 2026-11-18.endive`, `Idempotency-Key`). Só a criação e o fecho das contas usam a v2; as cobranças, o Checkout, os `account_links` e o `GET` da conta continuam na v1, que aceita os IDs das contas v2.
 - Meios: cartão, Multibanco e débito direto SEPA. As tarifas usadas nas estimativas estão em `Stripe::TARIFAS`.
 - Chaves e segredo do webhook ficam na opção `condu_settings`, preenchidos no wp-admin. **Nunca escrevas chaves no código nem as ponhas no Git.**
 - Modo de teste por omissão (`stripe_modo = teste`). Sem conta ligada, em teste, cobra na conta da plataforma para se poder experimentar o fluxo.
-- **Conta ligada de teste**: `Stripe::criar_conta_teste()` só corre em modo de teste e com uma chave `sk_test_`. Cria uma conta `type=custom` (PT, individual), já verificada com os dados de teste oficiais do Stripe.
-  - Com `type=custom`, as tarifas das cobranças diretas são pagas pela conta ligada, o que mantém a RN13.
-  - Só serve para testes. Em produção usa-se `ligar_conta()` (onboarding pelo Stripe).
-  - `apagar_conta_teste()` só apaga contas com `metadata[condu_teste]=1`.
+- **Conta ligada de teste**: `Stripe::criar_conta_teste()` só corre em modo de teste e com uma chave `sk_test_`. Funciona em dois passos:
+  1. `POST /v2/core/accounts` com `dashboard none`, `fees_collector` e `losses_collector` = `application`, as capacidades de `configuracao_conta()` (cartão, Multibanco, SEPA e `stripe_transfers`) e a aceitação dos termos pela plataforma. A conta fica logo guardada no condomínio;
+  2. `POST /v1/accounts/{id}` com os dados de teste oficiais (`dob 1901-01-01`, `address_full_match`, `file_identity_document_success`, IBAN de teste). Se falhar, devolve `condu_stripe_parcial`, que aparece como aviso.
+  - As cobranças são diretas na conta ligada, por isso as tarifas do Stripe são descontadas ao condomínio, o que mantém a RN13.
+  - Só serve para testes. Em produção usa-se `ligar_conta()`: conta v2 com `dashboard full` e responsabilidades do Stripe, e onboarding por `account_links` (v1, com recurso à v2).
+  - `apagar_conta_teste()` só fecha contas com `metadata[condu_teste]=1` e em modo de teste: v2 `close`, ou `DELETE` v1 nas contas antigas.
+  - Se o Stripe recusar a v2 na plataforma, a alternativa é ativar o suporte às contas v1 nas definições do Connect, no painel do Stripe.
   - O botão está no separador Definições do condomínio, em `#pagamentos`.
 - **Confirmação sem webhook**: há três caminhos, que passam todos por `Stripe::verificar_pagamento()` (RN15).
   - o regresso do Checkout (`regresso()`);
@@ -229,7 +246,7 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
    - Na página de registo, o administrador vê uma explicação em vez de "Já tem uma conta de empresa".
    - Empresas em consulta ou canceladas deixam de ver o formulário.
    - Se `Db::insert` falhar, aparece uma mensagem; o administrador vê também o erro da base de dados, que fica ainda em WooCommerce › Estado › Registos (origem `condu`, através de `Db::last_error()`).
-   - `CONDU_DB_VERSION` subiu para `'2'`, para repor colunas que faltem.
+   - `CONDU_DB_VERSION` subiu para `'2'`, para repor colunas que faltem (está em `'5'` desde a 0.7.0, que acrescentou as colunas da equipa).
 
 3. **Memória.** O `admin-post.php` também corre com 128 MB, porque só o `wp-admin/admin.php` sobe o limite. Não foi aplicado nenhum remendo.
    - Se o registo `fatal-errors-*` mostrar `Allowed memory size` em `admin-post.php`, o remendo menos frágil é, no topo de `condu.php`, `if ( function_exists( 'wp_raise_memory_limit' ) ) { wp_raise_memory_limit( 'condu' ); }`. Sobe até `WP_MAX_MEMORY_LIMIT` e é preferível a `@ini_set`.
@@ -283,6 +300,11 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
    - regista uma empresa com um email que já tem conta: o ecrã é igual ao de um email novo e chega um email a dizer que a conta existe;
    - abre a ligação de confirmação sem carregar no botão: não pode ser criada nenhuma conta;
    - regista a venda de uma fração com recibos e anexos e confirma, com as contas do vendedor e do comprador, que nenhum vê os documentos do outro e que a empresa vê todos.
+11. Desde a 0.7.0:
+   - num condomínio em modo de teste, carrega em «Criar conta de teste» e confirma que a conta aparece verificada; depois apaga-a;
+   - como titular, junta um funcionário com o perfil «Só visualizar» e outro com «Sinistros» limitado a um condomínio; entra com cada um e confirma o menu, os separadores, os botões desativados e que o outro condomínio não abre;
+   - suspende um funcionário com sessão aberta: a página seguinte mostra o acesso suspenso;
+   - numa conta nova (empresa e condómino), confirma que o tutorial aparece só na primeira entrada, que Saltar o fecha de vez e que «Ver tutorial» o volta a abrir.
 
 Não existe ambiente local configurado. Se for preciso, propõe um (por exemplo, wp-env ou LocalWP) **instalado numa subpasta**, para reproduzir o problema dos URLs.
 

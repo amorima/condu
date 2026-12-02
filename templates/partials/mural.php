@@ -16,7 +16,7 @@ defined( 'ABSPATH' ) || exit;
 // As publicações removidas ficam guardadas, mas não aparecem.
 $posts = Comunicacao::mural( (int) $cid );
 // Permissões calculadas uma vez, e não por publicação (mesma regra de Comunicacao::pode_remover()).
-$participa = Access::pode_participar( (int) $cid );
+$participa = Access::pode_participar( (int) $cid, 'comunicacao' );
 $gere      = $participa && Access::pode_gerir( (int) $cid );
 $eu        = get_current_user_id();
 ?>

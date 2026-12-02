@@ -212,6 +212,36 @@ class Ocorrencias {
 		return (int) $o->autor_user_id === $user_id || ( $o->fracao_id && Access::e_dono_fracao( (int) $o->fracao_id, $user_id ) );
 	}
 
+	/** A ocorrência deu origem a um sinistro. */
+	public static function tem_sinistro( object $o ): bool {
+		return Db::count( 'sinistros', array( 'ocorrencia_id' => (int) $o->id ) ) > 0;
+	}
+
+	/**
+	 * Área de permissão com que a empresa trata a ocorrência (Equipa::AREAS):
+	 * ocorrências ou, se a ocorrência tiver sinistro e o funcionário só gerir
+	 * sinistros, sinistros.
+	 */
+	public static function area( object $o ): string {
+		$cid = (int) $o->condominio_id;
+		if ( ! Access::pode_area( 'ocorrencias', $cid, 'gerir' ) && Access::pode_area( 'sinistros', $cid, 'gerir' ) && self::tem_sinistro( $o ) ) {
+			return 'sinistros';
+		}
+		return 'ocorrencias';
+	}
+
+	/**
+	 * Pode abrir a ficha da ocorrência: os condóminos do prédio (RN23) e, na
+	 * empresa, quem vê as ocorrências ou, se tiver sinistro, os sinistros.
+	 */
+	public static function pode_ver( object $o ): bool {
+		$cid = (int) $o->condominio_id;
+		if ( Access::pode_gerir( $cid ) ) {
+			return Access::pode_area( 'ocorrencias', $cid ) || ( Access::pode_area( 'sinistros', $cid ) && self::tem_sinistro( $o ) ) || Access::e_condomino_de( $cid );
+		}
+		return Access::e_condomino_de( $cid );
+	}
+
 	/**
 	 * Pode acrescentar notas e anexos: a empresa com escrita, quem reportou, os
 	 * condóminos da fração da ocorrência e o responsável de prédio (RN09). Os
@@ -220,7 +250,7 @@ class Ocorrencias {
 	public static function pode_comentar( object $o ): bool {
 		$cid = (int) $o->condominio_id;
 		if ( Access::pode_gerir( $cid ) ) {
-			return Access::pode_escrever( $cid );
+			return Access::pode_escrever( $cid, self::area( $o ) );
 		}
 		if ( ! Access::e_condomino_de( $cid ) ) {
 			return false;

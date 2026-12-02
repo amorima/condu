@@ -471,3 +471,359 @@
 		input.setCustomValidity( msg );
 	} );
 }() );
+
+/*
+ * Equipa: o perfil escolhido preenche a grelha de níveis por área; mexer na
+ * grelha passa o perfil a Personalizado (ou ao perfil com os mesmos níveis).
+ * Escolher um condomínio marca «Só os escolhidos».
+ */
+( function () {
+	'use strict';
+
+	function perfis( caixa ) {
+		try {
+			return JSON.parse( caixa.getAttribute( 'data-condu-perfis' ) || '{}' );
+		} catch ( err ) {
+			return {};
+		}
+	}
+
+	document.addEventListener( 'change', function ( e ) {
+		var el = e.target;
+		if ( ! el.matches ) {
+			return;
+		}
+		var caixa = el.closest( '[data-condu-perfis]' );
+		if ( ! caixa ) {
+			return;
+		}
+		var lista = perfis( caixa );
+		if ( el.matches( '[data-condu-perfil]' ) ) {
+			var niveis = lista[ el.value ];
+			if ( ! niveis ) {
+				return; // Personalizado: a grelha fica como está.
+			}
+			Object.keys( niveis ).forEach( function ( area ) {
+				var r = caixa.querySelector( 'input[data-condu-perm="' + area + '"][value="' + niveis[ area ] + '"]' );
+				if ( r ) {
+					r.checked = true;
+				}
+			} );
+		} else if ( el.matches( 'input[data-condu-perm]' ) ) {
+			var atual = {};
+			caixa.querySelectorAll( 'input[data-condu-perm]:checked' ).forEach( function ( r ) {
+				atual[ r.getAttribute( 'data-condu-perm' ) ] = r.value;
+			} );
+			var nome = 'personalizado';
+			Object.keys( lista ).some( function ( k ) {
+				var igual = Object.keys( lista[ k ] ).every( function ( a ) {
+					return lista[ k ][ a ] === atual[ a ];
+				} );
+				if ( igual ) {
+					nome = k;
+				}
+				return igual;
+			} );
+			var sel = caixa.querySelector( '[data-condu-perfil]' );
+			if ( sel ) {
+				sel.value = nome;
+			}
+		} else if ( el.matches( 'input[name="condominios[]"]' ) && el.checked ) {
+			var alguns = caixa.querySelector( 'input[name="ambito"][value="alguns"]' );
+			if ( alguns ) {
+				alguns.checked = true;
+			}
+		}
+	} );
+}() );
+
+/*
+ * Tutorial da primeira entrada (Condu\Tutorial): balões que apontam as funções
+ * principais. Abre sozinho na primeira vez, salta-se com «Saltar tutorial» ou
+ * Esc e revê-se em «Ver tutorial», no menu do utilizador. Cada passo aponta um
+ * elemento [data-tour]; os passos sem elemento na página (por exemplo, itens a
+ * que um funcionário não tem acesso) ficam de fora, e os de elementos fora do
+ * ecrã (gaveta fechada em ecrãs estreitos) aparecem ao centro.
+ */
+( function () {
+	'use strict';
+
+	var fonte = document.getElementById( 'condu-tour-dados' );
+	if ( ! fonte ) {
+		return;
+	}
+	var dados;
+	try {
+		dados = JSON.parse( fonte.textContent );
+	} catch ( err ) {
+		return;
+	}
+	if ( ! dados || ! dados.passos || ! dados.passos.length ) {
+		return;
+	}
+	document.querySelectorAll( '[data-condu-tour-item]' ).forEach( function ( li ) {
+		li.hidden = false;
+	} );
+
+	var raiz = fonte.closest( '.condu' ) || document.body;
+	var t = null;
+
+	function alvos( p ) {
+		return p.alvo ? document.querySelectorAll( '[data-tour="' + p.alvo + '"]' ) : [];
+	}
+
+	/* Elemento visível dentro da janela, ou null (passo ao centro). */
+	function alvoVisivel( p ) {
+		var els = alvos( p );
+		for ( var i = 0; i < els.length; i++ ) {
+			var r = els[ i ].getBoundingClientRect();
+			var s = window.getComputedStyle( els[ i ] );
+			if ( r.width > 0 && r.height > 0 && r.right > 0 && r.left < window.innerWidth && s.visibility !== 'hidden' ) {
+				return els[ i ];
+			}
+		}
+		return null;
+	}
+
+	function criar( tag, cls, texto ) {
+		var el = document.createElement( tag );
+		if ( cls ) {
+			el.className = cls;
+		}
+		if ( texto ) {
+			el.textContent = texto;
+		}
+		return el;
+	}
+
+	function botao( texto, estilo, acao ) {
+		var b = criar( 'button', 'condu-btn condu-btn--' + estilo, texto );
+		b.type = 'button';
+		b.setAttribute( 'data-acao', acao );
+		return b;
+	}
+
+	/* Grava que o tutorial foi visto (Actions::a_tutorial), sem sair da página. */
+	function marcar() {
+		var fd = new FormData();
+		fd.append( 'action', 'condu_tutorial' );
+		fd.append( '_condu_nonce', dados.nonce );
+		fd.append( 'perfil', dados.perfil );
+		fd.append( 'beacon', '1' );
+		if ( navigator.sendBeacon && navigator.sendBeacon( dados.url, fd ) ) {
+			return;
+		}
+		if ( window.fetch ) {
+			window.fetch( dados.url, { method: 'POST', body: fd, credentials: 'same-origin', keepalive: true } ).catch( function () {} );
+		}
+	}
+
+	function posicionar() {
+		if ( ! t ) {
+			return;
+		}
+		var b = t.balao;
+		var m = 12;
+		var alvo = t.alvo;
+		var w = b.offsetWidth;
+		var h = b.offsetHeight;
+		var vw = window.innerWidth;
+		var vh = window.innerHeight;
+		if ( ! alvo ) {
+			b.setAttribute( 'data-lado', 'centro' );
+			b.style.left = Math.max( m, Math.round( ( vw - w ) / 2 ) ) + 'px';
+			b.style.top = Math.max( m, Math.round( ( vh - h ) / 2 ) ) + 'px';
+			t.realce.className = 'condu-tour__realce condu-tour__realce--total';
+			t.realce.removeAttribute( 'style' );
+			return;
+		}
+		var r = alvo.getBoundingClientRect();
+		var folga = 6;
+		t.realce.className = 'condu-tour__realce';
+		t.realce.style.left = ( r.left - folga ) + 'px';
+		t.realce.style.top = ( r.top - folga ) + 'px';
+		t.realce.style.width = ( r.width + folga * 2 ) + 'px';
+		t.realce.style.height = ( r.height + folga * 2 ) + 'px';
+
+		var lado;
+		var x;
+		var y;
+		if ( r.right + 16 + w + m <= vw && r.left < vw / 3 ) {
+			lado = 'direita';
+			x = r.right + 16;
+			y = r.top + r.height / 2 - h / 2;
+		} else if ( r.bottom + 16 + h + m <= vh ) {
+			lado = 'baixo';
+			x = r.left + r.width / 2 - w / 2;
+			y = r.bottom + 16;
+		} else {
+			lado = 'cima';
+			x = r.left + r.width / 2 - w / 2;
+			y = r.top - 16 - h;
+		}
+		x = Math.min( Math.max( m, x ), vw - w - m );
+		y = Math.min( Math.max( m, y ), vh - h - m );
+		b.setAttribute( 'data-lado', lado );
+		b.style.left = Math.round( x ) + 'px';
+		b.style.top = Math.round( y ) + 'px';
+		// A seta aponta o centro do alvo, mesmo com o balão encostado à margem.
+		if ( 'direita' === lado ) {
+			b.style.setProperty( '--condu-seta', Math.round( Math.min( Math.max( 16, r.top + r.height / 2 - y ), h - 16 ) ) + 'px' );
+		} else {
+			b.style.setProperty( '--condu-seta', Math.round( Math.min( Math.max( 16, r.left + r.width / 2 - x ), w - 16 ) ) + 'px' );
+		}
+	}
+
+	function mostrar( i ) {
+		var p = t.passos[ i ];
+		t.i = i;
+		t.alvo = alvoVisivel( p );
+		if ( t.alvo && t.alvo.scrollIntoView ) {
+			var r = t.alvo.getBoundingClientRect();
+			if ( r.top < 0 || r.bottom > window.innerHeight ) {
+				t.alvo.scrollIntoView( { block: 'center' } );
+			}
+		}
+		t.contador.textContent = 'Passo ' + ( i + 1 ) + ' de ' + t.passos.length;
+		t.titulo.textContent = p.titulo;
+		t.texto.textContent = p.texto;
+		t.anterior.hidden = 0 === i;
+		var ultimo = i === t.passos.length - 1;
+		t.seguinte.textContent = ultimo ? 'Concluir' : 'Seguinte';
+		t.saltar.hidden = ultimo;
+		posicionar();
+		t.titulo.focus();
+	}
+
+	function fechar() {
+		if ( ! t ) {
+			return;
+		}
+		var voltar = t.foco;
+		t.balao.remove();
+		t.realce.remove();
+		window.removeEventListener( 'resize', posicionar );
+		window.removeEventListener( 'scroll', posicionar, true );
+		document.removeEventListener( 'keydown', teclas, true );
+		t = null;
+		marcar();
+		if ( voltar && document.contains( voltar ) && voltar.focus ) {
+			voltar.focus();
+		}
+	}
+
+	function teclas( e ) {
+		if ( ! t ) {
+			return;
+		}
+		if ( 'Escape' === e.key ) {
+			e.preventDefault();
+			fechar();
+		} else if ( t.balao.contains( document.activeElement ) && ( 'ArrowRight' === e.key || 'ArrowLeft' === e.key ) ) {
+			e.preventDefault();
+			if ( 'ArrowRight' === e.key ) {
+				if ( t.i < t.passos.length - 1 ) {
+					mostrar( t.i + 1 );
+				}
+			} else if ( t.i > 0 ) {
+				mostrar( t.i - 1 );
+			}
+		}
+	}
+
+	function abrir( foco ) {
+		if ( t ) {
+			return;
+		}
+		var passos = dados.passos.filter( function ( p ) {
+			return ! p.alvo || alvos( p ).length > 0;
+		} );
+		if ( ! passos.length ) {
+			return;
+		}
+		var balao = criar( 'div', 'condu-tour' );
+		balao.setAttribute( 'role', 'dialog' );
+		balao.setAttribute( 'aria-labelledby', 'condu-tour-titulo' );
+		balao.setAttribute( 'aria-describedby', 'condu-tour-texto' );
+		var contador = criar( 'p', 'condu-tour__passo' );
+		var titulo = criar( 'h2', 'condu-tour__titulo' );
+		titulo.id = 'condu-tour-titulo';
+		titulo.tabIndex = -1;
+		var texto = criar( 'p', 'condu-tour__texto' );
+		texto.id = 'condu-tour-texto';
+		var acoes = criar( 'div', 'condu-tour__acoes' );
+		var saltar = botao( 'Saltar tutorial', 'fantasma', 'saltar' );
+		var nav = criar( 'div', 'condu-tour__nav' );
+		var anterior = botao( 'Anterior', 'secundario', 'anterior' );
+		var seguinte = botao( 'Seguinte', 'primario', 'seguinte' );
+		nav.appendChild( anterior );
+		nav.appendChild( seguinte );
+		acoes.appendChild( saltar );
+		acoes.appendChild( nav );
+		balao.appendChild( contador );
+		balao.appendChild( titulo );
+		balao.appendChild( texto );
+		balao.appendChild( acoes );
+		var realce = criar( 'div', 'condu-tour__realce' );
+		realce.setAttribute( 'aria-hidden', 'true' );
+		raiz.appendChild( realce );
+		raiz.appendChild( balao );
+
+		t = {
+			passos: passos,
+			i: 0,
+			balao: balao,
+			realce: realce,
+			contador: contador,
+			titulo: titulo,
+			texto: texto,
+			saltar: saltar,
+			anterior: anterior,
+			seguinte: seguinte,
+			alvo: null,
+			foco: foco || document.activeElement
+		};
+		balao.addEventListener( 'click', function ( e ) {
+			var b = e.target.closest( '[data-acao]' );
+			if ( ! b || ! t ) {
+				return;
+			}
+			var acao = b.getAttribute( 'data-acao' );
+			if ( 'saltar' === acao ) {
+				fechar();
+			} else if ( 'anterior' === acao && t.i > 0 ) {
+				mostrar( t.i - 1 );
+			} else if ( 'seguinte' === acao ) {
+				if ( t.i < t.passos.length - 1 ) {
+					mostrar( t.i + 1 );
+				} else {
+					fechar();
+				}
+			}
+		} );
+		window.addEventListener( 'resize', posicionar );
+		window.addEventListener( 'scroll', posicionar, true );
+		document.addEventListener( 'keydown', teclas, true );
+		mostrar( 0 );
+	}
+
+	document.addEventListener( 'click', function ( e ) {
+		var b = e.target.closest && e.target.closest( '[data-condu-tour-abrir]' );
+		if ( ! b ) {
+			return;
+		}
+		e.preventDefault();
+		var menu = b.closest( 'details' );
+		var resumo = menu && menu.querySelector( 'summary' );
+		if ( menu ) {
+			menu.removeAttribute( 'open' );
+		}
+		abrir( resumo );
+	} );
+
+	if ( dados.auto ) {
+		window.setTimeout( function () {
+			abrir( null );
+		}, 400 );
+	}
+}() );

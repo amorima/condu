@@ -12,7 +12,8 @@ defined( 'ABSPATH' ) || exit;
 class Access {
 
 	/**
-	 * Empresa gerida pelo utilizador (dono ou membro).
+	 * Empresa gerida pelo utilizador: a de que é titular ou, para um
+	 * funcionário, a da equipa a que pertence, se o acesso não estiver suspenso.
 	 */
 	public static function empresa( int $user_id = 0 ): ?object {
 		$user_id = $user_id ?: get_current_user_id();
@@ -23,8 +24,99 @@ class Access {
 		if ( $e ) {
 			return $e;
 		}
-		$m = Db::first( 'empresa_membros', array( 'user_id' => $user_id ) );
-		return $m ? Db::get( 'empresas', (int) $m->empresa_id ) : null;
+		$m = Equipa::membro( $user_id );
+		return ( $m && Equipa::ativo( $m ) ) ? Db::get( 'empresas', (int) $m->empresa_id ) : null;
+	}
+
+	/**
+	 * Titular da conta da empresa (owner_user_id). Só o titular gere a equipa,
+	 * a subscrição, os dados da empresa e a exportação.
+	 */
+	public static function e_titular( int $user_id = 0 ): bool {
+		$user_id = $user_id ?: get_current_user_id();
+		if ( ! $user_id ) {
+			return false;
+		}
+		// Guardado durante o pedido: as verificações por área chamam-no muitas vezes.
+		if ( ! isset( self::$titular[ $user_id ] ) ) {
+			self::$titular[ $user_id ] = null !== Db::first( 'empresas', array( 'owner_user_id' => $user_id ) );
+		}
+		return self::$titular[ $user_id ];
+	}
+
+	/** @var array<int,bool> Utilizadores titulares de empresa, neste pedido. */
+	private static $titular = array();
+
+	/** Esquece o que foi guardado durante o pedido (depois de criar empresas ou mudar a equipa). */
+	public static function limpar_cache(): void {
+		self::$titular = array();
+	}
+
+	/**
+	 * Membro da equipa com acesso ativo, ou null para o titular e para quem não
+	 * pertence a nenhuma empresa.
+	 */
+	private static function funcionario(): ?object {
+		if ( self::e_titular() ) {
+			return null;
+		}
+		$m = Equipa::membro();
+		return ( $m && Equipa::ativo( $m ) ) ? $m : null;
+	}
+
+	/**
+	 * O condomínio está no âmbito do funcionário. O titular e os membros sem
+	 * lista de condomínios têm acesso a todos os da empresa.
+	 */
+	private static function no_ambito( int $condominio_id ): bool {
+		$m = self::funcionario();
+		if ( ! $m ) {
+			return true;
+		}
+		$ambito = Equipa::ambito( $m );
+		return ! $ambito || in_array( $condominio_id, $ambito, true );
+	}
+
+	/**
+	 * Nível do utilizador numa área (Equipa::AREAS): gerir, ver ou nenhum. O
+	 * titular gere tudo; o funcionário tem o nível que o titular escolheu. Com
+	 * $condominio_id, também exige que o condomínio seja gerido pelo utilizador.
+	 */
+	public static function nivel( string $area, int $condominio_id = 0 ): string {
+		if ( $condominio_id && ! self::pode_gerir( $condominio_id ) ) {
+			return 'nenhum';
+		}
+		if ( ! self::empresa() ) {
+			return 'nenhum';
+		}
+		$m = self::funcionario();
+		if ( ! $m ) {
+			return 'gerir';
+		}
+		return Equipa::permissoes( $m )[ $area ] ?? 'nenhum';
+	}
+
+	/**
+	 * Pode ver (ou, com $nivel gerir, gerir) uma área de um condomínio como
+	 * empresa. Não considera o estado da empresa: para escrever, usa
+	 * pode_escrever( $c, $area ).
+	 */
+	public static function pode_area( string $area, int $condominio_id = 0, string $nivel = 'ver' ): bool {
+		$n = self::nivel( $area, $condominio_id );
+		return 'gerir' === $n || ( 'ver' === $nivel && 'ver' === $n );
+	}
+
+	/**
+	 * Pode criar condomínios: o titular, ou um funcionário com acesso a todos os
+	 * condomínios e com gestão dos dados e definições.
+	 */
+	public static function pode_criar_condominios(): bool {
+		$e = self::empresa();
+		if ( ! $e ) {
+			return false;
+		}
+		$m = self::funcionario();
+		return ! $m || ( ! Equipa::ambito( $m ) && 'gerir' === ( Equipa::permissoes( $m )['definicoes'] ?? '' ) );
 	}
 
 	/**
@@ -43,13 +135,25 @@ class Access {
 	 */
 	public static function condominios_geridos(): array {
 		$e = self::empresa();
-		return $e ? Db::where( 'condominios', array( 'empresa_id' => (int) $e->id ), 'nome ASC' ) : array();
+		if ( ! $e ) {
+			return array();
+		}
+		$where = array( 'empresa_id' => (int) $e->id );
+		$m     = self::funcionario();
+		if ( $m && Equipa::ambito( $m ) ) {
+			$where['id'] = Equipa::ambito( $m );
+		}
+		return Db::where( 'condominios', $where, 'nome ASC' );
 	}
 
 	/**
-	 * O condomínio pertence à empresa do utilizador (dono ou membro). É a única
-	 * via de gestão: nem o papel de administrador nem a capacidade condu_gerir
-	 * sozinha dão acesso a um condomínio (RN23).
+	 * O condomínio pertence à empresa do utilizador (titular ou funcionário) e,
+	 * para um funcionário, está entre os condomínios a que o titular lhe deu
+	 * acesso. É a única via de gestão: nem o papel de administrador nem a
+	 * capacidade condu_gerir sozinha dão acesso a um condomínio (RN23).
+	 *
+	 * Diz só que o condomínio é do utilizador como empresa. Cada área (quotas,
+	 * ocorrências, ...) verifica-se com pode_area() e pode_escrever( $c, $area ).
 	 */
 	public static function pode_gerir( int $condominio_id ): bool {
 		if ( ! $condominio_id ) {
@@ -57,18 +161,22 @@ class Access {
 		}
 		$c = Db::get( 'condominios', $condominio_id );
 		$e = self::empresa();
-		return $c && $e && (int) $c->empresa_id === (int) $e->id;
+		return $c && $e && (int) $c->empresa_id === (int) $e->id && self::no_ambito( $condominio_id );
 	}
 
 	/**
-	 * Escrita bloqueada quando a empresa está em modo de consulta (RN02) ou cancelada.
+	 * Escrita bloqueada quando a empresa está em modo de consulta (RN02) ou
+	 * cancelada. Com $area, o funcionário também precisa de gerir essa área.
 	 */
-	public static function pode_escrever( int $condominio_id ): bool {
+	public static function pode_escrever( int $condominio_id, string $area = '' ): bool {
 		if ( ! self::pode_gerir( $condominio_id ) ) {
 			return false;
 		}
 		$e = self::empresa();
-		return $e && in_array( $e->estado, array( 'experiencia', 'ativa' ), true );
+		if ( ! $e || ! in_array( $e->estado, array( 'experiencia', 'ativa' ), true ) ) {
+			return false;
+		}
+		return '' === $area || 'gerir' === self::nivel( $area );
 	}
 
 	/**
@@ -76,11 +184,12 @@ class Access {
 	 * condómino do prédio, ou a empresa que o gere quando pode escrever. Uma empresa
 	 * só de consulta ou cancelada continua a ver, mas não escreve (RN02, RN04).
 	 */
-	public static function pode_participar( int $condominio_id ): bool {
+	public static function pode_participar( int $condominio_id, string $area = '' ): bool {
 		// Quem gere o condomínio escreve como empresa, mesmo que esteja ligado a uma
-		// fração dele: assim o modo de consulta não se contorna por aí.
+		// fração dele: assim o modo de consulta não se contorna por aí. O
+		// funcionário escreve só nas áreas que gere.
 		if ( self::pode_gerir( $condominio_id ) ) {
-			return self::pode_escrever( $condominio_id );
+			return self::pode_escrever( $condominio_id, $area );
 		}
 		return self::e_condomino_de( $condominio_id );
 	}

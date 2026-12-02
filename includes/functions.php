@@ -222,6 +222,7 @@ function condu_badge( string $estado ): string {
 		'anual'       => array( 'neutro', 'Anual' ),
 		'urgente'     => array( 'erro', 'Urgente' ),
 		'nova'        => array( 'info', 'Nova' ),
+		'suspenso'    => array( 'aviso', 'Suspenso' ),
 	);
 	list( $tone, $label ) = $map[ $estado ] ?? array( 'neutro', ucfirst( str_replace( '_', ' ', $estado ) ) );
 	return '<span class="condu-badge condu-badge--' . esc_attr( $tone ) . '">' . esc_html( $label ) . '</span>';

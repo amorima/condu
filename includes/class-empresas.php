@@ -130,7 +130,8 @@ class Empresas {
 			wp_delete_user( (int) $user_id );
 			return new \WP_Error( 'condu', 'Não foi possível criar a conta. Tente de novo daqui a pouco.' );
 		}
-		Db::insert( 'empresa_membros', array( 'empresa_id' => $id, 'user_id' => (int) $user_id, 'papel' => 'dono' ) );
+		Db::insert( 'empresa_membros', array( 'empresa_id' => $id, 'user_id' => (int) $user_id, 'papel' => 'dono', 'criado_em' => condu_now() ) );
+		Equipa::limpar_cache();
 		Emails::boas_vindas_empresa( $id );
 		return $id;
 	}

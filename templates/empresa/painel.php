@@ -20,9 +20,12 @@ defined( 'ABSPATH' ) || exit;
  */
 $conds    = Access::condominios_geridos();
 $cids     = array_map( static fn( $c ) => (int) $c->id, $conds );
+// O funcionário só vê as dívidas e as ocorrências se tiver acesso a essas áreas (Equipa::AREAS).
+$v_quotas = Access::pode_area( 'quotas' );
+$v_ocs    = Access::pode_area( 'ocorrencias' );
 $n_fr     = Condominios::contar_fracoes( $cids );
-$dividas  = Quotas::dividas_por_condominio( $cids );
-$n_ocs    = Ocorrencias::contar_por_condominio( $cids, array( 'fechada', 'concluida' ) );
+$dividas  = $v_quotas ? Quotas::dividas_por_condominio( $cids ) : array();
+$n_ocs    = $v_ocs ? Ocorrencias::contar_por_condominio( $cids, array( 'fechada', 'concluida' ) ) : array();
 $fracoes  = 0;
 $divida   = 0;
 $abertas  = 0;
@@ -42,7 +45,8 @@ foreach ( $conds as $c ) {
  * Só a própria empresa, em experiência ou ativa, cria condomínios (RN02, RN04).
  * O administrador da plataforma não chega a esta vista (Frontend::area()).
  */
-$pode_criar = $empresa && in_array( $empresa->estado, array( 'experiencia', 'ativa' ), true );
+$escrita    = $empresa && in_array( $empresa->estado, array( 'experiencia', 'ativa' ), true );
+$pode_criar = $escrita && Access::pode_criar_condominios(); // O funcionário só com permissão (Equipa).
 
 /*
  * Hero: só usa os valores já calculados acima (sem consultas novas, por causa
@@ -75,17 +79,19 @@ if ( $empresa && 'experiencia' === $empresa->estado ) {
 }
 $h_acoes = '';
 if ( $pode_criar ) {
-	$h_acoes .= condu_button( 'Novo condomínio', 'claro', array( 'href' => '#novo-condominio', 'icon' => 'mais' ) );
+	$h_acoes .= condu_button( 'Novo condomínio', 'claro', array( 'href' => '#novo-condominio', 'icon' => 'mais', 'data-tour' => 'novo-condominio' ) );
 }
-if ( $empresa && in_array( $empresa->estado, array( 'consulta', 'cancelada' ), true ) ) {
+// A subscrição é só do titular da conta (Equipa).
+$titular = Access::e_titular();
+if ( $titular && $empresa && in_array( $empresa->estado, array( 'consulta', 'cancelada' ), true ) ) {
 	$h_acoes .= condu_button( 'Subscrever', $pode_criar ? 'fantasma' : 'claro', array( 'href' => condu_url( array( 'vista' => 'conta' ) ), 'icon' => 'cartao' ) );
-} elseif ( $empresa && 'experiencia' === $empresa->estado ) {
+} elseif ( $titular && $empresa && 'experiencia' === $empresa->estado ) {
 	$h_acoes .= condu_button( 'Ver planos', 'fantasma', array( 'href' => condu_url( array( 'vista' => 'conta' ) ), 'icon' => 'cartao' ) );
 }
 $h_stats = Frontend::stat( 'Condomínios', (string) $n_conds, '', array( 'tom' => 'vidro', 'icone' => 'predio' ) )
 	. Frontend::stat( 'Frações ativas', (string) $fracoes, '', array( 'tom' => 'vidro', 'icone' => 'chave' ) )
-	. Frontend::stat( 'Quotas em atraso', condu_money( $divida ), '', array( 'tom' => $divida > 0 ? 'vidro erro' : 'vidro', 'icone' => 'euro' ) )
-	. Frontend::stat( 'Ocorrências por resolver', (string) $abertas, '', array( 'tom' => 'vidro', 'icone' => 'ferramenta' ) );
+	. ( $v_quotas ? Frontend::stat( 'Quotas em atraso', condu_money( $divida ), '', array( 'tom' => $divida > 0 ? 'vidro erro' : 'vidro', 'icone' => 'euro' ) ) : '' )
+	. ( $v_ocs ? Frontend::stat( 'Ocorrências por resolver', (string) $abertas, '', array( 'tom' => 'vidro', 'icone' => 'ferramenta' ) ) : '' );
 
 echo Frontend::hero( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	array(
@@ -114,8 +120,12 @@ echo Frontend::hero( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEs
 					</div>
 					<ul class="condu-cond__metricas">
 						<li><?php echo condu_icon( 'chave', 18 ); // phpcs:ignore ?><strong><?php echo (int) $fr; ?></strong><span><?php echo 1 === (int) $fr ? 'fração' : 'frações'; ?></span></li>
-						<li<?php echo $div > 0 ? ' class="is-erro"' : ''; ?>><?php echo condu_icon( 'euro', 18 ); // phpcs:ignore ?><strong><?php echo esc_html( condu_money( $div ) ); ?></strong><span><?php echo esc_html( $ndev ? $plural( (int) $ndev, 'fração em atraso', 'frações em atraso' ) : 'em dia' ); ?></span></li>
-						<li><?php echo condu_icon( 'ferramenta', 18 ); // phpcs:ignore ?><strong><?php echo (int) $oc; ?></strong><span><?php echo 1 === (int) $oc ? 'ocorrência aberta' : 'ocorrências abertas'; ?></span></li>
+						<?php if ( $v_quotas ) : ?>
+							<li<?php echo $div > 0 ? ' class="is-erro"' : ''; ?>><?php echo condu_icon( 'euro', 18 ); // phpcs:ignore ?><strong><?php echo esc_html( condu_money( $div ) ); ?></strong><span><?php echo esc_html( $ndev ? $plural( (int) $ndev, 'fração em atraso', 'frações em atraso' ) : 'em dia' ); ?></span></li>
+						<?php endif; ?>
+						<?php if ( $v_ocs ) : ?>
+							<li><?php echo condu_icon( 'ferramenta', 18 ); // phpcs:ignore ?><strong><?php echo (int) $oc; ?></strong><span><?php echo 1 === (int) $oc ? 'ocorrência aberta' : 'ocorrências abertas'; ?></span></li>
+						<?php endif; ?>
 					</ul>
 					<p class="condu-cond__abrir" aria-hidden="true">Abrir ficha <?php echo condu_icon( 'seta', 16 ); // phpcs:ignore ?></p>
 				</article>
@@ -143,9 +153,11 @@ echo Frontend::hero( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEs
 <?php endif; ?>
 
 <?php if ( ! $pode_criar ) : ?>
-	<?php if ( $empresa ) : ?>
+	<?php if ( $empresa && ! $escrita && Access::e_titular() ) : ?>
 		<?php echo condu_alert( 'aviso', 'Não é possível criar condomínios', 'A conta está só de consulta. Subscreva um plano para voltar a criar e editar condomínios.' ); // phpcs:ignore ?>
 		<p><?php echo condu_button( 'Ver conta e subscrição', 'secundario', array( 'href' => condu_url( array( 'vista' => 'conta' ) ), 'icon' => 'cartao' ) ); // phpcs:ignore ?></p>
+	<?php elseif ( $empresa && ! $escrita ) : ?>
+		<?php echo condu_alert( 'aviso', 'Conta só de consulta', 'A conta da empresa está só de consulta. Pode ver os condomínios, mas não alterar nada.' ); // phpcs:ignore ?>
 	<?php endif; ?>
 <?php else : ?>
 <details id="novo-condominio" class="condu-card condu-card--destaque condu-disclosure"<?php echo ( $cards && ! condu_form_falhou( 'condominio_criar' ) ) ? '' : ' open'; ?>>

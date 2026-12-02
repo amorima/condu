@@ -2,6 +2,27 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.7.0] - 2026-12-02
+
+Equipa da empresa com níveis de acesso, tutorial na primeira entrada e conta Stripe de teste criada com a API de contas nova do Stripe. A versão da base de dados passa a 5: ao atualizar, o plugin acrescenta as colunas da equipa à tabela dos membros da empresa. Os membros que já existiam mantêm o acesso completo. Não se perdem dados.
+
+- **Equipa.**
+  - O titular da conta da empresa tem uma página **Equipa** no menu, onde junta funcionários com o nome e o email. Quem ainda não tem conta recebe um email para definir a palavra-passe. Quem já tem conta de gestão sem empresa recebe um aviso e passa a ver os condomínios da empresa.
+  - Para cada funcionário, o titular escolhe um perfil (Gestão completa, Só visualizar, Sinistros, Manutenção, Cobrança, Secretaria) ou define o nível em cada área: frações e condóminos, quotas e pagamentos, ocorrências e despesas, sinistros, assembleias, documentos, comunicação, e dados e definições. Cada área fica sem acesso, só para ver ou para gerir.
+  - O acesso pode abranger todos os condomínios da empresa ou só alguns.
+  - O menu, os separadores do condomínio, o resumo e o painel só mostram o que o funcionário pode ver. Os botões e formulários das áreas que só pode ver ficam desativados. O servidor recusa qualquer operação fora das permissões, mesmo pedida diretamente.
+  - Os documentos seguem a mesma regra. Sem acesso aos Documentos, o funcionário não vê o arquivo, mas continua a abrir os documentos das áreas que trata (por exemplo, as apólices e os anexos das ocorrências no perfil Sinistros).
+  - Só o titular gere a equipa, a subscrição, os dados da empresa e a exportação. Só o titular e os funcionários com gestão das definições em todos os condomínios criam condomínios novos.
+  - O titular pode suspender um funcionário (as sessões terminam e a área mostra um ecrã de acesso suspenso), reativá-lo ou retirá-lo da equipa. A conta não é apagada.
+  - Com a empresa só em consulta, o titular continua a poder suspender e retirar funcionários.
+- **Tutorial.** Na primeira entrada na área, a empresa e o condómino veem uma visita guiada em balões pelas funções principais. Pode ser saltada a qualquer momento (botão Saltar ou tecla Esc) e revista em **Ver tutorial**, no menu do utilizador. Funciona com o teclado e segue a preferência de movimento reduzido.
+- **Stripe.**
+  - O Stripe deixou de aceitar a criação de contas ligadas pela API antiga. **Criar conta de teste** e **Criar conta Stripe do condomínio** passam a usar a API de contas nova (`/v2/core/accounts`). As cobranças, o Checkout e a verificação dos pagamentos continuam iguais.
+  - A conta de teste continua a ficar verificada com os dados de teste do Stripe, e as tarifas continuam a ser descontadas ao condomínio, nunca somadas ao condómino.
+  - Se o Stripe criar a conta mas recusar os dados de verificação, a conta fica ligada ao condomínio e a mensagem diz o que falhou, em vez de um erro genérico.
+  - **Apagar conta de teste** fecha a conta pela API nova; as contas de teste antigas continuam a ser apagadas como antes.
+  - As mensagens de erro do Stripe explicam os casos mais comuns (Connect por ativar, chave errada).
+
 ## [0.6.1] - 2026-12-02
 
 Atualizar o plugin pelo wp-admin substitui a versão instalada, em vez de instalar uma segunda cópia ao lado.
@@ -103,6 +124,7 @@ Primeira versão no GitHub.
 - Conta Stripe de teste por condomínio e confirmação de pagamentos sem webhook.
 - Redesenho do frontend e README com os fluxos.
 
+[0.7.0]: https://github.com/amorima/condu/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/amorima/condu/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/amorima/condu/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/amorima/condu/compare/v0.4.0...v0.5.0

@@ -31,6 +31,7 @@ class Actions {
 		'reserva_criar', 'reserva_cancelar', 'empresa_subscrever', 'empresa_cancelar', 'exportar',
 		'condominio_criar', 'pagamento_verificar',
 		'perfil_guardar', 'perfil_avatar', 'perfil_avatar_remover', 'perfil_password', 'empresa_dados_guardar',
+		'equipa_convidar', 'equipa_guardar', 'equipa_estado', 'equipa_remover', 'tutorial',
 	);
 
 	/**
@@ -118,8 +119,15 @@ class Actions {
 				Access::deny();
 			}
 			$c = $obj ?: $c;
-			if ( ! Access::pode_escrever( $c ) ) {
-				self::back( Access::pode_gerir( $c ) ? 'A conta está em modo de consulta. Subscreva um plano para voltar a editar.' : 'Sem permissão.', 'erro' );
+			// Cada ação de gestão pertence a uma área (Equipa::ACOES): o funcionário
+			// precisa de gerir essa área; uma ação sem área fica para o titular.
+			$area = Equipa::ACOES[ $name ] ?? '';
+			$pode = '' !== $area ? Access::pode_escrever( $c, $area ) : ( Access::pode_escrever( $c ) && Access::e_titular() );
+			if ( ! $pode ) {
+				if ( ! Access::pode_gerir( $c ) ) {
+					self::back( 'Sem permissão.', 'erro' );
+				}
+				self::back( Access::pode_escrever( $c ) ? 'A sua conta não tem permissão para esta operação. Fale com o titular da conta da empresa.' : 'A conta está em modo de consulta. Subscreva um plano para voltar a editar.', 'erro' );
 			}
 		}
 		call_user_func( array( __CLASS__, 'a_' . $name ) );
@@ -212,8 +220,11 @@ class Actions {
 	 * modo de consulta ou cancelada, nas ações gerais que não passam pela
 	 * verificação de GESTAO em dispatch() (RN02, RN04).
 	 */
-	private static function exigir_participacao( int $c ): void {
-		if ( ! Access::pode_participar( $c ) ) {
+	private static function exigir_participacao( int $c, string $area = '' ): void {
+		if ( ! Access::pode_participar( $c, $area ) ) {
+			if ( Access::pode_escrever( $c ) ) {
+				self::back( 'A sua conta não tem permissão para esta operação. Fale com o titular da conta da empresa.', 'erro' );
+			}
 			self::back( 'A conta está em modo de consulta. Subscreva um plano para voltar a escrever.', 'erro' );
 		}
 	}
@@ -563,7 +574,7 @@ class Actions {
 
 	private static function a_empresa_subscrever(): void {
 		$e = Access::empresa();
-		if ( ! $e ) {
+		if ( ! $e || ! Access::e_titular() ) {
 			Access::deny();
 		}
 		Empresas::subscrever( (int) $e->id, self::str( 'plano' ) );
@@ -582,9 +593,13 @@ class Actions {
 		self::back( 'Subscrição cancelada. Pode exportar os dados a qualquer momento.', 'aviso' );
 	}
 
+	/**
+	 * Exportação de todos os dados da empresa (RN02, RN04). Só o titular: leva
+	 * os dados de todos os condomínios, incluindo os que o funcionário não vê.
+	 */
 	private static function a_exportar(): void {
 		$e = Access::empresa();
-		if ( ! $e ) {
+		if ( ! $e || ! Access::e_titular() ) {
 			Access::deny();
 		}
 		Export::empresa( (int) $e->id );
@@ -814,6 +829,9 @@ class Actions {
 		if ( ! in_array( $e->estado, array( 'experiencia', 'ativa' ), true ) ) {
 			self::back( 'A conta da empresa está só de consulta. Subscreva um plano para criar condomínios.', 'erro', $painel );
 		}
+		if ( ! Access::pode_criar_condominios() ) {
+			self::back( 'A sua conta não pode criar condomínios. Fale com o titular da conta da empresa.', 'erro', $painel );
+		}
 		$_POST['_condu_back'] = $painel; // Os erros de dados_condominio() também regressam ao painel.
 		$d = self::dados_condominio();
 		if ( '' === $d['nome'] ) {
@@ -903,7 +921,7 @@ class Actions {
 		$c = self::int( 'c' );
 		$r = Stripe::criar_conta_teste( $c );
 		if ( is_wp_error( $r ) ) {
-			self::back( $r->get_error_message(), 'erro', self::url_pagamentos( $c ) );
+			self::back( $r->get_error_message(), 'condu_stripe_parcial' === $r->get_error_code() ? 'aviso' : 'erro', self::url_pagamentos( $c ) );
 		}
 		self::back( 'Conta de teste criada no Stripe. Para a experimentar, ative os pagamentos online com a referência da ata.', 'sucesso', self::url_pagamentos( $c ) );
 	}
@@ -928,7 +946,7 @@ class Actions {
 		if ( ! $p || ! $q || 'stripe' !== $p->origem ) {
 			Access::deny();
 		}
-		if ( ! Access::e_dono_fracao( (int) $q->fracao_id ) && ! Access::pode_gerir( (int) $q->condominio_id ) ) {
+		if ( ! Access::e_dono_fracao( (int) $q->fracao_id ) && ! Access::pode_area( 'quotas', (int) $q->condominio_id ) ) {
 			Access::deny();
 		}
 		// Regressa sem os parâmetros do Checkout, para não repetir a mensagem do regresso.
@@ -1457,7 +1475,7 @@ class Actions {
 		if ( ! Access::pode_ver( $c ) ) {
 			Access::deny();
 		}
-		self::exigir_participacao( $c );
+		self::exigir_participacao( $c, 'ocorrencias' );
 		if ( '' === self::str( 'titulo' ) ) {
 			self::back( 'Dê um título à ocorrência.', 'erro' );
 		}
@@ -1497,7 +1515,7 @@ class Actions {
 
 	private static function ocorrencia_acessivel(): object {
 		$o = Db::get( 'ocorrencias', self::int( 'ocorrencia' ) );
-		if ( ! $o || ! Access::pode_ver( (int) $o->condominio_id ) ) {
+		if ( ! $o || ! Ocorrencias::pode_ver( $o ) ) {
 			Access::deny();
 		}
 		return $o;
@@ -1511,14 +1529,14 @@ class Actions {
 	private static function a_ocorrencia_nota(): void {
 		$o = self::ocorrencia_acessivel();
 		$c = (int) $o->condominio_id;
-		self::exigir_participacao( $c );
+		self::exigir_participacao( $c, Ocorrencias::area( $o ) );
 		if ( ! Ocorrencias::pode_comentar( $o ) ) {
 			self::back( 'Só quem reportou a ocorrência, os condóminos da fração, o responsável de prédio e a empresa podem acrescentar notas.', 'erro' );
 		}
 		if ( '' === self::text( 'texto' ) && ! self::file( 'anexo' ) ) {
 			self::back( 'Escreva a nota ou junte um ficheiro.', 'erro' );
 		}
-		$interna = self::bool( 'interna' ) && Access::pode_escrever( $c );
+		$interna = self::bool( 'interna' ) && Access::pode_escrever( $c, Ocorrencias::area( $o ) );
 		$texto   = self::text( 'texto' );
 		$file    = self::file( 'anexo' );
 		if ( $file ) {
@@ -1549,7 +1567,7 @@ class Actions {
 		$o    = self::ocorrencia_acessivel();
 		$novo = self::str( 'estado' );
 		$c    = (int) $o->condominio_id;
-		if ( ! Access::pode_escrever( $c ) ) {
+		if ( ! Access::pode_escrever( $c, 'ocorrencias' ) ) {
 			if ( ! ( Access::e_responsavel( $c ) && 'em_curso' === $o->estado && 'concluida' === $novo ) ) {
 				Access::deny();
 			}
@@ -1776,7 +1794,7 @@ class Actions {
 	private static function a_canal_pedir(): void {
 		$f  = self::int( 'fracao' );
 		$fr = Db::get( 'fracoes', $f );
-		if ( ! $fr || ( ! Access::e_dono_fracao( $f ) && ! Access::pode_escrever( (int) $fr->condominio_id ) ) ) {
+		if ( ! $fr || ( ! Access::e_dono_fracao( $f ) && ! Access::pode_escrever( (int) $fr->condominio_id, 'fracoes' ) ) ) {
 			Access::deny();
 		}
 		$err = Condominios::pedir_canal( $f, self::str( 'canal' ) );
@@ -1799,7 +1817,7 @@ class Actions {
 		if ( ! Access::pode_ver( $c ) ) {
 			Access::deny();
 		}
-		self::exigir_participacao( $c );
+		self::exigir_participacao( $c, 'comunicacao' );
 		$err = Comunicacao::enviar( $c, self::int( 'para' ), self::str( 'assunto' ), self::text( 'texto' ) );
 		if ( $err ) {
 			self::back( $err, 'erro' );
@@ -1812,11 +1830,11 @@ class Actions {
 		if ( ! Access::pode_ver( $c ) ) {
 			Access::deny();
 		}
-		self::exigir_participacao( $c );
+		self::exigir_participacao( $c, 'comunicacao' );
 		if ( '' === self::str( 'titulo' ) ) {
 			self::back( 'Dê um título à publicação.', 'erro' );
 		}
-		$oficial = Access::pode_escrever( $c ) && self::bool( 'oficial' );
+		$oficial = Access::pode_escrever( $c, 'comunicacao' ) && self::bool( 'oficial' );
 		Comunicacao::publicar( $c, self::str( 'titulo' ), self::text( 'texto' ), $oficial );
 		self::back( 'Publicado no mural.' );
 	}
@@ -1834,7 +1852,7 @@ class Actions {
 		if ( $p->removido ) {
 			self::back( 'Esta publicação já tinha sido removida.', 'info' );
 		}
-		self::exigir_participacao( (int) $p->condominio_id );
+		self::exigir_participacao( (int) $p->condominio_id, 'comunicacao' );
 		if ( ! Comunicacao::pode_remover( $p ) ) {
 			self::back( 'Só o autor ou a empresa podem remover esta publicação.', 'erro' );
 		}
@@ -1887,10 +1905,121 @@ class Actions {
 	private static function a_reserva_cancelar(): void {
 		$r  = Db::get( 'reservas', self::int( 'reserva' ) );
 		$es = $r ? Db::get( 'espacos', (int) $r->espaco_id ) : null;
-		if ( ! $r || ( (int) $r->user_id !== get_current_user_id() && ! ( $es && Access::pode_escrever( (int) $es->condominio_id ) ) ) ) {
+		if ( ! $r || ( (int) $r->user_id !== get_current_user_id() && ! ( $es && Access::pode_escrever( (int) $es->condominio_id, 'comunicacao' ) ) ) ) {
 			Access::deny();
 		}
 		Db::update( 'reservas', (int) $r->id, array( 'estado' => 'cancelada' ) );
 		self::back( 'Reserva cancelada.' );
+	}
+
+	/* ---------------------------------------------------------------------
+	 * Equipa da empresa (só o titular)
+	 * ------------------------------------------------------------------ */
+
+	/**
+	 * Empresa do titular com sessão iniciada, para as ações da equipa. Um
+	 * funcionário não gere a equipa. Com $escrita, exige a empresa em
+	 * experiência ou ativa (RN02, RN04); suspender e remover funcionários
+	 * continua possível em consulta, para o titular poder cortar acessos.
+	 */
+	private static function empresa_do_titular( bool $escrita = true ): object {
+		$e = Access::empresa();
+		if ( ! $e || ! Access::e_titular() ) {
+			Access::deny();
+		}
+		if ( $escrita && ! in_array( $e->estado, array( 'experiencia', 'ativa' ), true ) ) {
+			self::back( 'A conta da empresa está só de consulta. Subscreva um plano para juntar funcionários ou mudar permissões.', 'erro' );
+		}
+		return $e;
+	}
+
+	/**
+	 * Permissões e condomínios enviados pelo formulário da equipa. Com um perfil
+	 * predefinido, valem os níveis desse perfil; com personalizado, os níveis
+	 * escolhidos área a área.
+	 */
+	private static function dados_equipa(): array {
+		$perfil = self::str( 'perfil' );
+		if ( isset( Equipa::PERFIS[ $perfil ] ) ) {
+			$perm = Equipa::PERFIS[ $perfil ]['areas'];
+		} else {
+			$perm = array();
+			$env  = isset( $_POST['perm'] ) && is_array( $_POST['perm'] ) ? wp_unslash( $_POST['perm'] ) : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			foreach ( array_keys( Equipa::AREAS ) as $a ) {
+				$perm[ $a ] = sanitize_key( (string) ( $env[ $a ] ?? 'nenhum' ) );
+			}
+		}
+		$conds = array();
+		if ( 'alguns' === self::str( 'ambito' ) ) {
+			$env   = isset( $_POST['condominios'] ) && is_array( $_POST['condominios'] ) ? wp_unslash( $_POST['condominios'] ) : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			$conds = array_map( 'absint', $env );
+			if ( ! array_filter( $conds ) ) {
+				self::back( 'Escolha pelo menos um condomínio, ou dê acesso a todos.', 'erro', '', 'ambito' );
+			}
+		}
+		return array(
+			'nome'        => self::str( 'nome' ),
+			'email'       => self::str( 'email' ),
+			'permissoes'  => Equipa::normalizar( $perm ),
+			'condominios' => $conds,
+		);
+	}
+
+	private static function url_equipa(): string {
+		return condu_url( array( 'vista' => 'equipa' ) );
+	}
+
+	private static function a_equipa_convidar(): void {
+		$e = self::empresa_do_titular();
+		$r = Equipa::convidar( $e, self::dados_equipa() );
+		if ( is_wp_error( $r ) ) {
+			self::back( $r->get_error_message(), 'erro', '', self::campo_de( $r ) );
+		}
+		self::back( 'Funcionário adicionado. Enviámos um email com o acesso.', 'sucesso', self::url_equipa() );
+	}
+
+	private static function a_equipa_guardar(): void {
+		$e = self::empresa_do_titular();
+		$r = Equipa::guardar( $e, self::int( 'membro' ), self::dados_equipa() );
+		if ( is_wp_error( $r ) ) {
+			self::back( $r->get_error_message(), 'erro', '', self::campo_de( $r ) );
+		}
+		self::back( 'Acesso atualizado.', 'sucesso', self::url_equipa() );
+	}
+
+	private static function a_equipa_estado(): void {
+		$e      = self::empresa_do_titular( false );
+		$estado = 'ativo' === self::str( 'estado' ) ? 'ativo' : 'suspenso';
+		if ( 'ativo' === $estado ) {
+			self::empresa_do_titular();
+		}
+		$r = Equipa::mudar_estado( $e, self::int( 'membro' ), $estado );
+		if ( is_wp_error( $r ) ) {
+			self::back( $r->get_error_message(), 'erro', self::url_equipa() );
+		}
+		self::back( 'ativo' === $estado ? 'Acesso reativado.' : 'Acesso suspenso. As sessões abertas desse funcionário terminaram.', 'sucesso', self::url_equipa() );
+	}
+
+	private static function a_equipa_remover(): void {
+		$e = self::empresa_do_titular( false );
+		$r = Equipa::remover( $e, self::int( 'membro' ) );
+		if ( is_wp_error( $r ) ) {
+			self::back( $r->get_error_message(), 'erro', self::url_equipa() );
+		}
+		self::back( 'Funcionário retirado da equipa. A conta deixou de ter acesso à empresa.', 'sucesso', self::url_equipa() );
+	}
+
+	/**
+	 * Tutorial da primeira entrada: guarda que o utilizador o viu ou saltou,
+	 * para não voltar a aparecer. Também responde a pedidos em segundo plano
+	 * (navigator.sendBeacon), sem redirecionar.
+	 */
+	private static function a_tutorial(): void {
+		Tutorial::marcar_visto( get_current_user_id(), self::str( 'perfil' ) );
+		if ( self::bool( 'beacon' ) ) {
+			status_header( 204 );
+			exit;
+		}
+		self::back( 'Pode rever o tutorial no menu do utilizador.', 'info' );
 	}
 }

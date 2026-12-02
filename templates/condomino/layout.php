@@ -72,6 +72,7 @@ foreach ( $menu as $k => $label ) {
 		'atual' => $k === $vista || ( 'ocorrencia' === $vista && 'ocorrencias' === $k ),
 		'count' => 'mensagens' === $k ? (int) $lidas : 0,
 		'sr'    => 'mensagens' === $k ? (int) $lidas . ' por ler' : '',
+		'tour'  => $k,
 	);
 }
 

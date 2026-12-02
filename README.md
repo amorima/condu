@@ -6,7 +6,7 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
-- Versão 0.6.1 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
+- Versão 0.7.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -24,7 +24,7 @@ Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 | Perfil | Quem é | Onde trabalha |
 |---|---|---|
 | Plataforma | Administrador do WordPress | Painel da plataforma na área CONDU e wp-admin (CONDU › Definições, Empresas e Faturação). Gere empresas, subscrições e faturação; não entra nos condomínios |
-| Empresa gestora | Quem administra os prédios | Área CONDU, no frontend |
+| Empresa gestora | Quem administra os prédios: o titular da conta e os funcionários que junta à equipa | Área CONDU, no frontend |
 | Condómino | Proprietário de uma fração | Área CONDU, no frontend |
 
 O modelo de negócio é simples. A empresa paga à plataforma uma subscrição mensal, calculada pelo número de frações, e uma comissão de 0,5 % sobre as quotas pagas online. O dinheiro das quotas vai diretamente para a conta Stripe de cada condomínio e não passa pela plataforma.
@@ -263,7 +263,22 @@ O administrador da plataforma gere as empresas registadas, as subscrições e a 
 
 As mudanças de estado e as operações sobre registos ficam no registo de auditoria. Um administrador que seja também dono de uma empresa vê a área da empresa e gere só os condomínios dela.
 
-### 12. Tarefa diária
+### 12. Equipa da empresa
+
+O titular da conta (quem registou a empresa) junta funcionários em **Equipa**, no menu da área. Indica o nome e o email: quem ainda não tem conta recebe um email para definir a palavra-passe.
+
+- **Perfis**: Gestão completa, Só visualizar, Sinistros, Manutenção, Cobrança e Secretaria. Ao escolher um perfil, a grelha de permissões preenche-se; mudar a grelha passa o perfil a «Personalizado».
+- **Áreas**: frações e condóminos, quotas e pagamentos, ocorrências e despesas, sinistros, assembleias, documentos, comunicação, e dados e definições. Cada uma fica sem acesso, só para ver ou para gerir.
+- **Condomínios**: todos os da empresa ou só os escolhidos.
+- **Estado**: suspender termina as sessões do funcionário e bloqueia a entrada até ser reativado. Retirar da equipa tira o acesso sem apagar a conta.
+
+O funcionário só vê no menu, nos separadores e no painel o que pode ver, e o servidor recusa o resto. A equipa, a subscrição, os dados da empresa e a exportação são só do titular. Os condomínios novos são criados pelo titular ou por quem gere as definições de todos os condomínios.
+
+### 13. Tutorial
+
+Na primeira entrada na área, a empresa e o condómino veem uma visita guiada em balões pelas funções principais (condomínios, mensagens, equipa e conta, no caso da empresa; quotas, ocorrências, documentos, assembleias, mural, mensagens e reservas, no caso do condómino). Pode ser saltada com **Saltar** ou com Esc e revista em **Ver tutorial**, no menu do utilizador.
+
+### 14. Tarefa diária
 
 O WP-Cron corre `condu_diario` todos os dias às 06:00. A tarefa:
 
@@ -278,7 +293,7 @@ A emissão de quotas, os lembretes e os alertas dos 90 dias só correm nos condo
 
 O WP-Cron depende de visitas ao site. Num site com pouco tráfego, a tarefa pode atrasar-se. Para a correr à mão, há um botão em CONDU › Definições.
 
-### 13. Perfil e definições
+### 15. Perfil e definições
 
 - **Quem**: cada utilizador altera só a própria conta. A empresa usa **Definições** no menu lateral ou no menu do utilizador; o condómino usa **Perfil**.
 - **Perfil**: nome a apresentar, nome próprio, apelido e imagem de perfil (JPG, PNG ou WebP, até 2 MB, recortada em quadrado). Sem imagem, aparecem as iniciais. O email da conta só se vê; para o mudar, fala-se com a empresa ou com o administrador da plataforma.
@@ -289,7 +304,7 @@ O WP-Cron depende de visitas ao site. Num site com pouco tráfego, a tarefa pode
 
 ## Pagamentos de teste com o Stripe
 
-O plugin fala diretamente com a API do Stripe (`Stripe-Version: 2024-06-20`) e não usa o WooCommerce. Por omissão está em modo de teste.
+O plugin fala diretamente com a API do Stripe e não usa o WooCommerce. As contas ligadas criam-se com a API de contas nova (`/v2/core/accounts`, `Stripe-Version: 2026-11-18.endive`), porque o Stripe deixou de aceitar a antiga; o Checkout e a verificação dos pagamentos usam a API habitual (`Stripe-Version: 2024-06-20`). Por omissão está em modo de teste.
 
 O plugin não consegue arranjar sozinho uma conta Stripe. Alguém do grupo cria uma conta gratuita, uma vez, e o plugin trata do resto.
 
@@ -303,7 +318,7 @@ O plugin não consegue arranjar sozinho uma conta Stripe. Alguém do grupo cria 
 **Em cada condomínio**
 
 1. No separador Definições, ativar os pagamentos online com uma referência de ata (RN14).
-2. Carregar em **Criar conta de teste**. O plugin cria uma conta ligada já verificada, com dados de teste do Stripe, e o dinheiro de teste passa a ir para essa conta.
+2. Carregar em **Criar conta de teste**. O plugin cria uma conta ligada já verificada, com dados de teste do Stripe, e o dinheiro de teste passa a ir para essa conta. Se o Stripe criar a conta mas recusar os dados de verificação, aparece um aviso com o motivo: nesse caso, apagar a conta e tentar de novo.
 3. Quando já não for precisa, carregar em **Apagar conta de teste**.
 
 **Dados de teste**
@@ -343,6 +358,8 @@ includes/            Uma classe por área (Condu\Quotas -> class-quotas.php)
   class-install.php  Esquema das tabelas, papéis e páginas
   class-entrada.php  Entrada, recuperação e definição da palavra-passe
   class-registos.php Registos de empresa por confirmar
+  class-equipa.php   Funcionários da empresa, perfis e níveis de acesso
+  class-tutorial.php Passos do tutorial da primeira entrada
   functions.php      Auxiliares condu_* e componentes do design system
 templates/           Ecrãs da empresa, do condómino e partes comuns
 assets/              CSS do design system, JS sem dependências, fontes locais
@@ -352,7 +369,7 @@ Algumas convenções:
 
 - **Formulários**: abrem com `condu_form_open( 'acao' )` e são tratados em `Actions::a_acao()`. Num erro de validação, `self::back( 'Mensagem', 'erro', '', 'campo' )` devolve o formulário preenchido e assinala o campo.
 - **Listas**: para não fazer uma consulta por linha, usam-se os auxiliares agregados (`Quotas::pagos`, `Condominios::condominos_atuais`, os contadores por condomínio) e `Db::por_blocos` para percorrer muitas linhas.
-- **Permissões**: verificam-se sempre no servidor, com a classe `Access`. Nunca se confia no ID que vem do formulário.
+- **Permissões**: verificam-se sempre no servidor, com a classe `Access`. Nunca se confia no ID que vem do formulário. Cada ação de gestão pertence a uma área da equipa (`Equipa::ACOES`); uma ação nova tem de entrar nessa lista.
 - **Valores monetários**: ficam em `decimal(…,2)`.
 - **Esquema da base de dados**: para o alterar, muda-se `Install::schema()` e sobe-se `CONDU_DB_VERSION`.
 - **Interface**: usa os componentes `condu_button`, `condu_field`, `condu_alert`, `condu_badge`, `condu_empty`, `condu_icon` e `Frontend::hero/stat/table/tabs`, que correspondem ao Figma do projeto.

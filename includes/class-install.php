@@ -152,6 +152,11 @@ class Install {
 				empresa_id bigint(20) unsigned NOT NULL,
 				user_id bigint(20) unsigned NOT NULL,
 				papel varchar(20) NOT NULL DEFAULT 'gestor',
+				estado varchar(20) NOT NULL DEFAULT 'ativo',
+				permissoes text NULL,
+				condominios text NULL,
+				criado_em datetime NULL,
+				atualizado_em datetime NULL,
 				PRIMARY KEY  (id),
 				KEY empresa_id (empresa_id),
 				KEY user_id (user_id)

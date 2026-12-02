@@ -15,14 +15,16 @@ defined( 'ABSPATH' ) || exit;
 
 $oid = isset( $_GET['id'] ) ? absint( $_GET['id'] ) : 0; // phpcs:ignore
 $o   = $oid ? Db::get( 'ocorrencias', $oid ) : null;
-if ( ! $o || ! Access::pode_ver( (int) $o->condominio_id ) ) {
+if ( ! $o || ! Ocorrencias::pode_ver( $o ) ) {
 	echo condu_alert( 'erro', 'Ocorrência não encontrada', '' ); // phpcs:ignore
 	return;
 }
 $cid    = (int) $o->condominio_id;
 $cond   = Db::get( 'condominios', $cid );
 $gestor = Access::pode_gerir( $cid );
-$rw     = Access::pode_escrever( $cid );
+// Orçamentos, despesas, classificação e estado: área das ocorrências.
+$rw     = Access::pode_escrever( $cid, 'ocorrencias' );
+$area   = Ocorrencias::area( $o );
 $resp   = Access::e_responsavel( $cid );
 // As notas internas só aparecem a quem gere o condomínio.
 $notas  = Ocorrencias::notas( $oid, $gestor );
@@ -30,7 +32,7 @@ $orcs   = Db::where( 'orcamentos', array( 'ocorrencia_id' => $oid ), 'valor ASC'
 $desp   = Db::where( 'despesas', array( 'ocorrencia_id' => $oid ), 'data DESC' );
 $sin    = Db::first( 'sinistros', array( 'ocorrencia_id' => $oid ) );
 $ext    = in_array( $o->tipo_obra, array( 'extraordinaria', 'inovacao' ), true );
-$voltar = $gestor ? condu_url( array( 'vista' => 'condominio', 'c' => $cid, 'tab' => 'ocorrencias' ) ) : condu_url( array( 'vista' => 'ocorrencias' ) );
+$voltar = $gestor ? condu_url( array( 'vista' => 'condominio', 'c' => $cid, 'tab' => Access::pode_area( 'ocorrencias', $cid ) ? 'ocorrencias' : 'sinistros' ) ) : condu_url( array( 'vista' => 'ocorrencias' ) );
 $hide   = array( 'c' => $cid, 'ocorrencia' => $oid );
 ?>
 <div class="condu-ficha">
@@ -99,8 +101,8 @@ $hide   = array( 'c' => $cid, 'ocorrencia' => $oid );
 					<li><p class="condu-small condu-muted">Ainda sem atualizações.</p></li>
 				<?php endif; ?>
 			</ol>
-			<?php if ( ! Access::pode_participar( $cid ) ) : ?>
-				<p class="condu-small condu-muted">A conta está em modo de consulta. Pode ler, mas não escrever.</p>
+			<?php if ( ! Access::pode_participar( $cid, $area ) ) : ?>
+				<p class="condu-small condu-muted"><?php echo esc_html( Access::pode_escrever( $cid ) ? 'A sua conta pode ler esta ocorrência, mas não escrever.' : 'A conta está em modo de consulta. Pode ler, mas não escrever.' ); ?></p>
 			<?php elseif ( ! Ocorrencias::pode_comentar( $o ) ) : ?>
 				<p class="condu-small condu-muted">Só quem reportou a ocorrência, os condóminos da fração, o responsável de prédio e a empresa acrescentam notas.</p>
 			<?php else : ?>

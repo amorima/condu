@@ -6,8 +6,9 @@
  * Cada grupo é um array com:
  * - titulo: texto do título do grupo (opcional; vazio no grupo principal);
  * - avatar: HTML já escapado mostrado antes do título (opcional);
- * - itens: lista de arrays com label, url, icone, atual (bool), count (int) e
- *   sr (texto da contagem para leitores de ecrã, por exemplo "3 por ler").
+ * - itens: lista de arrays com label, url, icone, atual (bool), count (int),
+ *   sr (texto da contagem para leitores de ecrã, por exemplo "3 por ler") e
+ *   tour (alvo dos balões do tutorial, ver Condu\Tutorial).
  *
  * @package Condu
  * @var array  $grupos Grupos do menu.
@@ -42,7 +43,7 @@ $topo   = isset( $topo ) ? (string) $topo : '';
 					$count = (int) ( $it['count'] ?? 0 );
 					?>
 					<li>
-						<a class="condu-nav__item" href="<?php echo esc_url( (string) ( $it['url'] ?? '' ) ); ?>" data-rotulo="<?php echo esc_attr( $label ); ?>"<?php echo ! empty( $it['atual'] ) ? ' aria-current="page"' : ''; ?>>
+						<a class="condu-nav__item" href="<?php echo esc_url( (string) ( $it['url'] ?? '' ) ); ?>" data-rotulo="<?php echo esc_attr( $label ); ?>"<?php echo ! empty( $it['tour'] ) ? ' data-tour="' . esc_attr( (string) $it['tour'] ) . '"' : ''; ?><?php echo ! empty( $it['atual'] ) ? ' aria-current="page"' : ''; ?>>
 							<?php echo condu_icon( (string) ( $it['icone'] ?? '' ), 20, 'condu-nav__icone' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 							<span class="condu-nav__rotulo"><?php echo esc_html( $label ); ?></span>
 							<?php echo condu_count( $count, (string) ( $it['sr'] ?? '' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>

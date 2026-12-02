@@ -342,6 +342,15 @@ class Frontend {
 		if ( Access::is_admin() ) {
 			return self::area_admin( $vista, $flash );
 		}
+		$membro = Equipa::membro();
+		if ( $membro && ! Equipa::ativo( $membro ) ) {
+			return self::bloqueio(
+				'O seu acesso está suspenso',
+				'O titular da conta da empresa suspendeu o acesso desta conta aos condomínios. Se acha que é um engano, fale com a sua empresa.',
+				condu_button( 'Sair', 'secundario', array( 'href' => wp_logout_url( condu_url() ), 'icon' => 'sair' ) ),
+				'predio'
+			);
+		}
 		if ( current_user_can( 'condu_gerir' ) ) {
 			$reg   = (int) ( condu_settings()['pagina_registo'] ?? 0 );
 			$link  = $reg ? get_permalink( $reg ) : '';
@@ -470,7 +479,7 @@ class Frontend {
 		}
 		$id = absint( $_GET['assembleia'] ?? 0 ); // phpcs:ignore
 		$a  = $id ? Db::get( 'assembleias', $id ) : null;
-		if ( ! $a || ! Access::pode_gerir( (int) $a->condominio_id ) ) {
+		if ( ! $a || ! Access::pode_area( 'assembleias', (int) $a->condominio_id ) ) {
 			Access::deny();
 		}
 		echo condu_template( 'partials/convocatorias-papel', array( 'a' => $a ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped

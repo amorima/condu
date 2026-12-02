@@ -50,7 +50,7 @@ class Comunicacao {
 	 */
 	public static function pode_remover( object $p ): bool {
 		$cid = (int) $p->condominio_id;
-		if ( $p->removido || ! Access::pode_participar( $cid ) ) {
+		if ( $p->removido || ! Access::pode_participar( $cid, 'comunicacao' ) ) {
 			return false;
 		}
 		if ( Access::pode_gerir( $cid ) ) {
@@ -119,7 +119,7 @@ class Comunicacao {
 				$out[ (int) $c->user_id ] = $out[ (int) $c->user_id ] ?? $c->nome . ' (fração ' . $f->designacao . ')';
 			}
 		}
-		if ( Access::pode_gerir( $condominio_id ) ) {
+		if ( Access::pode_area( 'comunicacao', $condominio_id ) ) {
 			foreach ( Condominios::condominos( $condominio_id ) as $c ) {
 				if ( $c->user_id && (int) $c->user_id !== $eu ) {
 					$f                        = Db::get( 'fracoes', (int) $c->fracao_id );

@@ -16,6 +16,11 @@ defined( 'ABSPATH' ) || exit;
 if ( ! $empresa ) {
 	return; // Só a empresa chega a esta vista (Frontend::area()).
 }
+if ( ! \Condu\Access::e_titular() ) {
+	// A subscrição, as faturas e a exportação são só do titular da conta (Equipa).
+	echo condu_alert( 'info', 'Só o titular da conta', 'A subscrição, as faturas e a exportação dos dados são tratadas pelo titular da conta da empresa.' ); // phpcs:ignore
+	return;
+}
 $n     = Billing::fracoes_ativas( (int) $empresa->id );
 $mes   = Billing::subscricao( $n );
 $com   = Billing::comissao( (int) $empresa->id, substr( condu_today(), 0, 7 ) );

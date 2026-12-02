@@ -51,4 +51,5 @@ $cls      = 'condu condu-shell' . ( $com_nav ? ' condu-shell--com-nav' : ' condu
 			</div>
 		</main>
 	</div>
+	<?php echo \Condu\Tutorial::html( $perfil ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 </div>
