@@ -2,6 +2,14 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.6.1] - 2026-12-02
+
+Atualizar o plugin pelo wp-admin substitui a versão instalada, em vez de instalar uma segunda cópia ao lado.
+
+- **ZIP do plugin.** Cada versão no GitHub (Releases) passa a ter o ficheiro `condu.zip`, criado automaticamente quando a tag é enviada. Dentro dele a pasta chama-se sempre `condu`, por isso o WordPress reconhece o plugin já instalado e oferece «Substituir a atual pelo carregado». Os ZIPs «Code › Download ZIP» e «Source code» do GitHub trazem as pastas `condu-main` ou `condu-X.Y.Z` e instalavam uma cópia nova. Para criar o mesmo ZIP no computador: `ferramentas/empacotar.sh`.
+- **Duas cópias instaladas.** Se houver duas pastas do CONDU, a segunda não arranca, em vez de dar erro por funções repetidas. Ao tentar ativá-la, o WordPress mostra qual está ativa e como trocar. Se já estiverem as duas ativas, o wp-admin mostra um aviso com a versão e a pasta de cada uma e qual apagar. Os dados estão na base de dados e não se perdem ao apagar uma das cópias.
+- O ZIP deixa de levar os ficheiros de desenvolvimento (CLAUDE.md, ferramentas, configuração do Git e do GitHub).
+
 ## [0.6.0] - 2026-12-02
 
 O administrador da plataforma deixa de funcionar como empresa gestora. Gere as empresas, as subscrições e a faturação, mas não entra nos condomínios. Não há alterações à base de dados e nenhum dado existente muda: os condomínios criados pelo administrador em versões anteriores continuam na empresa a que foram associados.
@@ -95,6 +103,7 @@ Primeira versão no GitHub.
 - Conta Stripe de teste por condomínio e confirmação de pagamentos sem webhook.
 - Redesenho do frontend e README com os fluxos.
 
+[0.6.1]: https://github.com/amorima/condu/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/amorima/condu/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/amorima/condu/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/amorima/condu/compare/v0.3.1...v0.4.0

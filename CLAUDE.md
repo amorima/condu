@@ -58,6 +58,8 @@ templates/
   partials/               marca, email, mural, mensagens, ocorrencia, declaracao, convocatorias-papel, form-ocorrencia, cartoes-ocorrencia, perfil-dados, perfil-password
 assets/css/               condu.css (design system), admin.css, fontes.css
 assets/js/condu.js        Confirmações, autosubmit, simulador. Sem dependências
+ferramentas/empacotar.sh  Cria o ZIP do plugin com a pasta condu/ (fora do ZIP)
+.github/workflows/        pacote.yml: condu.zip em Releases a cada tag (fora do ZIP)
 assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas)
 ```
 
@@ -208,9 +210,13 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
 - **Memória PHP de 128 MB nos pedidos públicos, REST e cron.** O painel mostra 256 MB porque o WordPress sobe o limite sozinho no wp-admin. Os pedidos fora do wp-admin esgotam a memória com frequência (registo de erros com `Allowed memory size of 134217728 bytes exhausted`). Evita carregar tabelas inteiras para memória; filtra em SQL.
 - Upload máximo de 2 MB e `post_max_size` de 8 MB. `Documentos::limite()` devolve o menor entre `MAX_BYTES` (10 MB) e `wp_max_upload_size()`. Os campos de ficheiro usam-no em `data-maxbytes` e na ajuda (`Documentos::limite_texto()`), por isso mostram o limite real do servidor. Verifica sempre `$_FILES[...]['error']`.
 - Tempo máximo de execução de 30 s e `max_input_vars` de 1000 (formulários grandes de frações podem perder campos).
-- **O WordPress não escreve diretamente nos ficheiros** (o sistema de ficheiros cai para FTP sem credenciais). As atualizações automáticas e as instalações pelo painel falham. Não escrevas código que dependa de `WP_Filesystem` com método direto.
+- **O WordPress não escreve diretamente nos ficheiros** (o sistema de ficheiros cai para FTP sem credenciais). As atualizações automáticas falham. Não escrevas código que dependa de `WP_Filesystem` com método direto. O carregamento de um ZIP em Plugins › Adicionar novo funciona: é assim que o grupo publica (ver «Publicação»).
 - O grupo **não tem acesso ao servidor** (sem SSH, sem FTP, sem `wp-config.php`). Mudanças de configuração só através do administrador do servidor. Foi pedido aumento do `memory_limit`, correção de permissões e atualização do WordPress.
-- Como o código chega ao servidor ainda está por confirmar. Pergunta antes de assumir um método de publicação.
+- **Publicação**: o grupo carrega o ZIP do plugin em Plugins › Adicionar novo › Carregar plugin.
+  - O ZIP tem de ter a pasta `condu/` na raiz. Só assim o WordPress oferece «Substituir a atual pelo carregado»; com outro nome (`condu-main`, `condu-0.6.0`, como nos ZIPs automáticos do GitHub) instala uma segunda cópia.
+  - Em cada tag `v*`, `.github/workflows/pacote.yml` cria a versão em Releases com `condu.zip` (`git archive --prefix=condu/`) e as notas da secção do CHANGELOG. No computador, `ferramentas/empacotar.sh [ref]` cria `dist/condu-X.Y.Z.zip`.
+  - O `.gitattributes` marca com `export-ignore` o que não vai no ZIP (CLAUDE.md, `ferramentas/`, `.github/`, `.gitignore`, `.gitattributes`). Ficheiros novos de desenvolvimento entram aí.
+  - `condu.php` tem uma proteção para duas cópias: se `CONDU_FILE` já estiver definido, a segunda cópia não arranca; ao ativá-la, `wp_die` explica (só durante `WP_SANDBOX_SCRAPING`); se já estiver ativa, há um aviso no wp-admin. Mantém este bloco antes dos `define`.
 
 **Diagnóstico**: os erros fatais aparecem em WooCommerce › Estado › Registos (`fatal-errors-AAAA-MM-DD.log`). O relatório de estado está em WooCommerce › Estado.
 
@@ -290,7 +296,7 @@ Não existe ambiente local configurado. Se for preciso, propõe um (por exemplo,
 - Não faças commits nem push sem pedido explícito. Nunca incluas chaves do Stripe, palavras-passe de aplicação ou dados de condóminos reais.
 - Quando uma correção depender do servidor (memória, permissões, limites de upload), diz isso claramente em vez de contornar com código frágil.
 - Mantém este ficheiro atualizado quando resolveres um dos problemas conhecidos ou mudares a arquitetura.
-- **Em cada versão** (o utilizador pediu-o): sobe `Version` e `CONDU_VERSION`, acrescenta a entrada ao `CHANGELOG.md`, atualiza o `README.md` com o que mudou para quem usa o plugin, faz o commit e a tag `vX.Y.Z` e envia com `git push --follow-tags`.
+- **Em cada versão** (o utilizador pediu-o): sobe `Version` e `CONDU_VERSION`, acrescenta a entrada ao `CHANGELOG.md` (com o cabeçalho `## [X.Y.Z] - data`, que o GitHub usa para as notas da versão), atualiza o `README.md` com o que mudou para quem usa o plugin, faz o commit e a tag `vX.Y.Z` e envia com `git push --follow-tags`. O `condu.zip` aparece sozinho em Releases; diz ao utilizador para carregar esse ficheiro.
 - **Permissões de escrita**:
   - Nas ações gerais que escrevem (ocorrências, notas, mural, mensagens), usa `Access::pode_participar()`, com `Actions::exigir_participacao()` no servidor e a mesma condição no template.
   - `pode_ver()` serve só para ler.

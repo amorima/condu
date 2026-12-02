@@ -4,3 +4,10 @@
 *.woff2 binary
 *.png binary
 *.jpg binary
+
+# Fora do ZIP do plugin (git archive, ferramentas/empacotar.sh e a versão no GitHub).
+.gitattributes export-ignore
+.gitignore export-ignore
+.github export-ignore
+CLAUDE.md export-ignore
+ferramentas export-ignore

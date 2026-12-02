@@ -1,0 +1,47 @@
+# Em cada tag vX.Y.Z enviada para o GitHub, cria a versão (Releases) com o
+# ficheiro condu.zip, pronto a carregar no WordPress. Dentro do ZIP a pasta
+# chama-se sempre condu/, por isso o WordPress oferece «Substituir a atual pelo
+# carregado». Os ZIPs «Source code» que o GitHub junta sozinho trazem a pasta
+# condu-X.Y.Z e instalam uma segunda cópia: não os uses no WordPress.
+name: Pacote do plugin
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  pacote:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Criar condu.zip
+        run: git archive --format=zip --prefix=condu/ -o condu.zip "$GITHUB_REF_NAME"
+
+      - name: Notas da versão a partir do CHANGELOG
+        run: |
+          versao="${GITHUB_REF_NAME#v}"
+          awk -v v="$versao" '
+            index($0, "## [" v "]") == 1 { dentro = 1; next }
+            dentro && /^## \[/ { exit }
+            dentro && /^\[[0-9]/ { exit }
+            dentro { print }
+          ' CHANGELOG.md > notas.md
+          {
+            echo
+            echo "Para instalar ou atualizar, carregue **condu.zip** em Plugins › Adicionar novo › Carregar plugin e escolha «Substituir a atual pelo carregado». Não use os ficheiros «Source code»."
+          } >> notas.md
+
+      - name: Publicar a versão
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" condu.zip --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" condu.zip --title "CONDU ${GITHUB_REF_NAME#v}" --notes-file notas.md
+          fi

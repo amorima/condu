@@ -6,7 +6,7 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
-- Versão 0.6.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
+- Versão 0.6.1 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -31,13 +31,18 @@ O modelo de negócio é simples. A empresa paga à plataforma uma subscrição m
 
 ## Instalação
 
-1. Copiar a pasta para `wp-content/plugins/condu` e ativar o plugin.
+1. Descarregar o `condu.zip` da [página de versões](https://github.com/amorima/condu/releases/latest) e carregá-lo em Plugins › Adicionar novo › Carregar plugin. Depois, ativar o plugin. Em alternativa, copiar a pasta para `wp-content/plugins/condu`.
 2. A ativação cria:
    - as tabelas `{prefixo}condu_*`;
    - os papéis "Gestor de condomínios" e "Condómino";
    - a pasta privada `uploads/condu-private/`;
    - três páginas: "Área CONDU" (`[condu_area]`), "Registo de empresa" (`[condu_registo]`) e "Simulador de custos" (`[condu_simulador]`).
 3. Em CONDU › Definições, rever os preços e, se for para testar pagamentos, pôr as chaves de teste do Stripe.
+
+**Atualizar.** Carregar o `condu.zip` da versão nova da mesma forma. O WordPress mostra a versão instalada e a carregada e oferece **«Substituir a atual pelo carregado»**; o plugin fica ativo e os dados mantêm-se. Isto só acontece porque dentro do `condu.zip` a pasta se chama `condu`.
+
+- **Não usar** «Code › Download ZIP» nem os ficheiros «Source code» do GitHub: trazem as pastas `condu-main` ou `condu-X.Y.Z`, e o WordPress instala-os como um plugin novo, ao lado do anterior.
+- Se já houver duas cópias, o wp-admin mostra um aviso a dizer qual está a funcionar. Em Plugins, desativar e apagar a cópia antiga (se for a que está a funcionar, desativá-la primeiro e ativar a nova). Apagar uma cópia não apaga os dados.
 
 Para desinstalar sem perder dados, basta apagar o plugin: as tabelas ficam. Só são apagadas se o `wp-config.php` tiver `define( 'CONDU_REMOVER_DADOS', true );`.
 
@@ -362,6 +367,9 @@ Para publicar uma versão nova:
 1. Subir `Version` e `CONDU_VERSION` em `condu.php`. Isto obriga os browsers a carregar o CSS e o JS novos.
 2. Acrescentar a entrada ao `CHANGELOG.md` e atualizar este README.
 3. Fazer o commit e criar a tag `vX.Y.Z`. Depois, `git push --follow-tags`.
+4. Ao receber a tag, o GitHub (`.github/workflows/pacote.yml`) cria a versão em Releases com o `condu.zip` e as notas do CHANGELOG. É esse ficheiro que se carrega no WordPress.
+
+Para criar o ZIP no computador, sem passar pelo GitHub: `ferramentas/empacotar.sh` (ou `ferramentas/empacotar.sh v0.6.1` para uma tag). O ficheiro fica em `dist/condu-X.Y.Z.zip`, com a pasta `condu` dentro. O ZIP sai do Git: leva só o que está no commit e deixa de fora o que o `.gitattributes` marca com `export-ignore`.
 
 ## Limitações conhecidas
 
