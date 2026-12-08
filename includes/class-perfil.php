@@ -1,12 +1,13 @@
 <?php
 /**
  * Perfil do utilizador: imagem de perfil (avatar) guardada pelo próprio CONDU,
- * sem Gravatar.
+ * sem Gravatar. O mesmo processamento serve a imagem de cada condomínio.
  *
  * As imagens ficam em uploads/condu-avatares/, com um nome aleatório (sem dados
  * pessoais), recortadas ao centro em 256 × 256. A meta de utilizador
  * 'condu_avatar' guarda array( 'url' => …, 'file' => 'condu-avatares/<nome>' ),
- * com o caminho relativo à pasta de uploads.
+ * com o caminho relativo à pasta de uploads. A imagem do condomínio guarda só
+ * esse caminho, na coluna condominios.imagem.
  *
  * @package Condu
  */
@@ -127,6 +128,26 @@ class Perfil {
 		if ( ! $user_id ) {
 			return new \WP_Error( 'condu', 'Inicie sessão para mudar a imagem de perfil.' );
 		}
+		$img = self::guardar_imagem( $file );
+		if ( is_wp_error( $img ) ) {
+			return $img;
+		}
+		$antigo = self::avatar( $user_id );
+		update_user_meta( $user_id, self::META, $img );
+		if ( $antigo ) {
+			self::apagar_ficheiro( $antigo );
+		}
+		return true;
+	}
+
+	/**
+	 * Recebe, valida, recorta e grava uma imagem quadrada na pasta das imagens
+	 * de perfil. Serve o avatar do utilizador e a imagem do condomínio.
+	 *
+	 * @param array $file Entrada de $_FILES.
+	 * @return array{url: string, file: string}|\WP_Error
+	 */
+	public static function guardar_imagem( array $file ) {
 		$code = (int) ( $file['error'] ?? UPLOAD_ERR_NO_FILE );
 		if ( UPLOAD_ERR_OK !== $code ) {
 			return new \WP_Error( 'condu', self::erro_envio( $code ) );
@@ -191,19 +212,38 @@ class Perfil {
 			return $final;
 		}
 
-		$antigo = self::avatar( $user_id );
-		update_user_meta(
-			$user_id,
-			self::META,
-			array(
-				'url'  => $pasta['url'] . '/' . rawurlencode( wp_basename( $final ) ),
-				'file' => self::PASTA . '/' . wp_basename( $final ),
-			)
+		return array(
+			'url'  => $pasta['url'] . '/' . rawurlencode( wp_basename( $final ) ),
+			'file' => self::PASTA . '/' . wp_basename( $final ),
 		);
-		if ( $antigo ) {
-			self::apagar_ficheiro( $antigo );
+	}
+
+	/**
+	 * URL público de uma imagem guardada por guardar_imagem(), a partir do
+	 * caminho relativo ('condu-avatares/<nome>'). Vazio se o ficheiro não existir.
+	 */
+	public static function url_imagem( string $file ): string {
+		if ( '' === $file ) {
+			return '';
 		}
-		return true;
+		$pasta = self::pasta();
+		$nome  = wp_basename( $file );
+		if ( 'index.php' === $nome || ! is_file( $pasta['path'] . '/' . $nome ) ) {
+			return '';
+		}
+		return $pasta['url'] . '/' . rawurlencode( $nome );
+	}
+
+	/**
+	 * Apaga uma imagem guardada por guardar_imagem(), só dentro da pasta das
+	 * imagens de perfil.
+	 *
+	 * @param string $file Caminho relativo ('condu-avatares/<nome>').
+	 */
+	public static function apagar_imagem( string $file ): void {
+		if ( '' !== $file ) {
+			self::apagar_ficheiro( array( 'file' => $file ) );
+		}
 	}
 
 	/**

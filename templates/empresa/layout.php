@@ -119,7 +119,7 @@ if ( $cond_ctx ) {
 	}
 	$grupos[] = array(
 		'titulo' => $cond_ctx->nome,
-		'avatar' => condu_avatar( $cond_ctx->nome, array( 'tamanho' => 'sm' ) ),
+		'avatar' => condu_avatar_condominio( $cond_ctx, array( 'tamanho' => 'sm' ) ),
 		'itens'  => $itens,
 	);
 }

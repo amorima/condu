@@ -302,6 +302,26 @@ function condu_avatar( string $nome, array $o = array() ): string {
 }
 
 /**
+ * Avatar de um condomínio: a imagem do condomínio, se existir, ou as iniciais
+ * do nome com o tom de condu_avatar(). É decorativo (alt vazio): o nome aparece
+ * sempre ao lado.
+ *
+ * @param object $cond Linha da tabela condominios (precisa de nome e imagem).
+ * @param array  $o    As mesmas opções de condu_avatar().
+ */
+function condu_avatar_condominio( object $cond, array $o = array() ): string {
+	$url = \Condu\Condominios::imagem_url( $cond );
+	if ( '' === $url ) {
+		return condu_avatar( (string) $cond->nome, $o );
+	}
+	$tam = (string) ( $o['tamanho'] ?? 'md' );
+	$px  = array( 'sm' => 32, 'md' => 44, 'lg' => 56 );
+	$lad = $px[ $tam ] ?? 44;
+	$cls = 'condu-avatar condu-avatar--img' . ( 'md' !== $tam ? ' condu-avatar--' . sanitize_html_class( $tam ) : '' ) . ( ! empty( $o['classe'] ) ? ' ' . $o['classe'] : '' );
+	return '<img class="' . esc_attr( $cls ) . '" src="' . esc_url( $url ) . '" alt="" width="' . $lad . '" height="' . $lad . '" decoding="async">';
+}
+
+/**
  * Avatar de um utilizador, sem Gravatar.
  *
  * Usa a imagem gravada na meta de utilizador 'condu_avatar' (array com 'url' e

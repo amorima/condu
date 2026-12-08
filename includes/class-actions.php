@@ -22,6 +22,7 @@ class Actions {
 		'sinistro_guardar', 'assembleia_criar', 'assembleia_convocar', 'convocatoria_entregue',
 		'ata_arquivar', 'documento_enviar', 'declaracao_emitir', 'espaco_guardar',
 		'stripe_conta_teste', 'stripe_conta_teste_apagar', 'mural_fixar',
+		'condominio_imagem', 'condominio_imagem_remover',
 	);
 
 	/** Ações de qualquer utilizador autenticado com acesso ao condomínio. */
@@ -858,6 +859,34 @@ class Actions {
 
 	private static function a_condominio_guardar(): void {
 		Db::update( 'condominios', self::int( 'c' ), self::dados_condominio() );
+	}
+
+	/**
+	 * Imagem do condomínio (fotografia do prédio ou logótipo), mostrada no lugar
+	 * das iniciais. Gerir a área das definições, verificado em dispatch().
+	 */
+	private static function a_condominio_imagem(): void {
+		$c    = self::int( 'c' );
+		$file = self::file( 'imagem' );
+		if ( ! $file ) {
+			$code = isset( $_FILES['imagem']['error'] ) ? (int) $_FILES['imagem']['error'] : UPLOAD_ERR_NO_FILE; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			self::back( UPLOAD_ERR_NO_FILE === $code ? 'Escolha uma imagem para enviar.' : 'A imagem não foi recebida pelo servidor. O limite é ' . Perfil::limite_texto() . '.', 'erro' );
+		}
+		$r = Condominios::guardar_imagem( $c, $file );
+		if ( is_wp_error( $r ) ) {
+			self::back( $r->get_error_message(), 'erro' );
+		}
+		Db::log( $c, 'condominio_imagem', '' );
+		self::back( 'Imagem do condomínio atualizada.' );
+	}
+
+	private static function a_condominio_imagem_remover(): void {
+		$c = self::int( 'c' );
+		if ( ! Condominios::remover_imagem( $c ) ) {
+			self::back( 'O condomínio não tem imagem para remover.', 'info' );
+		}
+		Db::log( $c, 'condominio_imagem_remover', '' );
+		self::back( 'Imagem do condomínio removida. Passam a aparecer as iniciais do nome.' );
 	}
 
 	private static function a_condominio_regime(): void {

@@ -150,6 +150,8 @@ class Equipa {
 	 */
 	public const ACOES = array(
 		'condominio_guardar'        => 'definicoes',
+		'condominio_imagem'         => 'definicoes',
+		'condominio_imagem_remover' => 'definicoes',
 		'condominio_regime'         => 'definicoes',
 		'condominio_pagamentos'     => 'definicoes',
 		'stripe_ligar'              => 'definicoes',

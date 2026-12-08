@@ -2,6 +2,22 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.8.0] - 2026-12-08
+
+Imagem de cada condomínio e limpeza do mapa do site do WordPress. A versão da base de dados passa a 6: ao atualizar, o plugin acrescenta a coluna da imagem à tabela dos condomínios. Não se perdem dados.
+
+- **Imagem do condomínio.**
+  - No separador Definições do condomínio, quem gere as definições pode enviar uma imagem (uma fotografia do prédio ou o logótipo) e removê-la.
+  - A imagem aparece no lugar das iniciais do nome: nos cartões do painel da empresa, no cabeçalho do condomínio, no menu lateral da empresa e no menu do condómino, incluindo o seletor de condomínio.
+  - Aceita JPG, PNG ou WebP até 2 MB (ou o limite do servidor, se for menor). A imagem é recortada ao centro em 256 × 256 e gravada com um nome aleatório, sem os metadados da fotografia (incluindo a localização). Sem imagem, continuam as iniciais.
+  - O envio e a remoção ficam no registo de auditoria do condomínio.
+- **Mapa do site.** No servidor da faculdade, os mapas do site do Rank Math devolvem erro 500, e por isso usa-se o mapa do WordPress (`wp-sitemap.xml`), com o módulo do Rank Math desligado. O mapa do WordPress não conhece as indicações do Rank Math e mostrava páginas que não devem ser indexadas. O CONDU passa a retirar do mapa:
+  - o mapa de autores, que mostrava o nome da conta e ajudava quem tenta adivinhar utilizadores;
+  - as páginas e os artigos marcados no Rank Math para não serem indexados (carrinho, finalizar compra, minha conta, loja, área CONDU e newsletter);
+  - os tipos de conteúdo que o Rank Math não indexa por omissão;
+  - nas categorias, que o Rank Math não indexa por omissão, todas menos as que têm indicação própria para indexar e artigos publicados (hoje, só Guias). Se nenhuma estiver nessas condições, as categorias saem do mapa. Nas taxonomias indexáveis, saem só os termos marcados para não indexar.
+  - Se o mapa do Rank Math voltar a funcionar e o módulo for ligado, o WordPress desliga o seu próprio mapa e esta limpeza deixa de ter efeito.
+
 ## [0.7.1] - 2026-12-02
 
 Correção da conta Stripe de teste e ajustes ao tutorial e ao perfil do condómino. Não há alterações à base de dados.

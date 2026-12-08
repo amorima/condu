@@ -8,11 +8,13 @@
  */
 
 use Condu\Condominios;
+use Condu\Perfil;
 use Condu\Stripe;
 
 defined( 'ABSPATH' ) || exit;
 
-$cid  = (int) $cond->id;
+$cid        = (int) $cond->id;
+$tem_imagem = '' !== Condominios::imagem_url( $cond );
 $resp = array( 0 => 'Nenhum' );
 foreach ( Condominios::condominos( $cid ) as $c ) {
 	if ( $c->user_id ) {
@@ -24,6 +26,44 @@ $dis = $rw ? array() : array( 'disabled' => 'disabled' );
 <div class="condu-grid condu-grid--2">
 	<div class="condu-card">
 		<h2 class="condu-h5"><?php echo condu_icon( 'predio', 20 ); // phpcs:ignore ?>Dados do condomínio</h2>
+
+		<div class="condu-user">
+			<?php echo condu_avatar_condominio( $cond, array( 'tamanho' => 'lg' ) ); // phpcs:ignore ?>
+			<span class="condu-user__text">
+				<span class="condu-user__name"><?php echo esc_html( $cond->nome ); ?></span>
+				<span class="condu-user__meta"><?php echo esc_html( $tem_imagem ? 'Com imagem' : 'Sem imagem: aparecem as iniciais do nome' ); ?></span>
+			</span>
+		</div>
+		<?php if ( $rw ) : ?>
+			<?php echo condu_form_open( 'condominio_imagem', array( 'c' => $cid ), true ); // phpcs:ignore ?>
+				<?php
+				echo condu_field( // phpcs:ignore
+					array(
+						'name'     => 'imagem',
+						'label'    => $tem_imagem ? 'Nova imagem do condomínio' : 'Imagem do condomínio',
+						'type'     => 'file',
+						'required' => true,
+						'help'     => 'Uma fotografia do prédio ou o logótipo, que aparece no lugar das iniciais para a empresa e para os condóminos. JPG, PNG ou WebP, até ' . Perfil::limite_texto() . '. A imagem é recortada ao centro em formato quadrado.',
+						'attrs'    => array(
+							'accept'             => '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp',
+							'data-maxbytes'      => Perfil::limite(),
+							'data-formatos'      => Perfil::EXTENSOES,
+							'data-formatos-erro' => 'Formato não aceite. Use uma imagem JPG, PNG ou WebP.',
+						),
+					)
+				);
+				?>
+				<div class="condu-actions"><?php echo condu_button( 'Enviar imagem', 'secundario', array( 'icon' => 'upload' ) ); // phpcs:ignore ?></div>
+			</form>
+			<?php if ( $tem_imagem ) : ?>
+				<?php echo condu_form_open( 'condominio_imagem_remover', array( 'c' => $cid ) ); // phpcs:ignore ?>
+					<div class="condu-actions"><?php echo condu_button( 'Remover imagem', 'fantasma', array( 'icon' => 'apagar', 'data-confirm' => 'Remover a imagem do condomínio? Passam a aparecer as iniciais do nome.' ) ); // phpcs:ignore ?></div>
+				</form>
+			<?php endif; ?>
+		<?php endif; ?>
+
+		<hr class="condu-sep">
+
 		<?php echo condu_form_open( 'condominio_guardar', array( 'c' => $cid ) ); // phpcs:ignore ?>
 			<?php
 			echo condu_field( array( 'name' => 'nome', 'label' => 'Nome', 'value' => $cond->nome, 'required' => true, 'attrs' => $dis ) ); // phpcs:ignore

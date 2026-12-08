@@ -34,6 +34,7 @@ final class Plugin {
 		Emails::init();
 		Perfil::init();
 		Entrada::init();
+		Sitemap::init();
 
 		if ( is_admin() ) {
 			Admin::init();

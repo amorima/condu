@@ -403,6 +403,7 @@
 }
 .condu .condu-avatar--sm { width: 32px; height: 32px; border-radius: var(--condu-radius-sm); font-size: 13px; }
 .condu .condu-avatar--lg { width: 56px; height: 56px; border-radius: var(--condu-radius-lg); font-size: 22px; }
+.condu img.condu-avatar--img { display: block; object-fit: cover; max-width: none; background: var(--condu-bg-subtle); }
 
 .condu .condu-cond { gap: var(--condu-spacing-md); }
 .condu .condu-cond__top { display: flex; gap: var(--condu-spacing-sm); align-items: flex-start; }

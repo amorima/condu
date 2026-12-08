@@ -91,8 +91,9 @@ Em qualquer estado, a empresa pode exportar os seus dados em CSV dentro de um ZI
    - Importar de novo o mesmo ficheiro não duplica frações. Cada linha é procurada pela designação: a permilagem é atualizada e o condómino só é associado se a fração ainda não tiver nenhum.
    - A mensagem final diz quantas linhas foram criadas, atualizadas e ignoradas, e quais.
    - Não pode haver duas frações ativas com a mesma designação.
-3. Cada fração pode ter um condómino. A uma fração sem condómino associa-se um no separador Frações, com «Associar condómino». Se tiver email, a empresa pode enviar-lhe um convite de acesso. O condómino define a palavra-passe numa página do CONDU e entra logo na sua área.
-4. Uma fração criada por engano pode ser **desativada**, desde que não tenha quotas por pagar. Enquanto está desativada não conta para as quotas, para a permilagem nem para a subscrição, e não dá acesso ao condómino. Pode ser reativada na lista «Frações desativadas».
+3. Em Definições, no condomínio, pode juntar-se uma imagem (fotografia do prédio ou logótipo; JPG, PNG ou WebP, até 2 MB, recortada em quadrado). Aparece no lugar das iniciais, para a empresa e para os condóminos.
+4. Cada fração pode ter um condómino. A uma fração sem condómino associa-se um no separador Frações, com «Associar condómino». Se tiver email, a empresa pode enviar-lhe um convite de acesso. O condómino define a palavra-passe numa página do CONDU e entra logo na sua área.
+5. Uma fração criada por engano pode ser **desativada**, desde que não tenha quotas por pagar. Enquanto está desativada não conta para as quotas, para a permilagem nem para a subscrição, e não dá acesso ao condómino. Pode ser reativada na lista «Frações desativadas».
 
 Quando um formulário é recusado (um NIF com 8 algarismos, por exemplo), volta preenchido com o que foi escrito, aberto e com o foco no campo errado, que fica assinalado com a mensagem por baixo. As palavras-passe e os ficheiros não são repostos.
 
@@ -362,6 +363,7 @@ includes/            Uma classe por área (Condu\Quotas -> class-quotas.php)
   class-registos.php Registos de empresa por confirmar
   class-equipa.php   Funcionários da empresa, perfis e níveis de acesso
   class-tutorial.php Passos do tutorial da primeira entrada
+  class-sitemap.php  Limpeza do mapa do site do WordPress (wp-sitemap.xml)
   functions.php      Auxiliares condu_* e componentes do design system
 templates/           Ecrãs da empresa, do condómino e partes comuns
 assets/              CSS do design system, JS sem dependências, fontes locais
@@ -396,5 +398,6 @@ Para criar o ZIP no computador, sem passar pelo GitHub: `ferramentas/empacotar.s
 - **Divergência com o relatório**: o relatório do grupo prevê WooCommerce para as subscrições e Dokan para os painéis das empresas. O código não usa nenhum dos dois. Falta o grupo decidir.
 - **Limites do servidor da faculdade**: o envio de ficheiros está limitado a 2 MB e a memória a 128 MB fora do wp-admin. A correção destes limites depende do administrador do servidor.
 - **Email**: os convites, a recuperação da palavra-passe e as convocatórias dependem do `mail()` do servidor, porque o Easy WP SMTP está inativo. As ligações de convite e de recuperação expiram ao fim de 24 horas.
+- **Mapa do site**: os mapas do Rank Math (`sitemap_index.xml` e os outros) dão erro 500 no servidor da faculdade. O módulo de mapa do site do Rank Math fica desligado e usa-se o `wp-sitemap.xml` do WordPress, que o CONDU limpa: sem o mapa de autores e sem as páginas, tipos de conteúdo e categorias que o Rank Math marca para não indexar.
 - **Traduções**: não há. Os textos estão escritos diretamente em português europeu.
 - **Testes automáticos**: não há. Antes de publicar, testa-se à mão um formulário em cada área, no servidor real, que está numa subpasta.

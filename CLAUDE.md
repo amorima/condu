@@ -51,6 +51,7 @@ includes/
   class-registos.php      Registos de empresa por confirmar (pedido, ligação, confirmação, wp-admin, limpeza)
   class-equipa.php        Funcionários da empresa: áreas, níveis, perfis, âmbito, convite, suspensão
   class-tutorial.php      Passos do tutorial da primeira entrada (empresa e condómino)
+  class-sitemap.php       Limpeza do mapa do site do WordPress (wp-sitemap.xml) segundo as indicações do Rank Math
   class-admin.php         Páginas do wp-admin
 templates/
   login.php, registo.php, simulador.php
@@ -133,7 +134,8 @@ assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas
   - `perfil_password` (confirma a atual com `wp_check_password`, mínimo de 10 caracteres, termina as outras sessões e renova o cookie com `wp_set_auth_cookie`);
   - `empresa_dados_guardar` (nome, NIF, morada, email de contacto e telefone da tabela `empresas`; só o `owner_user_id` e só em `experiencia` ou `ativa`).
 
-  A imagem de perfil fica em `wp-content/uploads/condu-avatares/` (pasta pública, nome aleatório, recortada a 256 × 256 por `Perfil::enviar_avatar()`) e na meta de utilizador `condu_avatar` = `array( 'url' => …, 'file' => 'condu-avatares/<nome>' )`. JPG, PNG ou WebP até `Perfil::limite()` (2 MB ou menos, se o servidor aceitar menos). `condu_avatar_utilizador()` e `get_avatar()` (filtro `pre_get_avatar_data`) usam essa imagem; sem ela aparecem as iniciais, sem Gravatar. Ao apagar o utilizador, o ficheiro também é apagado. No JS, `data-formatos` num campo de ficheiro substitui a lista de formatos da validação geral de `data-maxbytes`.
+  A imagem de perfil fica em `wp-content/uploads/condu-avatares/` (pasta pública, nome aleatório, recortada a 256 × 256 por `Perfil::enviar_avatar()`) e na meta de utilizador `condu_avatar` = `array( 'url' => …, 'file' => 'condu-avatares/<nome>' )`. JPG, PNG ou WebP até `Perfil::limite()` (2 MB ou menos, se o servidor aceitar menos). `condu_avatar_utilizador()` e `get_avatar()` (filtro `pre_get_avatar_data`) usam essa imagem; sem ela aparecem as iniciais, sem Gravatar. Ao apagar o utilizador, o ficheiro também é apagado. O processamento (validação, recorte, nome aleatório, sem EXIF) está em `Perfil::guardar_imagem()`, partilhado com a imagem do condomínio. No JS, `data-formatos` num campo de ficheiro substitui a lista de formatos da validação geral de `data-maxbytes`.
+- **Imagem do condomínio**: coluna `condominios.imagem` (caminho relativo `condu-avatares/<nome>`, na mesma pasta pública das imagens de perfil), desde a 0.8.0 (`CONDU_DB_VERSION` 6). Ações de `GESTAO` `condominio_imagem` (multipart, campo `imagem`) e `condominio_imagem_remover`, na área `definicoes`, com o formulário no cartão «Dados do condomínio» de `tab-definicoes`. `Condominios::guardar_imagem()` apaga a anterior; `Condominios::imagem_url()` devolve vazio se o ficheiro faltar. Para mostrar o condomínio usa sempre `condu_avatar_condominio( $cond, $opcoes )`, que cai nas iniciais de `condu_avatar()` sem imagem; nunca `condu_avatar( $cond->nome )`.
 - **Pedidos acima do `post_max_size`**: o PHP descarta o formulário inteiro e o `admin-post.php` chama o gancho genérico `admin_post`; `Actions::pedido_grande()` regressa à página anterior com uma mensagem em vez de uma página em branco.
 - **Registo de empresa** (RN01): `Actions::a_registo_empresa` valida com `Empresas::validar()` e chama `Registos::pedir()`, que não cria conta nem recebe palavra-passe.
   - Guarda uma linha em `{prefix}condu_registos_pendentes` (uma por email; do token só o HMAC com `wp_salt('auth')`; 24 horas) e envia `Emails::confirmar_registo()`. Se o email já tem conta, envia `Emails::registo_conta_existente()`. O ecrã é sempre o mesmo (`Frontend::registo` com `condu_enviado`).
@@ -198,7 +200,7 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
   - o botão «Verificar estado» do condómino (ação `pagamento_verificar`);
   - a tarefa diária.
 - **Sessões de Checkout**: `Stripe::expirar_sessao()` fecha a sessão anterior antes de abrir outra e também quando o condómino cancela, para nunca haver duas sessões pagáveis da mesma quota.
-- **Webhook**: rota REST `condu/v1/stripe`. Como o site está com ligações permanentes simples, o endereço real é `https://trabalhos.esmad.ipp.pt/~tdw/26-27/nec/wp-group01/index.php?rest_route=/condu/v1/stripe`.
+- **Webhook**: rota REST `condu/v1/stripe`. O endereço `https://trabalhos.esmad.ipp.pt/~tdw/26-27/nec/wp-group01/index.php?rest_route=/condu/v1/stripe` funciona com qualquer estrutura de ligações; com as ligações `/%postname%/` também responde em `…/wp-group01/wp-json/condu/v1/stripe`. Se o endpoint no painel do Stripe foi criado com o primeiro, não é preciso mudá-lo.
   - Ainda não se confirmou se o servidor aceita pedidos vindos de fora da rede da faculdade. Se não aceitar, usa a Stripe CLI (`stripe listen --forward-to … --forward-connect-to …`) numa máquina dentro da rede, ou confia nos três caminhos acima.
   - Só há um segredo de webhook: chega para a CLI, mas não para dois endpoints configurados no painel.
 - **Testar ligação**: em CONDU › Definições, o botão «Testar ligação ao Stripe» faz `GET balance`. A mesma página tem o guia de preparação e os dados de teste. A versão para o grupo está no README.
@@ -213,13 +215,19 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
 - URL: `https://trabalhos.esmad.ipp.pt/~tdw/26-27/nec/wp-group01`
 - Caminho no servidor: `/home/tdw/public_html/26-27/nec/wp-group01/`
 - **O site está numa subpasta.** Qualquer URL tem de partir de `home_url()`, `get_permalink()` ou `condu_url()`, nunca de `home_url( $_SERVER['REQUEST_URI'] )`.
-- Ligações permanentes simples (`?page_id=`, `index.php?rest_route=`). A área CONDU está em `?page_id=1502`. Não assumas `/wp-json/`.
+- Ligações permanentes `/%postname%/` (antes eram simples). A área CONDU é a página 1502 (`/area/`); `?page_id=1502` continua a funcionar. O código não pode depender da estrutura: usa sempre `condu_url()`, `get_permalink()` ou `rest_url()`, que funcionam com as duas.
 - Apache 2.4.69 (Debian), PHP 8.4.27, MariaDB 11.8.6
-- WordPress 7.1.3 (há 7.1.5; a atualização falha, ver abaixo), idioma `pt_PT_ao90`, `WP_ENVIRONMENT_TYPE=production`, depuração desligada
+- WordPress 7.1.5, idioma `pt_PT_ao90`, `WP_ENVIRONMENT_TYPE=production`, depuração desligada
 - WooCommerce 11.3.1 com HPOS, IVA incluído nos preços, loja em Portugal
 - Tema Blocksy 2.1.63 com tema-filho Blocksy Child (tema clássico)
-- Plugins ativos: Blocksy Companion, CONDU, Stackable 3.20.3, WooCommerce, WooCommerce Stripe Gateway 11.2.0 (modo de teste), WPForms Lite
-- Plugins inativos: Dokan, GreenShift, Loco Translate, Safe SVG, Payment Gateway Based Fees and Discounts, Rank Math, Site Kit, Wordfence, WPS Hide Login, Newsletter, Easy WP SMTP, Google for WooCommerce, NIF field, Turnstile, WP Consent API, Disable Admin Notices
+- Plugins ativos: Blocksy Companion, CONDU, Rank Math (com o módulo de mapa do site desligado, ver abaixo), Stackable 3.20.3, WooCommerce, WooCommerce Stripe Gateway 11.2.0 (modo de teste), WPForms Lite
+- Plugins inativos: Dokan, GreenShift, Loco Translate, Safe SVG, Payment Gateway Based Fees and Discounts, Site Kit, Wordfence, WPS Hide Login, Newsletter, Easy WP SMTP, Google for WooCommerce, NIF field, Turnstile, WP Consent API, Disable Admin Notices
+- **Mapa do site**: todos os mapas do Rank Math (`sitemap_index.xml`, `page-sitemap.xml`, `post-sitemap.xml`, `category-sitemap.xml`) devolvem erro 500; o `llms.txt` e o `main-sitemap.xsl` do Rank Math funcionam. A causa provável é o ambiente (sistema de ficheiros em FTP sem credenciais e 128 MB de memória nos pedidos públicos); não há registos para confirmar. Decisão: módulo de mapa do site do Rank Math desligado e `wp-sitemap.xml` do WordPress, limpo por `Condu\Sitemap` só com filtros do núcleo:
+  - `wp_sitemaps_add_provider` retira o fornecedor `users` (o mapa de autores mostrava o nome da conta);
+  - `wp_sitemaps_post_types` retira os tipos noindex por omissão (`pt_{tipo}_custom_robots` ligado e `noindex` em `pt_{tipo}_robots`, na opção `rank-math-options-titles`);
+  - `wp_sitemaps_posts_query_args` junta a `post__not_in` os IDs com `"noindex"` na meta `rank_math_robots` (uma consulta por pedido, em cache estática);
+  - nas taxonomias noindex por omissão (`tax_{taxonomia}_custom_robots` e `tax_{taxonomia}_robots`), `wp_sitemaps_taxonomies_query_args` deixa só os termos com `"index"` na meta de termo `rank_math_robots` e artigos publicados, e `wp_sitemaps_taxonomies` retira a taxonomia se não houver nenhum; nas indexáveis, exclui os termos com `"noindex"`.
+  - Se o módulo do Rank Math voltar a funcionar, o WordPress desliga o mapa nativo e a classe deixa de ter efeito.
 - O Royal MCP foi removido mas deixou tabelas `wp_royal_mcp_*`. O estado do MCP Adapter oficial está por confirmar.
 
 **Limites do servidor que afetam o código:**
@@ -228,7 +236,7 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
 - Upload máximo de 2 MB e `post_max_size` de 8 MB. `Documentos::limite()` devolve o menor entre `MAX_BYTES` (10 MB) e `wp_max_upload_size()`. Os campos de ficheiro usam-no em `data-maxbytes` e na ajuda (`Documentos::limite_texto()`), por isso mostram o limite real do servidor. Verifica sempre `$_FILES[...]['error']`.
 - Tempo máximo de execução de 30 s e `max_input_vars` de 1000 (formulários grandes de frações podem perder campos).
 - **O WordPress não escreve diretamente nos ficheiros** (o sistema de ficheiros cai para FTP sem credenciais). As atualizações automáticas falham. Não escrevas código que dependa de `WP_Filesystem` com método direto. O carregamento de um ZIP em Plugins › Adicionar novo funciona: é assim que o grupo publica (ver «Publicação»).
-- O grupo **não tem acesso ao servidor** (sem SSH, sem FTP, sem `wp-config.php`). Mudanças de configuração só através do administrador do servidor. Foi pedido aumento do `memory_limit`, correção de permissões e atualização do WordPress.
+- O grupo **não tem acesso ao servidor** (sem SSH, sem FTP, sem `wp-config.php`). Mudanças de configuração só através do administrador do servidor. Foi pedido aumento do `memory_limit`, correção de permissões e atualização do WordPress (já está na 7.1.5).
 - **Publicação**: o grupo carrega o ZIP do plugin em Plugins › Adicionar novo › Carregar plugin.
   - O ZIP tem de ter a pasta `condu/` na raiz. Só assim o WordPress oferece «Substituir a atual pelo carregado»; com outro nome (`condu-main`, `condu-0.6.0`, como nos ZIPs automáticos do GitHub) instala uma segunda cópia.
   - Em cada tag `v*`, `.github/workflows/pacote.yml` cria a versão em Releases com `condu.zip` (`git archive --prefix=condu/`) e as notas da secção do CHANGELOG. No computador, `ferramentas/empacotar.sh [ref]` cria `dist/condu-X.Y.Z.zip`.
@@ -246,7 +254,7 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
    - Na página de registo, o administrador vê uma explicação em vez de "Já tem uma conta de empresa".
    - Empresas em consulta ou canceladas deixam de ver o formulário.
    - Se `Db::insert` falhar, aparece uma mensagem; o administrador vê também o erro da base de dados, que fica ainda em WooCommerce › Estado › Registos (origem `condu`, através de `Db::last_error()`).
-   - `CONDU_DB_VERSION` subiu para `'2'`, para repor colunas que faltem (está em `'5'` desde a 0.7.0, que acrescentou as colunas da equipa).
+   - `CONDU_DB_VERSION` subiu para `'2'`, para repor colunas que faltem (esteve em `'5'` desde a 0.7.0, com as colunas da equipa, e está em `'6'` desde a 0.8.0, com a imagem do condomínio).
 
 3. **Memória.** O `admin-post.php` também corre com 128 MB, porque só o `wp-admin/admin.php` sobe o limite. Não foi aplicado nenhum remendo.
    - Se o registo `fatal-errors-*` mostrar `Allowed memory size` em `admin-post.php`, o remendo menos frágil é, no topo de `condu.php`, `if ( function_exists( 'wp_raise_memory_limit' ) ) { wp_raise_memory_limit( 'condu' ); }`. Sobe até `WP_MAX_MEMORY_LIMIT` e é preferível a `@ini_set`.
@@ -305,6 +313,10 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
    - como titular, junta um funcionário com o perfil «Só visualizar» e outro com «Sinistros» limitado a um condomínio; entra com cada um e confirma o menu, os separadores, os botões desativados e que o outro condomínio não abre;
    - suspende um funcionário com sessão aberta: a página seguinte mostra o acesso suspenso;
    - numa conta nova (empresa e condómino), confirma que o tutorial aparece só na primeira entrada, com um só «Saltar tutorial» no canto inferior direito, que saltar o fecha de vez e que «Ver tutorial», nas Definições ou no Perfil, o volta a abrir.
+
+12. Desde a 0.8.0:
+   - no separador Definições de um condomínio, envia uma imagem e confirma que aparece no painel, no cabeçalho, no menu da empresa e na área do condómino; remove-a e confirma que voltam as iniciais; com um funcionário que só vê as definições, o formulário não aparece;
+   - abre `wp-sitemap.xml`: não pode haver `wp-sitemap-users-1.xml`; o mapa das páginas não pode ter carrinho, finalizar compra, minha conta, loja, área nem newsletter; o das categorias só pode ter Guias.
 
 Não existe ambiente local configurado. Se for preciso, propõe um (por exemplo, wp-env ou LocalWP) **instalado numa subpasta**, para reproduzir o problema dos URLs.
 

@@ -85,7 +85,7 @@ $varios = count( $conds ) > 1;
 ob_start();
 ?>
 <div class="condu-nav__contexto<?php echo $varios ? ' condu-nav__contexto--seletor' : ''; ?>" data-rotulo="<?php echo esc_attr( $cond->nome ); ?>">
-	<?php echo condu_avatar( $cond->nome, array( 'tamanho' => 'sm' ) ); // phpcs:ignore ?>
+	<?php echo condu_avatar_condominio( $cond, array( 'tamanho' => 'sm' ) ); // phpcs:ignore ?>
 	<span class="condu-nav__rotulo condu-nav__contexto-texto">
 		<strong><?php echo esc_html( $cond->nome ); ?></strong>
 		<span><?php echo esc_html( ( count( $fracoes ) > 1 ? 'Frações ' : 'Fração ' ) . implode( ', ', array_map( static fn( $f ) => $f->designacao, $fracoes ) ) ); ?></span>
@@ -96,7 +96,7 @@ ob_start();
 </div>
 <?php if ( $varios ) : ?>
 	<button type="button" class="condu-nav__expandir" data-condu-nav-expandir data-rotulo="Mudar de condomínio" aria-label="<?php echo esc_attr( sprintf( 'Mudar de condomínio (atual: %s)', $cond->nome ) ); ?>" aria-controls="condu-nav">
-		<?php echo condu_avatar( $cond->nome, array( 'tamanho' => 'sm' ) ); // phpcs:ignore ?>
+		<?php echo condu_avatar_condominio( $cond, array( 'tamanho' => 'sm' ) ); // phpcs:ignore ?>
 	</button>
 	<form method="get" class="condu-inline condu-nav__trocar">
 		<?php

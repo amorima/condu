@@ -111,7 +111,7 @@ echo Frontend::hero( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEs
 			<?php foreach ( $cards as list( $c, $fr, $div, $oc, $ndev ) ) : ?>
 				<article class="condu-card condu-card--link condu-cond<?php echo $div > 0 ? ' condu-cond--alerta' : ''; ?>">
 					<div class="condu-cond__top">
-						<?php echo condu_avatar( $c->nome ); // phpcs:ignore ?>
+						<?php echo condu_avatar_condominio( $c ); // phpcs:ignore ?>
 						<div class="condu-cond__id">
 							<h3 class="condu-h5"><a href="<?php echo esc_url( condu_url( array( 'vista' => 'condominio', 'c' => $c->id ) ) ); ?>"><?php echo esc_html( $c->nome ); ?></a></h3>
 							<p class="condu-cond__morada"><?php echo condu_icon( 'pin', 16 ); // phpcs:ignore ?><span><?php echo esc_html( $c->morada ?: 'Sem morada' ); ?></span></p>

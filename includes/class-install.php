@@ -178,6 +178,7 @@ class Install {
 				pagamentos_online tinyint(1) NOT NULL DEFAULT 0,
 				pagamentos_online_ata varchar(190) NOT NULL DEFAULT '',
 				stripe_account_id varchar(60) NOT NULL DEFAULT '',
+				imagem varchar(255) NOT NULL DEFAULT '',
 				ativo tinyint(1) NOT NULL DEFAULT 1,
 				criado_em datetime NOT NULL,
 				PRIMARY KEY  (id),

@@ -22,6 +22,54 @@ class Condominios {
 		'presencial' => 'Papel e balcão',
 	);
 
+	/**
+	 * URL da imagem do condomínio, ou vazio sem imagem (aparecem as iniciais).
+	 *
+	 * @param object $cond Linha da tabela condominios.
+	 */
+	public static function imagem_url( object $cond ): string {
+		return Perfil::url_imagem( (string) ( $cond->imagem ?? '' ) );
+	}
+
+	/**
+	 * Grava a imagem do condomínio, recortada em quadrado, e apaga a anterior.
+	 * As permissões verificam-se em Actions::dispatch().
+	 *
+	 * @param array $file Entrada de $_FILES.
+	 * @return true|\WP_Error
+	 */
+	public static function guardar_imagem( int $condominio_id, array $file ) {
+		$cond = Db::get( 'condominios', $condominio_id );
+		if ( ! $cond ) {
+			return new \WP_Error( 'condu', 'Condomínio não encontrado.' );
+		}
+		$img = Perfil::guardar_imagem( $file );
+		if ( is_wp_error( $img ) ) {
+			return $img;
+		}
+		if ( ! Db::update( 'condominios', $condominio_id, array( 'imagem' => $img['file'] ) ) ) {
+			Perfil::apagar_imagem( $img['file'] );
+			return new \WP_Error( 'condu', 'Não foi possível guardar a imagem do condomínio. Tente de novo.' );
+		}
+		Perfil::apagar_imagem( (string) ( $cond->imagem ?? '' ) );
+		return true;
+	}
+
+	/**
+	 * Remove a imagem do condomínio.
+	 *
+	 * @return bool false se não havia imagem.
+	 */
+	public static function remover_imagem( int $condominio_id ): bool {
+		$cond = Db::get( 'condominios', $condominio_id );
+		if ( ! $cond || '' === (string) ( $cond->imagem ?? '' ) ) {
+			return false;
+		}
+		Db::update( 'condominios', $condominio_id, array( 'imagem' => '' ) );
+		Perfil::apagar_imagem( (string) $cond->imagem );
+		return true;
+	}
+
 	public static function fracoes( int $condominio_id, bool $so_ativas = true ): array {
 		$where = array( 'condominio_id' => $condominio_id );
 		if ( $so_ativas ) {

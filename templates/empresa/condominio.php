@@ -39,7 +39,7 @@ $rw      = $ver && Access::pode_escrever( $cid, $area );
 		</ol>
 	</nav>
 	<div class="condu-ficha__top">
-		<?php echo condu_avatar( $cond->nome, array( 'tamanho' => 'lg' ) ); // phpcs:ignore ?>
+		<?php echo condu_avatar_condominio( $cond, array( 'tamanho' => 'lg' ) ); // phpcs:ignore ?>
 		<div class="condu-ficha__id">
 			<h1 class="condu-h2"><?php echo esc_html( $cond->nome ); ?></h1>
 			<p class="condu-ficha__morada"><?php echo condu_icon( 'pin', 16 ); // phpcs:ignore ?><span><?php echo esc_html( $cond->morada ?: 'Sem morada' ); ?></span></p>
