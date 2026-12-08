@@ -888,18 +888,40 @@
 			context: contextos[ primeira.getAttribute( 'data-texto' ) ] || 'signin',
 			itp_support: true
 		} );
-		caixas.forEach( function ( c ) {
-			var largura = Math.floor( c.getBoundingClientRect().width ) || 320;
-			window.google.accounts.id.renderButton( c, {
-				type: 'standard',
-				theme: 'outline',
-				size: 'large',
-				text: c.getAttribute( 'data-texto' ) || 'signin_with',
-				shape: 'rectangular',
-				logo_alignment: 'center',
-				width: Math.max( 200, Math.min( 400, largura ) ),
-				locale: 'pt-PT'
-			} );
+		caixas.forEach( desenhar );
+
+		/* O Google desenha o botão com uma largura fixa: volta a desenhá-lo quando a do contentor muda. */
+		var espera = null;
+		window.addEventListener( 'resize', function () {
+			window.clearTimeout( espera );
+			espera = window.setTimeout( function () {
+				caixas.forEach( function ( c ) {
+					if ( Math.abs( largura( c ) - ( parseInt( c.getAttribute( 'data-largura' ), 10 ) || 0 ) ) >= 8 ) {
+						desenhar( c );
+					}
+				} );
+			}, 200 );
+		} );
+	}
+
+	/* Largura disponível, entre os 200 e os 400 px que o Google aceita. */
+	function largura( c ) {
+		return Math.max( 200, Math.min( 400, Math.floor( c.clientWidth ) || 320 ) );
+	}
+
+	function desenhar( c ) {
+		var l = largura( c );
+		c.setAttribute( 'data-largura', String( l ) );
+		c.innerHTML = '';
+		window.google.accounts.id.renderButton( c, {
+			type: 'standard',
+			theme: 'outline',
+			size: 'large',
+			text: c.getAttribute( 'data-texto' ) || 'signin_with',
+			shape: 'rectangular',
+			logo_alignment: 'center',
+			width: l,
+			locale: 'pt-PT'
 		} );
 	}
 

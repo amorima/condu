@@ -2,6 +2,13 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.9.1] - 2026-12-08
+
+Correção do botão do Google. Não há alterações à base de dados.
+
+- O botão «Iniciar sessão com o Google» ficava mais largo do que o cartão e o lado direito aparecia cortado. Passa a ocupar exatamente a largura do formulário.
+- Ao rodar o telemóvel ou mudar a largura da janela, o botão volta a ajustar-se à largura disponível.
+
 ## [0.9.0] - 2026-12-08
 
 Entrada e registo com a conta Google e código por email na entrada com palavra-passe. A versão da base de dados passa a 7: ao atualizar, o plugin acrescenta a coluna da origem à tabela dos registos de empresa por confirmar. Não se perdem dados.
