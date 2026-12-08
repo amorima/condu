@@ -27,6 +27,8 @@ Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 | Empresa gestora | Quem administra os prédios: o titular da conta e os funcionários que junta à equipa | Área CONDU, no frontend |
 | Condómino | Proprietário de uma fração | Área CONDU, no frontend |
 
+Todas as páginas do CONDU têm caminho de volta para a página inicial do site: a ligação **Voltar ao site** e o logótipo, nas páginas públicas, e **Ir para o site**, no menu do utilizador, depois de entrar.
+
 O modelo de negócio é simples. A empresa paga à plataforma uma subscrição mensal, calculada pelo número de frações, e uma comissão de 0,5 % sobre as quotas pagas online. O dinheiro das quotas vai diretamente para a conta Stripe de cada condomínio e não passa pela plataforma.
 
 ## Instalação

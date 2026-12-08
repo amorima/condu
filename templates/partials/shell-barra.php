@@ -1,7 +1,8 @@
 <?php
 /**
  * Barra superior fixa: botão do menu lateral, marca e, à direita, as ligações
- * públicas ou o menu do utilizador.
+ * públicas ou o menu do utilizador. Nas páginas públicas, a ligação «Voltar ao
+ * site» leva à página inicial, para quem chegou e quer regressar.
  *
  * @package Condu
  * @var string $perfil  empresa, condomino, plataforma, minimo ou publico.
@@ -17,6 +18,12 @@ $meta    = isset( $meta ) ? (string) $meta : '';
 $com_nav = ! empty( $com_nav );
 $atual   = isset( $atual ) ? (string) $atual : '';
 $ligacoes = 'publico' === $perfil ? \Condu\Frontend::ligacoes_publicas() : array();
+$sessao   = is_user_logged_in();
+$site     = condu_url_site();
+// Com sessão, o logótipo leva ao painel; sem sessão, à página inicial do site
+// (a área seria a própria página de entrada).
+$marca_url    = ( $sessao || '' === $site ) ? condu_url() : $site;
+$marca_rotulo = ( $sessao || '' === $site ) ? 'CONDU, ir para o painel' : 'CONDU, ir para a página inicial do site';
 if ( 'plataforma' === $perfil ) {
 	// Administrador da plataforma: as definições, os preços e o Stripe ficam no wp-admin.
 	$ligacoes['wp-admin'] = array( 'label' => 'CONDU › Definições', 'url' => admin_url( 'admin.php?page=condu' ), 'opcional' => true );
@@ -28,7 +35,13 @@ if ( 'plataforma' === $perfil ) {
 			<?php echo condu_icon( 'painel-lateral', 20, 'condu-bar__ic-largo' ) . condu_icon( 'menu', 22, 'condu-bar__ic-estreito' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 		</button>
 	<?php endif; ?>
-	<a class="condu-bar__marca" href="<?php echo esc_url( condu_url() ); ?>"><?php echo condu_template( 'partials/marca' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></a>
+	<?php if ( 'publico' === $perfil && '' !== $site ) : ?>
+		<a class="condu-bar__voltar" href="<?php echo esc_url( $site ); ?>">
+			<?php echo condu_icon( 'seta-esquerda', 18 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+			<span class="condu-bar__voltar-texto">Voltar ao site</span>
+		</a>
+	<?php endif; ?>
+	<a class="condu-bar__marca" href="<?php echo esc_url( $marca_url ); ?>" aria-label="<?php echo esc_attr( $marca_rotulo ); ?>"><?php echo condu_template( 'partials/marca' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></a>
 	<div class="condu-bar__fim">
 		<?php if ( $ligacoes ) : ?>
 			<nav class="condu-bar__ligacoes" aria-label="Acesso">
@@ -37,7 +50,7 @@ if ( 'plataforma' === $perfil ) {
 				<?php endforeach; ?>
 			</nav>
 		<?php endif; ?>
-		<?php if ( is_user_logged_in() ) : ?>
+		<?php if ( $sessao ) : ?>
 			<?php echo condu_template( 'partials/shell-utilizador', array( 'perfil' => $perfil, 'meta' => $meta ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 		<?php endif; ?>
 	</div>

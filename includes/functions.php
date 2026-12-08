@@ -79,6 +79,20 @@ function condu_now(): string {
 }
 
 /**
+ * URL da página inicial do site (a landing page), para onde levam o logótipo
+ * dos visitantes e a ligação «Voltar ao site». Vazio quando o pedido já é a
+ * própria página inicial: nesse caso a ligação não serve de nada.
+ *
+ * O filtro condu_url_site permite apontar para outra página.
+ */
+function condu_url_site(): string {
+	if ( is_front_page() ) {
+		return '';
+	}
+	return (string) apply_filters( 'condu_url_site', home_url( '/' ) );
+}
+
+/**
  * URL da área privada com parâmetros.
  */
 function condu_url( array $args = array() ): string {

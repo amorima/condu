@@ -734,6 +734,7 @@
 	mask-image: linear-gradient(to top, #000, transparent 80%);
 }
 .condu .condu-auth__brand .condu-brand { color: var(--condu-white); }
+.condu .condu-auth__marca { align-self: flex-start; display: inline-flex; text-decoration: none; border-radius: var(--condu-radius-sm); }
 .condu .condu-auth__brand a:not(.condu-btn) { color: var(--condu-white); }
 .condu .condu-auth__brand :focus-visible { outline-color: var(--condu-white); }
 .condu .condu-auth__titulo { font-family: var(--condu-font-heading); font-weight: 800; font-size: clamp(26px, 2.4vw + 10px, 34px); line-height: 1.15; letter-spacing: -.02em; color: var(--condu-white); margin: 0; }
@@ -866,6 +867,13 @@ html.condu-sem-scroll { overflow: hidden; }
 .condu svg.condu-bar__ic-estreito { display: none; }
 html:not(.condu-js) .condu .condu-bar__menu { display: none; }
 .condu .condu-bar__marca { display: inline-flex; align-items: center; min-width: 0; text-decoration: none; border-radius: var(--condu-radius-sm); }
+/* «Voltar ao site», nas páginas públicas: em ecrãs estreitos fica só a seta. */
+.condu .condu-bar__voltar {
+	display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 40px; min-width: 40px; justify-content: center;
+	padding: var(--condu-spacing-xs) 12px var(--condu-spacing-xs) 8px; border-radius: var(--condu-radius-md);
+	font-weight: 600; font-size: 14px; line-height: 20px; color: var(--condu-text-muted); text-decoration: none; white-space: nowrap;
+}
+.condu .condu-bar__voltar:hover { background: var(--condu-bg-subtle); color: var(--condu-text-heading); }
 .condu .condu-bar__fim { margin-left: auto; display: flex; align-items: center; gap: var(--condu-spacing-sm); min-width: 0; }
 .condu .condu-bar__ligacoes { display: flex; align-items: center; gap: var(--condu-spacing-xxs); }
 .condu .condu-bar__ligacao {
@@ -881,6 +889,11 @@ html:not(.condu-js) .condu .condu-bar__menu { display: none; }
 	.condu .condu-bar { padding-inline: var(--condu-spacing-sm); gap: var(--condu-spacing-xs); }
 	.condu .condu-bar__ligacao { padding-inline: 10px; }
 	.condu .condu-bar__ligacao--opcional { display: none; }
+	.condu .condu-bar__voltar { padding: 0; }
+	.condu .condu-bar__voltar-texto {
+		position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+		overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+	}
 }
 @media (max-width: 400px) {
 	.condu .condu-bar .condu-brand__word { display: none; }
@@ -1049,7 +1062,7 @@ html:not(.condu-js) .condu .condu-bar__menu { display: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	.condu .condu-nav__item, .condu .condu-umenu__item, .condu .condu-umenu__botao, .condu .condu-bar__menu, .condu .condu-bar__ligacao {
+	.condu .condu-nav__item, .condu .condu-umenu__item, .condu .condu-umenu__botao, .condu .condu-bar__menu, .condu .condu-bar__ligacao, .condu .condu-bar__voltar {
 		transition: background-color var(--condu-dur) ease, color var(--condu-dur) ease;
 	}
 	.condu .condu-umenu__seta { transition: transform var(--condu-dur) var(--condu-ease); }

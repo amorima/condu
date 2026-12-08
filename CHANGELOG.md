@@ -2,6 +2,17 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.8.1] - 2026-12-08
+
+Regresso ao site a partir das páginas do CONDU. Não há alterações à base de dados.
+
+- **Voltar ao site.** Quem abria a entrada, o registo ou o simulador não tinha como voltar à página inicial do site.
+  - A barra superior das páginas públicas (entrada, registo, simulador, recuperação e definição da palavra-passe, confirmação do registo) tem uma ligação **Voltar ao site**, à esquerda. Em ecrãs estreitos fica só a seta.
+  - Sem sessão iniciada, o logótipo da barra leva à página inicial do site. Antes levava à área CONDU, que para um visitante é a própria página de entrada. Com sessão iniciada, continua a levar ao painel.
+  - O logótipo do painel azul das páginas de entrada e registo também leva à página inicial do site.
+  - O menu do utilizador, na empresa, no condómino e no painel da plataforma, tem **Ir para o site**.
+  - Usa-se uma ligação fixa para a página inicial, e não o «voltar atrás» do navegador, porque quem chega por uma ligação de email não tem para onde voltar.
+
 ## [0.8.0] - 2026-12-08
 
 Imagem de cada condomínio e limpeza do mapa do site do WordPress. A versão da base de dados passa a 6: ao atualizar, o plugin acrescenta a coluna da imagem à tabela dos condomínios. Não se perdem dados.

@@ -1,17 +1,23 @@
 <?php
 /**
- * Painel da marca nas páginas de entrada e de registo: logótipo e vantagens
- * principais (RN02: experiência sem cartão e dados sempre exportáveis).
+ * Painel da marca nas páginas de entrada e de registo: logótipo (ligação à
+ * página inicial do site) e vantagens principais (RN02: experiência sem cartão
+ * e dados sempre exportáveis).
  *
  * @package Condu
  */
 
 defined( 'ABSPATH' ) || exit;
 
-$s = condu_settings();
+$s    = condu_settings();
+$site = condu_url_site();
 ?>
 <div class="condu-auth__brand">
-	<?php echo condu_template( 'partials/marca' ); // phpcs:ignore ?>
+	<?php if ( '' !== $site ) : ?>
+		<a class="condu-auth__marca" href="<?php echo esc_url( $site ); ?>" aria-label="CONDU, ir para a página inicial do site"><?php echo condu_template( 'partials/marca' ); // phpcs:ignore ?></a>
+	<?php else : ?>
+		<?php echo condu_template( 'partials/marca' ); // phpcs:ignore ?>
+	<?php endif; ?>
 	<p class="condu-auth__titulo">A administração do condomínio, num só sítio</p>
 	<p class="condu-auth__sub">Para empresas gestoras e para os condóminos de cada prédio.</p>
 	<ul class="condu-auth__lista">

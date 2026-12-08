@@ -30,6 +30,11 @@ if ( 'empresa' === $perfil ) {
 } elseif ( 'publico' === $perfil ) {
 	$itens[] = array( 'Área CONDU', condu_url(), 'inicio' );
 }
+// Na barra pública já há «Voltar ao site».
+$site = 'publico' !== $perfil ? condu_url_site() : '';
+if ( '' !== $site ) {
+	$itens[] = array( 'Ir para o site', $site, 'seta-esquerda' );
+}
 if ( 'plataforma' !== $perfil && ( current_user_can( 'edit_posts' ) || current_user_can( 'condu_admin' ) ) ) {
 	$itens[] = array( 'wp-admin', admin_url(), 'wp-admin' );
 }
