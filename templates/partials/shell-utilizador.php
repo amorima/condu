@@ -28,7 +28,8 @@ if ( 'empresa' === $perfil ) {
 	$itens[] = array( 'Definições', condu_url( array( 'vista' => 'definicoes' ) ), 'engrenagem' );
 	$itens[] = array( 'CONDU › Definições', admin_url( 'admin.php?page=condu' ), 'wp-admin' );
 } elseif ( 'publico' === $perfil ) {
-	$itens[] = array( 'Área CONDU', condu_url(), 'inicio' );
+	// O ícone da casa fica para «Voltar ao site», que está ao lado na barra pública.
+	$itens[] = array( 'Área CONDU', condu_url(), 'painel' );
 }
 // Na barra pública já há «Voltar ao site».
 $site = 'publico' !== $perfil ? condu_url_site() : '';

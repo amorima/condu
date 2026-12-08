@@ -2,7 +2,10 @@
 /**
  * Barra superior fixa: botão do menu lateral, marca e, à direita, as ligações
  * públicas ou o menu do utilizador. Nas páginas públicas, a ligação «Voltar ao
- * site» leva à página inicial, para quem chegou e quer regressar.
+ * site» leva à página inicial, para quem chegou e quer regressar. Fica à
+ * direita, antes das ligações de acesso, e não à esquerda com uma seta: nesse
+ * sítio a seta lê-se como o «voltar» do navegador, e o logótipo deixava de
+ * estar no mesmo lugar que tem com a sessão iniciada.
  *
  * @package Condu
  * @var string $perfil  empresa, condomino, plataforma, minimo ou publico.
@@ -35,14 +38,17 @@ if ( 'plataforma' === $perfil ) {
 			<?php echo condu_icon( 'painel-lateral', 20, 'condu-bar__ic-largo' ) . condu_icon( 'menu', 22, 'condu-bar__ic-estreito' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 		</button>
 	<?php endif; ?>
-	<?php if ( 'publico' === $perfil && '' !== $site ) : ?>
-		<a class="condu-bar__voltar" href="<?php echo esc_url( $site ); ?>">
-			<?php echo condu_icon( 'seta-esquerda', 18 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-			<span class="condu-bar__voltar-texto">Voltar ao site</span>
-		</a>
-	<?php endif; ?>
 	<a class="condu-bar__marca" href="<?php echo esc_url( $marca_url ); ?>" aria-label="<?php echo esc_attr( $marca_rotulo ); ?>"><?php echo condu_template( 'partials/marca' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></a>
 	<div class="condu-bar__fim">
+		<?php if ( 'publico' === $perfil && '' !== $site ) : ?>
+			<a class="condu-bar__voltar" href="<?php echo esc_url( $site ); ?>">
+				<?php echo condu_icon( 'inicio', 18 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+				<span class="condu-bar__voltar-texto">Voltar ao site</span>
+			</a>
+			<?php if ( $ligacoes ) : ?>
+				<span class="condu-bar__sep" aria-hidden="true"></span>
+			<?php endif; ?>
+		<?php endif; ?>
 		<?php if ( $ligacoes ) : ?>
 			<nav class="condu-bar__ligacoes" aria-label="Acesso">
 				<?php foreach ( $ligacoes as $k => $l ) : ?>

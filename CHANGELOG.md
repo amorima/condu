@@ -2,6 +2,14 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.9.2] - 2026-12-08
+
+Nova posição da ligação «Voltar ao site». Não há alterações à base de dados.
+
+- Nas páginas públicas (entrada, registo, simulador, recuperação e definição da palavra-passe, confirmação do registo), **Voltar ao site** passa para a direita da barra superior, antes de «Entrar» e «Registar empresa», com o ícone da casa e um traço a separá-la das ligações de acesso. Em ecrãs estreitos fica só o ícone.
+- O logótipo volta ao canto esquerdo, no mesmo sítio em que está depois de entrar. Antes, a seta à esquerda do logótipo empurrava-o e parecia o botão de voltar do navegador, mas levava sempre à página inicial do site.
+- No menu do utilizador das páginas públicas, «Área CONDU» passa a ter o ícone do painel, para não repetir o da casa.
+
 ## [0.9.1] - 2026-12-08
 
 Correção do botão do Google. Não há alterações à base de dados.

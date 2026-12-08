@@ -879,13 +879,17 @@ html.condu-sem-scroll { overflow: hidden; }
 .condu svg.condu-bar__ic-estreito { display: none; }
 html:not(.condu-js) .condu .condu-bar__menu { display: none; }
 .condu .condu-bar__marca { display: inline-flex; align-items: center; min-width: 0; text-decoration: none; border-radius: var(--condu-radius-sm); }
-/* «Voltar ao site», nas páginas públicas: em ecrãs estreitos fica só a seta. */
+/*
+ * «Voltar ao site», nas páginas públicas: primeira ligação à direita, separada
+ * das ligações de acesso por um traço. Em ecrãs estreitos fica só o ícone.
+ */
 .condu .condu-bar__voltar {
 	display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 40px; min-width: 40px; justify-content: center;
-	padding: var(--condu-spacing-xs) 12px var(--condu-spacing-xs) 8px; border-radius: var(--condu-radius-md);
+	padding: var(--condu-spacing-xs) 14px var(--condu-spacing-xs) 10px; border-radius: var(--condu-radius-md);
 	font-weight: 600; font-size: 14px; line-height: 20px; color: var(--condu-text-muted); text-decoration: none; white-space: nowrap;
 }
 .condu .condu-bar__voltar:hover { background: var(--condu-bg-subtle); color: var(--condu-text-heading); }
+.condu .condu-bar__sep { width: 1px; height: 24px; flex: none; background: var(--condu-border-default); }
 .condu .condu-bar__fim { margin-left: auto; display: flex; align-items: center; gap: var(--condu-spacing-sm); min-width: 0; }
 .condu .condu-bar__ligacoes { display: flex; align-items: center; gap: var(--condu-spacing-xxs); }
 .condu .condu-bar__ligacao {
