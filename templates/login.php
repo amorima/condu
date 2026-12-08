@@ -1,6 +1,7 @@
 <?php
 /**
- * Entrada na área privada: painel da marca e cartão do formulário.
+ * Entrada na área privada: painel da marca e cartão do formulário, com a
+ * entrada com o Google por baixo (Condu\Google), quando há Client ID.
  *
  * O formulário envia para o wp-login.php, que inicia a sessão. O campo oculto
  * condu_login faz com que, numa falha, a pessoa volte aqui com o aviso e o
@@ -32,7 +33,14 @@ condu_form_escopo( $chave );
 		echo condu_field( array( 'name' => 'rememberme', 'label' => 'Manter sessão iniciada', 'type' => 'checkbox' ) ); // phpcs:ignore
 		?>
 		<div class="condu-actions"><?php echo condu_button( 'Entrar', 'primario', array( 'icon' => 'seta', 'icon_fim' => true, 'class' => 'condu-btn--bloco' ) ); // phpcs:ignore ?></div>
+		<?php if ( \Condu\Entrada::codigo_ativo() ) : ?>
+			<p class="condu-small condu-muted">As contas de empresa e de condómino confirmam a entrada com um código enviado por email.</p>
+		<?php endif; ?>
 	<?php echo condu_form_close(); // phpcs:ignore ?>
+	<?php if ( \Condu\Google::ativo() ) : ?>
+		<p class="condu-auth__ou"><span>ou</span></p>
+		<?php echo \Condu\Google::botao( 'google_entrar', array( 'redirect_to' => $destino ), 'signin_with' ); // phpcs:ignore ?>
+	<?php endif; ?>
 	<p class="condu-small"><a href="<?php echo esc_url( \Condu\Entrada::url_recuperar() ); ?>">Esqueceu-se da palavra-passe?</a></p>
 	<?php if ( ! empty( $s['pagina_registo'] ) ) : ?>
 		<hr class="condu-sep">

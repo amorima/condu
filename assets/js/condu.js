@@ -832,3 +832,99 @@
 		}, 400 );
 	}
 }() );
+
+/**
+ * Botão do Google (Google Identity Services). Desenha o botão oficial com
+ * renderButton e, quando o Google devolve o ID token, envia o formulário do
+ * CONDU que contém o botão. Um valor aleatório vai no cookie g_csrf_token, no
+ * campo com o mesmo nome e no nonce do token: o servidor exige os três iguais.
+ */
+( function () {
+	'use strict';
+
+	var caixas = Array.prototype.slice.call( document.querySelectorAll( '[data-condu-google]' ) );
+	if ( ! caixas.length || ! window.crypto || ! window.crypto.getRandomValues ) {
+		return;
+	}
+
+	var bytes = new Uint8Array( 16 );
+	window.crypto.getRandomValues( bytes );
+	var nonce = Array.prototype.map.call( bytes, function ( b ) {
+		return ( '0' + b.toString( 16 ) ).slice( -2 );
+	} ).join( '' );
+	var primeira = caixas[ 0 ];
+	document.cookie = 'g_csrf_token=' + nonce + '; path=' + ( primeira.getAttribute( 'data-caminho' ) || '/' ) + '; SameSite=Strict' + ( 'https:' === window.location.protocol ? '; Secure' : '' );
+
+	/* O botão onde a pessoa está: o Google não diz qual foi usado. */
+	var ativa = primeira;
+	caixas.forEach( function ( c ) {
+		c.addEventListener( 'mouseenter', function () { ativa = c; } );
+		c.addEventListener( 'focusin', function () { ativa = c; } );
+	} );
+
+	function recebido( r ) {
+		var form = ativa.closest( 'form' );
+		if ( ! r || ! r.credential || ! form ) {
+			return;
+		}
+		form.querySelector( '[name="credential"]' ).value = r.credential;
+		form.querySelector( '[name="g_csrf_token"]' ).value = nonce;
+		form.submit();
+	}
+
+	var contextos = { signup_with: 'signup', continue_with: 'use' };
+	var iniciado = false;
+	function iniciar() {
+		if ( iniciado || ! window.google || ! window.google.accounts || ! window.google.accounts.id ) {
+			return;
+		}
+		iniciado = true;
+		window.google.accounts.id.initialize( {
+			client_id: primeira.getAttribute( 'data-client' ),
+			callback: recebido,
+			nonce: nonce,
+			ux_mode: 'popup',
+			auto_select: false,
+			context: contextos[ primeira.getAttribute( 'data-texto' ) ] || 'signin',
+			itp_support: true
+		} );
+		caixas.forEach( function ( c ) {
+			var largura = Math.floor( c.getBoundingClientRect().width ) || 320;
+			window.google.accounts.id.renderButton( c, {
+				type: 'standard',
+				theme: 'outline',
+				size: 'large',
+				text: c.getAttribute( 'data-texto' ) || 'signin_with',
+				shape: 'rectangular',
+				logo_alignment: 'center',
+				width: Math.max( 200, Math.min( 400, largura ) ),
+				locale: 'pt-PT'
+			} );
+		} );
+	}
+
+	if ( window.google && window.google.accounts && window.google.accounts.id ) {
+		iniciar();
+	} else {
+		var anterior = window.onGoogleLibraryLoad;
+		window.onGoogleLibraryLoad = function () {
+			if ( 'function' === typeof anterior ) {
+				anterior();
+			}
+			iniciar();
+		};
+	}
+
+	/* Sem biblioteca ao fim de 10 segundos (rede, bloqueador): explica. */
+	window.setTimeout( function () {
+		iniciar();
+		if ( ! iniciado ) {
+			caixas.forEach( function ( c ) {
+				var aviso = c.parentNode.querySelector( '.condu-google__falhou' );
+				if ( aviso ) {
+					aviso.hidden = false;
+				}
+			} );
+		}
+	}, 10000 );
+}() );

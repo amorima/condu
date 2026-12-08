@@ -8,6 +8,12 @@
  * entrada falha, o utilizador volta à área CONDU com o aviso e o identificador
  * preenchido. O wp-login.php aberto diretamente e o wp-admin não mudam.
  *
+ * Segundo fator por email: as contas de empresa e de condómino que entram com
+ * palavra-passe confirmam a entrada com um código de 6 algarismos enviado por
+ * email (ver segundo_fator()). Os administradores do sítio não recebem o
+ * código (ficam com a verificação do wp-admin) e a entrada com o Google não o
+ * pede.
+ *
  * @package Condu
  */
 
@@ -24,7 +30,28 @@ class Entrada {
 	 * Vistas públicas da área: mostram-se com ou sem sessão iniciada. A
 	 * confirmar-registo é a ligação do email do registo de empresa (Registos).
 	 */
-	public const VISTAS = array( 'recuperar', 'definir-palavra-passe', 'confirmar-registo' );
+	public const VISTAS = array( 'recuperar', 'definir-palavra-passe', 'confirmar-registo', 'codigo' );
+
+	/** Validade de cada código enviado, em segundos. */
+	public const CODIGO_VALIDADE = 10 * MINUTE_IN_SECONDS;
+
+	/** Tentativas por pedido de entrada; depois, é preciso entrar de novo. */
+	public const CODIGO_TENTATIVAS = 5;
+
+	/** Tempo mínimo entre dois envios do código, em segundos. */
+	public const CODIGO_INTERVALO = 60;
+
+	/** Envios por pedido de entrada. */
+	private const CODIGO_ENVIOS = 5;
+
+	/** Duração máxima de um pedido de entrada, com os reenvios. */
+	private const CODIGO_PEDIDO = 30 * MINUTE_IN_SECONDS;
+
+	/** Pedidos de código por hora para a mesma conta. */
+	private const CODIGO_POR_HORA = 10;
+
+	/** Cookie com o identificador do pedido de entrada (nunca no endereço). */
+	private const COOKIE_CODIGO = 'condu_codigo';
 
 	/** Mensagem única para credenciais erradas ou vazias. */
 	private const MSG_FALHOU = 'Email ou palavra-passe incorretos.';
@@ -39,6 +66,8 @@ class Entrada {
 		// Depois dos filtros do núcleo (20 e 99): só trata os campos vazios, que
 		// o WordPress não comunica pelo wp_login_failed.
 		add_filter( 'authenticate', array( __CLASS__, 'autenticar' ), 100, 3 );
+		// Depois de todos os outros filtros: só com a palavra-passe já aceite.
+		add_filter( 'authenticate', array( __CLASS__, 'segundo_fator' ), PHP_INT_MAX - 1, 3 );
 		// Depois do WooCommerce (10).
 		add_filter( 'lostpassword_url', array( __CLASS__, 'lostpassword_url' ), 20, 2 );
 		add_filter( 'retrieve_password_notification_email', array( __CLASS__, 'email_recuperacao' ), 10, 4 );
@@ -98,7 +127,7 @@ class Entrada {
 	 * Diz se o pedido atual é o envio do formulário de entrada do CONDU para o
 	 * wp-login.php. Fora do wp-login.php (XML-RPC, REST, wp-admin) nunca é.
 	 */
-	private static function pedido_do_condu(): bool {
+	public static function pedido_do_condu(): bool {
 		return did_action( 'login_init' ) && ! empty( $_POST['condu_login'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 	}
 
@@ -142,7 +171,7 @@ class Entrada {
 	}
 
 	/** O redirect_to enviado pelo formulário de entrada. */
-	private static function destino_enviado(): string {
+	public static function destino_enviado(): string {
 		return isset( $_POST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_POST['redirect_to'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 	}
 
@@ -269,5 +298,260 @@ class Entrada {
 		reset_password( $user, $pass );
 		\WP_Session_Tokens::get_instance( (int) $user->ID )->destroy_all();
 		return $user;
+	}
+	/* ------------------------------------------------------------------
+	 * Sessão
+	 * ------------------------------------------------------------------ */
+
+	/**
+	 * Inicia a sessão sem palavra-passe, depois de confirmada a identidade (código
+	 * por email, conta Google ou ligação do email). Corre o gancho wp_login,
+	 * como uma entrada normal.
+	 */
+	public static function iniciar_sessao( \WP_User $u, bool $lembrar = false ): void {
+		wp_set_current_user( (int) $u->ID );
+		wp_set_auth_cookie( (int) $u->ID, $lembrar, is_ssl() );
+		do_action( 'wp_login', $u->user_login, $u ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+	}
+
+	/**
+	 * Anula a chave de get_password_reset_key() de um utilizador, para a ligação
+	 * do convite ou da recuperação deixar de valer.
+	 */
+	public static function anular_chave( int $user_id ): void {
+		global $wpdb;
+		$wpdb->update( $wpdb->users, array( 'user_activation_key' => '' ), array( 'ID' => $user_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		clean_user_cache( $user_id );
+	}
+
+	/* ------------------------------------------------------------------
+	 * Segundo fator: código por email
+	 * ------------------------------------------------------------------ */
+
+	/** O código por email está ligado em CONDU › Definições. */
+	public static function codigo_ativo(): bool {
+		return ! empty( condu_settings()['codigo_email'] );
+	}
+
+	/** Endereço da vista onde se escreve o código. */
+	public static function url_codigo(): string {
+		return condu_url( array( 'vista' => 'codigo' ) );
+	}
+
+	/**
+	 * Filtro authenticate: com a palavra-passe certa, as contas de empresa e de
+	 * condómino não ficam logo com sessão. Guarda o pedido de entrada, envia o
+	 * código por email e abre a vista do código.
+	 *
+	 * Só para entradas interativas com palavra-passe (o formulário do CONDU, o
+	 * wp-login.php e os formulários que usam wp_signon()). Ficam de fora o
+	 * XML-RPC, a REST API, as palavras-passe de aplicação, o WP-CLI e os
+	 * administradores do sítio.
+	 *
+	 * @param mixed  $user     Resultado dos filtros anteriores.
+	 * @param string $username Identificador.
+	 * @param string $password Palavra-passe.
+	 * @return mixed
+	 */
+	public static function segundo_fator( $user, $username = '', $password = '' ) {
+		unset( $username );
+		if ( ! $user instanceof \WP_User || '' === (string) $password ) {
+			return $user;
+		}
+		if ( ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || ( defined( 'WP_CLI' ) && WP_CLI )
+			|| did_action( 'application_password_did_authenticate' ) || wp_doing_cron() ) {
+			return $user;
+		}
+		if ( ! Google::do_condu( $user ) || Google::excluido( $user ) ) {
+			return $user;
+		}
+		// A pessoa conhece a palavra-passe: a conta deixa de contar como sem ela.
+		if ( ! Google::password_definida( (int) $user->ID ) ) {
+			Google::marcar_password( (int) $user->ID, true );
+		}
+		if ( ! self::codigo_ativo() ) {
+			return $user;
+		}
+		// Janelas de entrada por AJAX (por exemplo, a do tema): não há onde pedir
+		// o código, por isso a entrada faz-se na página do CONDU.
+		if ( wp_doing_ajax() ) {
+			return new \WP_Error( 'condu_codigo', 'Para entrar com esta conta, use a página de entrada do CONDU: a entrada é confirmada com um código enviado por email.' );
+		}
+		$destino = self::destino_seguro( self::pedido_do_condu() ? self::destino_enviado() : '' );
+		if ( ! self::pode_pedir_codigo( (int) $user->ID ) ) {
+			Actions::back( 'Pediu demasiados códigos de entrada na última hora. Espere um pouco e tente de novo.', 'erro', $destino );
+		}
+		$id     = wp_generate_password( 32, false, false );
+		$codigo = self::novo_codigo();
+		$agora  = time();
+		$pedido = array(
+			'user'       => (int) $user->ID,
+			'hash'       => self::hash_codigo( $id, $codigo ),
+			'expira'     => $agora + self::CODIGO_VALIDADE,
+			'enviado'    => $agora,
+			'envios'     => 1,
+			'tentativas' => 0,
+			'criado'     => $agora,
+			'lembrar'    => ! empty( $_POST['rememberme'] ), // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			'destino'    => $destino,
+		);
+		if ( ! Emails::codigo_entrada( $user, $codigo ) ) {
+			Db::log( 0, 'codigo_email_falhou', 'O servidor não enviou o código de entrada ao utilizador #' . (int) $user->ID . '.' );
+			Actions::back( 'Não foi possível enviar o código de entrada para o seu email. Tente de novo daqui a pouco. Se persistir, contacte a empresa que administra o condomínio ou o administrador da plataforma.', 'erro', $destino );
+		}
+		set_transient( 'condu_cod_' . $id, $pedido, self::CODIGO_PEDIDO );
+		self::cookie_codigo( $id, $agora + self::CODIGO_PEDIDO );
+		wp_safe_redirect( self::url_codigo() );
+		exit;
+	}
+
+	/** Código aleatório de 6 algarismos. */
+	private static function novo_codigo(): string {
+		return str_pad( (string) random_int( 0, 999999 ), 6, '0', STR_PAD_LEFT );
+	}
+
+	/** Do código guarda-se só o HMAC, ligado ao pedido. */
+	private static function hash_codigo( string $id, string $codigo ): string {
+		return hash_hmac( 'sha256', $id . '|' . $codigo, wp_salt( 'auth' ) );
+	}
+
+	/** Limite de códigos por hora para a mesma conta (contra o envio em massa). */
+	private static function pode_pedir_codigo( int $user_id ): bool {
+		$quem = 'codigo|u' . $user_id;
+		if ( Actions::excede_limite( 'codigo', self::CODIGO_POR_HORA, $quem ) ) {
+			return false;
+		}
+		Actions::contar_limite( 'codigo', $quem );
+		return true;
+	}
+
+	private static function cookie_codigo( string $valor, int $expira ): void {
+		if ( headers_sent() ) {
+			return;
+		}
+		setcookie(
+			self::COOKIE_CODIGO,
+			$valor,
+			array(
+				'expires'  => $expira,
+				'path'     => COOKIEPATH,
+				'domain'   => COOKIE_DOMAIN ? COOKIE_DOMAIN : '',
+				'secure'   => is_ssl(),
+				'httponly' => true,
+				'samesite' => 'Lax',
+			)
+		);
+	}
+
+	/**
+	 * Pedido de entrada à espera do código, deste navegador (cookie), ou null.
+	 *
+	 * @return array|null Com a chave id.
+	 */
+	public static function pedido_codigo(): ?array {
+		$id = isset( $_COOKIE[ self::COOKIE_CODIGO ] ) ? preg_replace( '/[^A-Za-z0-9]/', '', (string) wp_unslash( $_COOKIE[ self::COOKIE_CODIGO ] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		if ( 32 !== strlen( (string) $id ) ) {
+			return null;
+		}
+		$p = get_transient( 'condu_cod_' . $id );
+		if ( ! is_array( $p ) || empty( $p['user'] ) || (int) $p['criado'] + self::CODIGO_PEDIDO <= time() ) {
+			return null;
+		}
+		$p['id'] = $id;
+		return $p;
+	}
+
+	/** Termina o pedido de entrada: o código deixa de valer. */
+	private static function fechar_pedido( string $id ): void {
+		delete_transient( 'condu_cod_' . $id );
+		self::cookie_codigo( '', time() - HOUR_IN_SECONDS );
+	}
+
+	/** Guarda o pedido alterado, sem prolongar a duração máxima. */
+	private static function guardar_pedido( array $p ): void {
+		$id = (string) $p['id'];
+		unset( $p['id'] );
+		set_transient( 'condu_cod_' . $id, $p, max( 1, (int) $p['criado'] + self::CODIGO_PEDIDO - time() ) );
+	}
+
+	/**
+	 * Confirma o código escrito na vista.
+	 *
+	 * @return array|\WP_Error array( WP_User, lembrar, destino ). Códigos de erro:
+	 *                         condu_codigo_fim (é preciso entrar de novo) e
+	 *                         condu_codigo (código errado ou expirado, com
+	 *                         array( 'campo' => 'codigo' ) nos dados).
+	 */
+	public static function confirmar_codigo( string $codigo ) {
+		$p = self::pedido_codigo();
+		if ( ! $p ) {
+			return new \WP_Error( 'condu_codigo_fim', 'O pedido de entrada expirou. Entre de novo com o email e a palavra-passe.' );
+		}
+		$user = get_userdata( (int) $p['user'] );
+		if ( ! $user ) {
+			self::fechar_pedido( (string) $p['id'] );
+			return new \WP_Error( 'condu_codigo_fim', 'O pedido de entrada expirou. Entre de novo com o email e a palavra-passe.' );
+		}
+		if ( (int) $p['expira'] <= time() ) {
+			return new \WP_Error( 'condu_codigo', 'O código expirou. Peça um novo código.', array( 'campo' => 'codigo' ) );
+		}
+		if ( ! preg_match( '/^\d{6}$/', $codigo ) || ! hash_equals( (string) $p['hash'], self::hash_codigo( (string) $p['id'], $codigo ) ) ) {
+			$p['tentativas'] = (int) $p['tentativas'] + 1;
+			if ( $p['tentativas'] >= self::CODIGO_TENTATIVAS ) {
+				self::fechar_pedido( (string) $p['id'] );
+				Db::log( 0, 'codigo_esgotado', sprintf( 'Utilizador #%d: %d tentativas falhadas; o código deixou de valer.', (int) $user->ID, self::CODIGO_TENTATIVAS ) );
+				return new \WP_Error( 'condu_codigo_fim', sprintf( 'Errou o código %d vezes. Por segurança, o código deixou de valer. Entre de novo com o email e a palavra-passe.', self::CODIGO_TENTATIVAS ) );
+			}
+			self::guardar_pedido( $p );
+			Db::log( 0, 'codigo_falhado', sprintf( 'Utilizador #%d: tentativa %d de %d.', (int) $user->ID, (int) $p['tentativas'], self::CODIGO_TENTATIVAS ) );
+			$resta = self::CODIGO_TENTATIVAS - (int) $p['tentativas'];
+			return new \WP_Error( 'condu_codigo', 1 === $resta ? 'Código incorreto. Resta 1 tentativa.' : sprintf( 'Código incorreto. Restam %d tentativas.', $resta ), array( 'campo' => 'codigo' ) );
+		}
+		self::fechar_pedido( (string) $p['id'] );
+		return array( $user, ! empty( $p['lembrar'] ), self::destino_seguro( (string) $p['destino'] ) );
+	}
+
+	/**
+	 * Envia um código novo, no mínimo 60 segundos depois do anterior. As
+	 * tentativas falhadas continuam a contar.
+	 *
+	 * @return true|\WP_Error Códigos condu_codigo_fim e condu_codigo_espera.
+	 */
+	public static function reenviar_codigo() {
+		$p = self::pedido_codigo();
+		$u = $p ? get_userdata( (int) $p['user'] ) : false;
+		if ( ! $p || ! $u ) {
+			return new \WP_Error( 'condu_codigo_fim', 'O pedido de entrada expirou. Entre de novo com o email e a palavra-passe.' );
+		}
+		$falta = (int) $p['enviado'] + self::CODIGO_INTERVALO - time();
+		if ( $falta > 0 ) {
+			return new \WP_Error( 'condu_codigo_espera', 1 === $falta ? 'Pode pedir um código novo daqui a 1 segundo.' : sprintf( 'Pode pedir um código novo daqui a %d segundos.', $falta ) );
+		}
+		if ( (int) $p['envios'] >= self::CODIGO_ENVIOS ) {
+			self::fechar_pedido( (string) $p['id'] );
+			return new \WP_Error( 'condu_codigo_fim', 'Já pediu vários códigos para esta entrada. Entre de novo com o email e a palavra-passe.' );
+		}
+		$codigo = self::novo_codigo();
+		if ( ! Emails::codigo_entrada( $u, $codigo ) ) {
+			Db::log( 0, 'codigo_email_falhou', 'O servidor não enviou o código de entrada ao utilizador #' . (int) $u->ID . '.' );
+			return new \WP_Error( 'condu_codigo_espera', 'Não foi possível enviar o código. Tente de novo daqui a pouco.' );
+		}
+		$p['hash']    = self::hash_codigo( (string) $p['id'], $codigo );
+		$p['expira']  = time() + self::CODIGO_VALIDADE;
+		$p['enviado'] = time();
+		$p['envios']  = (int) $p['envios'] + 1;
+		self::guardar_pedido( $p );
+		return true;
+	}
+
+	/**
+	 * Email mascarado para a vista do código: a***@dominio.pt.
+	 */
+	public static function email_mascarado( string $email ): string {
+		$p = explode( '@', $email, 2 );
+		if ( 2 !== count( $p ) || '' === $p[0] ) {
+			return '';
+		}
+		return mb_substr( $p[0], 0, 1 ) . '***@' . $p[1];
 	}
 }

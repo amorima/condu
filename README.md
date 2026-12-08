@@ -40,6 +40,7 @@ O modelo de negócio é simples. A empresa paga à plataforma uma subscrição m
    - a pasta privada `uploads/condu-private/`;
    - três páginas: "Área CONDU" (`[condu_area]`), "Registo de empresa" (`[condu_registo]`) e "Simulador de custos" (`[condu_simulador]`).
 3. Em CONDU › Definições, rever os preços e, se for para testar pagamentos, pôr as chaves de teste do Stripe.
+4. Para a entrada com o Google, preencher o Client ID em CONDU › Definições › Entrada (ver «Entrada com o Google e código por email»). Sem ele, os botões do Google não aparecem.
 
 **Atualizar.** Carregar o `condu.zip` da versão nova da mesma forma. O WordPress mostra a versão instalada e a carregada e oferece **«Substituir a atual pelo carregado»**; o plugin fica ativo e os dados mantêm-se. Isto só acontece porque dentro do `condu.zip` a pasta se chama `condu`.
 
@@ -303,7 +304,30 @@ O WP-Cron depende de visitas ao site. Num site com pouco tráfego, a tarefa pode
 - **Palavra-passe**: muda-se com a palavra-passe atual. As sessões noutros dispositivos terminam.
 - **Entrada e recuperação**: com o email ou a palavra-passe errados, a página volta à área CONDU com o aviso e o email preenchido, sem passar pelo ecrã do WordPress. «Esqueceu-se da palavra-passe?» abre uma página do CONDU; o email de recuperação aponta para outra página do CONDU, onde se define a palavra-passe nova. A mensagem do pedido é sempre a mesma, exista ou não a conta.
 - **Menu recolhido**: o nome de cada item aparece numa dica ao passar o rato e ao navegar pelo teclado.
+- **Conta Google**: um cartão mostra se a conta está ligada ao Google e permite ligar ou desligar. Quem nunca escolheu uma palavra-passe define uma sem a atual, e só depois pode desligar o Google.
 - **Dados da empresa**: nome, NIF, morada, email de contacto e telefone. Só o titular da conta os altera, e só em experiência ou com a conta ativa. Os outros membros veem-nos só para leitura. O plano, as faturas e a exportação continuam em **Conta e subscrição**.
+
+### 16. Entrada com o Google e código por email
+
+As empresas (titulares e funcionários) e os condóminos entram de uma de duas formas:
+
+- **Com o Google**: o botão por baixo do formulário de entrada. Entra quem já tem conta com o email da conta Google; este caminho nunca cria contas. Não pede código.
+- **Com o email e a palavra-passe**, confirmados com um código de 6 algarismos enviado por email. O código vale 10 minutos e admite 5 tentativas; pode pedir-se outro ao fim de 60 segundos.
+
+A empresa também se pode registar com o Google (o email fica confirmado e pedem-se logo os dados da empresa), e o condómino pode aceitar o convite com a conta Google do email do convite.
+
+As contas de administração do sítio não entram pelo Google nem recebem o código: continuam com a palavra-passe e com a verificação do wp-admin.
+
+**Configurar o Client ID do Google** (uma vez, por alguém do grupo):
+
+1. Na [Google Cloud Console](https://console.cloud.google.com/), criar ou escolher um projeto.
+2. Em «Ecrã de consentimento OAuth» (Google Auth Platform), escolher o tipo **Externo**, preencher o nome da aplicação e o email de suporte, e acrescentar os âmbitos `openid`, `email` e `profile`. **Publicar** a aplicação: em teste, só entram os utilizadores de teste indicados.
+3. Em «Clientes» (Credenciais), criar um ID de cliente OAuth do tipo **Aplicação Web**, com a origem JavaScript autorizada `https://trabalhos.esmad.ipp.pt`. Não é preciso URI de redirecionamento nem segredo do cliente.
+4. Copiar o Client ID (termina em `.apps.googleusercontent.com`) para CONDU › Definições › Entrada.
+
+O site está atrás da VPN da faculdade, mas isso não impede a entrada com o Google: o Google nunca contacta o servidor. É o navegador que recebe a confirmação do Google e o servidor que a valida, pedindo as chaves públicas ao Google.
+
+**O código por email depende do envio de email.** Se o servidor não enviar correio, nenhuma empresa nem nenhum condómino consegue entrar com a palavra-passe. Nesse caso, desligue o código em CONDU › Definições › Entrada até o correio funcionar.
 
 ## Pagamentos de teste com o Stripe
 
@@ -366,6 +390,7 @@ includes/            Uma classe por área (Condu\Quotas -> class-quotas.php)
   class-equipa.php   Funcionários da empresa, perfis e níveis de acesso
   class-tutorial.php Passos do tutorial da primeira entrada
   class-sitemap.php  Limpeza do mapa do site do WordPress (wp-sitemap.xml)
+  class-google.php   Entrada e registo com o Google (validação do ID token)
   functions.php      Auxiliares condu_* e componentes do design system
 templates/           Ecrãs da empresa, do condómino e partes comuns
 assets/              CSS do design system, JS sem dependências, fontes locais
@@ -399,7 +424,7 @@ Para criar o ZIP no computador, sem passar pelo GitHub: `ferramentas/empacotar.s
 - **Subscrição**: a subscrição de uma empresa passa-a a ativa sem cobrar nada. É uma simplificação do protótipo.
 - **Divergência com o relatório**: o relatório do grupo prevê WooCommerce para as subscrições e Dokan para os painéis das empresas. O código não usa nenhum dos dois. Falta o grupo decidir.
 - **Limites do servidor da faculdade**: o envio de ficheiros está limitado a 2 MB e a memória a 128 MB fora do wp-admin. A correção destes limites depende do administrador do servidor.
-- **Email**: os convites, a recuperação da palavra-passe e as convocatórias dependem do `mail()` do servidor, porque o Easy WP SMTP está inativo. As ligações de convite e de recuperação expiram ao fim de 24 horas.
+- **Email**: os convites, a recuperação da palavra-passe, o código de entrada e as convocatórias dependem do `mail()` do servidor, porque o Easy WP SMTP está inativo. As ligações de convite e de recuperação expiram ao fim de 24 horas.
 - **Mapa do site**: os mapas do Rank Math (`sitemap_index.xml` e os outros) dão erro 500 no servidor da faculdade. O módulo de mapa do site do Rank Math fica desligado e usa-se o `wp-sitemap.xml` do WordPress, que o CONDU limpa: sem o mapa de autores e sem as páginas, tipos de conteúdo e categorias que o Rank Math marca para não indexar.
 - **Traduções**: não há. Os textos estão escritos diretamente em português europeu.
 - **Testes automáticos**: não há. Antes de publicar, testa-se à mão um formulário em cada área, no servidor real, que está numa subpasta.

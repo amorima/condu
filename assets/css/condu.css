@@ -704,6 +704,15 @@
 .condu .condu-auth { padding: var(--condu-spacing-xl); gap: var(--condu-spacing-md); }
 /* Formulários de entrada, recuperação e definição da palavra-passe: botão principal em toda a largura. */
 .condu .condu-auth .condu-btn--bloco { width: 100%; justify-content: center; }
+/* Separador «ou» entre a palavra-passe e o botão do Google. */
+.condu .condu-auth__ou {
+	display: flex; align-items: center; gap: var(--condu-spacing-sm); margin: 0;
+	color: var(--condu-text-muted); font-size: 13px; line-height: 20px;
+}
+.condu .condu-auth__ou::before, .condu .condu-auth__ou::after { content: ""; flex: 1; height: 1px; background: var(--condu-border-default); }
+/* Botão do Google: o iframe do Google ocupa a largura do contentor (até 400 px). */
+.condu .condu-google { display: flex; justify-content: center; min-height: 44px; width: 100%; max-width: 400px; margin-inline: auto; color-scheme: light; }
+.condu .condu-google iframe { max-width: 100%; }
 .condu .condu-auth__ligacoes { display: flex; flex-wrap: wrap; gap: var(--condu-spacing-xs) var(--condu-spacing-md); margin: 0; }
 /* Campo armadilha do registo: fora do ecrã para pessoas e leitores de ecrã, visível para robôs. */
 .condu .condu-hp { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }

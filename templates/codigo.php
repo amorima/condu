@@ -1,0 +1,57 @@
+<?php
+/**
+ * Confirmação da entrada com o código de 6 algarismos enviado por email
+ * (Condu\Entrada::segundo_fator()). O pedido de entrada fica num transiente,
+ * identificado por um cookie deste navegador; o endereço não leva nada.
+ *
+ * @package Condu
+ */
+
+use Condu\Entrada;
+
+defined( 'ABSPATH' ) || exit;
+
+$p = Entrada::pedido_codigo();
+$u = $p ? get_userdata( (int) $p['user'] ) : false;
+?>
+<?php echo condu_template( 'partials/auth-marca' ); // phpcs:ignore ?>
+<div class="condu-card condu-auth condu-auth__card">
+	<?php if ( ! $p || ! $u ) : ?>
+		<h1 class="condu-h3">O pedido de entrada expirou</h1>
+		<?php echo condu_flash(); // phpcs:ignore ?>
+		<?php echo condu_alert( 'aviso', 'Entre de novo', 'O código enviado por email só vale para a entrada em que foi pedido, durante pouco tempo. Entre de novo com o email e a palavra-passe para receber um código novo.' ); // phpcs:ignore ?>
+		<div class="condu-actions"><?php echo condu_button( 'Entrar', 'primario', array( 'href' => condu_url(), 'icon' => 'seta', 'icon_fim' => true, 'class' => 'condu-btn--bloco' ) ); // phpcs:ignore ?></div>
+	<?php else : ?>
+		<h1 class="condu-h3">Confirme a entrada</h1>
+		<p class="condu-muted"><?php echo esc_html( sprintf( 'Enviámos um código de 6 algarismos para %s. O código é válido durante %d minutos.', Entrada::email_mascarado( (string) $u->user_email ), (int) ( Entrada::CODIGO_VALIDADE / MINUTE_IN_SECONDS ) ) ); ?></p>
+		<?php echo condu_flash(); // phpcs:ignore ?>
+		<?php echo condu_form_open( 'codigo_confirmar' ); // phpcs:ignore ?>
+			<?php
+			echo condu_field( // phpcs:ignore
+				array(
+					'name'     => 'codigo',
+					'label'    => 'Código',
+					'required' => true,
+					'help'     => sprintf( 'Tem %d tentativas. Se não encontrar o email, veja a pasta de correio não desejado.', Entrada::CODIGO_TENTATIVAS ),
+					'attrs'    => array(
+						'inputmode'    => 'numeric',
+						'autocomplete' => 'one-time-code',
+						'pattern'      => '[0-9]{6}',
+						'maxlength'    => 6,
+						'minlength'    => 6,
+						'autofocus'    => 'autofocus',
+						'spellcheck'   => 'false',
+					),
+				)
+			);
+			?>
+			<div class="condu-actions"><?php echo condu_button( 'Confirmar e entrar', 'primario', array( 'icon' => 'visto', 'class' => 'condu-btn--bloco' ) ); // phpcs:ignore ?></div>
+		<?php echo condu_form_close(); // phpcs:ignore ?>
+		<hr class="condu-sep">
+		<?php echo condu_form_open( 'codigo_reenviar' ); // phpcs:ignore ?>
+			<p class="condu-small"><?php echo esc_html( sprintf( 'Não recebeu o código? Pode pedir um novo %d segundos depois do anterior. O anterior deixa de valer.', Entrada::CODIGO_INTERVALO ) ); ?></p>
+			<div class="condu-actions"><?php echo condu_button( 'Enviar novo código', 'secundario', array( 'icon' => 'email' ) ); // phpcs:ignore ?></div>
+		<?php echo condu_form_close(); // phpcs:ignore ?>
+		<p class="condu-small"><a href="<?php echo esc_url( condu_url() ); ?>">Voltar à entrada</a></p>
+	<?php endif; ?>
+</div>

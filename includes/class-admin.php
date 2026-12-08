@@ -70,8 +70,17 @@ class Admin {
 		// Página dos termos de utilização, ligada no registo de empresa (RN01).
 		$termos             = isset( $_POST['pagina_termos'] ) ? absint( $_POST['pagina_termos'] ) : 0;
 		$s['pagina_termos'] = $termos && 'page' === get_post_type( $termos ) ? $termos : 0;
+		// Entrada: Client ID do Google (público, nunca no código) e código por email.
+		$aviso  = '';
+		$client = isset( $_POST['google_client_id'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['google_client_id'] ) ) ) : '';
+		if ( '' === $client || preg_match( '/^[A-Za-z0-9\-_.]+\.apps\.googleusercontent\.com$/', $client ) ) {
+			$s['google_client_id'] = $client;
+		} else {
+			$aviso = '&google=invalido';
+		}
+		$s['codigo_email'] = empty( $_POST['codigo_email'] ) ? 0 : 1;
 		update_option( 'condu_settings', $s );
-		wp_safe_redirect( admin_url( 'admin.php?page=condu&guardado=1' ) );
+		wp_safe_redirect( admin_url( 'admin.php?page=condu&guardado=1' . $aviso ) );
 		exit;
 	}
 
@@ -235,6 +244,16 @@ class Admin {
 		echo 'A política escolhe-se em <a href="' . esc_url( admin_url( 'options-privacy.php' ) ) . '">Definições › Privacidade</a>.</p></td></tr>';
 		echo '<tr><th>Fontes locais</th><td><label><input type="checkbox" name="carregar_fontes" value="1"' . checked( (bool) $s['carregar_fontes'], true, false ) . '> Carregar Plus Jakarta Sans e Inter a partir do plugin (sem pedidos a servidores externos)</label></td></tr>';
 		echo '</table>';
+
+		echo '<h2 id="condu-entrada">Entrada</h2><table class="form-table">';
+		if ( isset( $_GET['google'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			echo '<tr><td colspan="2"><div class="notice notice-error inline"><p>O Client ID do Google não foi guardado: tem de terminar em .apps.googleusercontent.com. O valor anterior manteve-se.</p></div></td></tr>';
+		}
+		echo '<tr><th><label for="google_client_id">Client ID do Google</label></th><td><input class="large-text code" type="text" autocomplete="off" id="google_client_id" name="google_client_id" value="' . esc_attr( (string) $s['google_client_id'] ) . '" placeholder="…apps.googleusercontent.com">';
+		echo '<p class="description">Mostra os botões do Google na entrada, no registo de empresa, no convite e no perfil. Vazio, os botões não aparecem. O Client ID é público; não há segredo do cliente a guardar. Na Google Cloud Console: ecrã de consentimento externo e publicado, com os âmbitos openid, email e profile; cliente do tipo «Aplicação Web» com a origem JavaScript <code>' . esc_html( (string) wp_parse_url( home_url(), PHP_URL_SCHEME ) . '://' . (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) . '</code>. As contas de administração do sítio nunca entram pelo Google.</p></td></tr>';
+		echo '<tr><th>Código por email</th><td><label><input type="checkbox" name="codigo_email" value="1"' . checked( (bool) $s['codigo_email'], true, false ) . '> Pedir um código de 6 algarismos, enviado por email, quando uma empresa ou um condómino entra com a palavra-passe</label>';
+		echo '<p class="description"><strong>O envio de email tem de estar a funcionar.</strong> Se o servidor não enviar correio, nenhuma empresa nem nenhum condómino consegue entrar com a palavra-passe (a entrada com o Google continua a funcionar). Os administradores do sítio não recebem o código.</p></td></tr>';
+		echo '</table>';
 		submit_button( 'Guardar definições' );
 		echo '</form>';
 
@@ -321,21 +340,25 @@ class Admin {
 			}
 		}
 		echo '<p>Empresas que preencheram o registo mas ainda não abriram a ligação de confirmação enviada por email. A ligação vale 24 horas; a tarefa diária apaga os registos expirados. Se o servidor não enviar correio, use «Ativar sem email» depois de confirmar por outra via que o email pertence à empresa. A conta ativada assim não fica com nenhuma palavra-passe escolhida no registo: o responsável define-a com a ligação enviada para o email da empresa ou em «Recuperar a palavra-passe».</p>';
-		echo '<table class="widefat striped"><thead><tr><th>Email</th><th>Empresa</th><th>NIF</th><th>Criado em</th><th>Expira em</th><th>Envios</th><th><span class="screen-reader-text">Ações</span></th></tr></thead><tbody>';
+		echo '<table class="widefat striped"><thead><tr><th>Email</th><th>Empresa</th><th>NIF</th><th>Origem</th><th>Criado em</th><th>Expira em</th><th>Envios</th><th><span class="screen-reader-text">Ações</span></th></tr></thead><tbody>';
 		$rows = Registos::pendentes();
 		if ( ! $rows ) {
-			echo '<tr><td colspan="7">Não há registos por confirmar.</td></tr>';
+			echo '<tr><td colspan="8">Não há registos por confirmar.</td></tr>';
 		}
 		$agora = condu_now();
 		foreach ( $rows as $p ) {
 			$d        = Registos::dados( $p );
 			$expirado = (string) $p->expira_em <= $agora;
-			echo '<tr><td>' . esc_html( $d['email'] ) . '</td><td><strong>' . esc_html( $d['nome'] ) . '</strong><br><span class="description">' . esc_html( $d['responsavel'] ) . '</span></td><td>' . esc_html( $d['nif'] ) . '</td><td>' . esc_html( condu_date( $p->criado_em, true ) ) . '</td><td>' . esc_html( condu_date( $p->expira_em, true ) ) . ( $expirado ? ' <span class="description">(expirado)</span>' : '' ) . '</td><td>' . (int) $p->envios . '</td><td>';
+			echo '<tr><td>' . esc_html( $d['email'] ) . '</td><td><strong>' . esc_html( '' !== $d['nome'] ? $d['nome'] : 'Por preencher' ) . '</strong><br><span class="description">' . esc_html( $d['responsavel'] ) . '</span></td><td>' . esc_html( $d['nif'] ) . '</td><td>' . esc_html( Registos::ORIGENS[ $d['origem'] ] ?? $d['origem'] ) . '</td><td>' . esc_html( condu_date( $p->criado_em, true ) ) . '</td><td>' . esc_html( condu_date( $p->expira_em, true ) ) . ( $expirado ? ' <span class="description">(expirado)</span>' : '' ) . '</td><td>' . (int) $p->envios . '</td><td>';
 			$ops = array(
 				'reenviar' => array( 'Reenviar email', 'button', '' ),
 				'ativar'   => array( 'Ativar sem email', 'button', 'Criar a conta desta empresa sem confirmação do email?' ),
 				'apagar'   => array( 'Apagar', 'button-link-delete', 'Apagar este registo por confirmar? A ligação enviada deixa de valer.' ),
 			);
+			if ( Registos::e_google( $p ) ) {
+				// Começado com o Google: conclui-se no próprio registo; só se apaga.
+				unset( $ops['reenviar'], $ops['ativar'] );
+			}
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">';
 			wp_nonce_field( 'condu_admin_registo_' . (int) $p->id );
 			echo '<input type="hidden" name="action" value="condu_admin_registo"><input type="hidden" name="registo" value="' . (int) $p->id . '">';

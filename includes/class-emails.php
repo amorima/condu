@@ -77,6 +77,21 @@ class Emails {
 		return self::send( $u->user_email, 'Acesso à equipa de ' . $empresa->nome, 'Novo acesso a uma equipa', self::p( $intro, 'Para entrar, defina a sua palavra-passe com a ligação abaixo. A ligação é válida durante 24 horas; depois, use «Esqueceu-se da palavra-passe?» na página de entrada.' ), 'Definir palavra-passe', $url );
 	}
 
+	/**
+	 * Código de 6 algarismos para confirmar a entrada com palavra-passe. Do
+	 * código só fica guardado o hash (Entrada::segundo_fator()).
+	 */
+	public static function codigo_entrada( \WP_User $u, string $codigo ): bool {
+		$minutos = (int) ( Entrada::CODIGO_VALIDADE / MINUTE_IN_SECONDS );
+		$corpo   = self::p( 'Para concluir a entrada no CONDU, escreva este código na página de entrada:' )
+			. '<p style="margin:16px 0;font-size:32px;line-height:40px;font-weight:700;letter-spacing:8px;color:#1F4E79">' . esc_html( $codigo ) . '</p>'
+			. self::p(
+				sprintf( 'O código é válido durante %d minutos e só pode ser usado uma vez. Nunca o partilhe: ninguém do CONDU nem da empresa lho vai pedir.', $minutos ),
+				'Se não foi você a tentar entrar, alguém sabe a sua palavra-passe. Mude-a já em Definições ou Perfil, ou peça uma nova em «Esqueceu-se da palavra-passe?», na página de entrada.'
+			);
+		return self::send( $u->user_email, 'Código de entrada', 'Código de entrada', $corpo, '', '', 'Recebe esta mensagem porque alguém entrou no CONDU com o email e a palavra-passe desta conta.' );
+	}
+
 	/** Rodapé dos emails do registo de empresa, que não vêm de um condomínio. */
 	private const RODAPE_REGISTO = 'Recebe esta mensagem porque este endereço foi indicado no registo de uma empresa gestora no CONDU.';
 

@@ -25,7 +25,9 @@ foreach ( $pendentes as $p ) {
 	$d        = Registos::dados( $p );
 	$expirado = (string) $p->expira_em <= $agora;
 	$acoes    = '';
-	foreach ( $ops as $op => $o ) {
+	// Começado com o Google: conclui-se no próprio registo; só se apaga.
+	$ops_p = Registos::e_google( $p ) ? array( 'apagar' => $ops['apagar'] ) : $ops;
+	foreach ( $ops_p as $op => $o ) {
 		$attrs = array(
 			'icon'       => $o[2],
 			'aria-label' => $o[0] . ': ' . $d['nome'],
@@ -39,8 +41,9 @@ foreach ( $pendentes as $p ) {
 	}
 	$rows[] = array(
 		esc_html( $d['email'] ),
-		'<strong>' . esc_html( $d['nome'] ) . '</strong>' . ( '' !== $d['responsavel'] ? '<br><span class="condu-small condu-muted">' . esc_html( $d['responsavel'] ) . '</span>' : '' ),
+		'<strong>' . esc_html( '' !== $d['nome'] ? $d['nome'] : 'Por preencher' ) . '</strong>' . ( '' !== $d['responsavel'] ? '<br><span class="condu-small condu-muted">' . esc_html( $d['responsavel'] ) . '</span>' : '' ),
 		esc_html( '' !== $d['nif'] ? $d['nif'] : '—' ),
+		esc_html( Registos::ORIGENS[ $d['origem'] ] ?? $d['origem'] ),
 		esc_html( condu_date( $p->criado_em, true ) ),
 		esc_html( condu_date( $p->expira_em, true ) ) . ( $expirado ? ' ' . condu_badge( 'expirado' ) : '' ),
 		(string) (int) $p->envios,
@@ -56,11 +59,11 @@ foreach ( $pendentes as $p ) {
 <div class="condu-card">
 	<?php
 	echo Frontend::table( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-		array( 'Email', 'Empresa', 'NIF', 'Criado em', 'Expira em', 'Envios', '' ),
+		array( 'Email', 'Empresa', 'NIF', 'Origem', 'Criado em', 'Expira em', 'Envios', '' ),
 		$rows,
 		'Não há registos por confirmar',
 		array(
-			'num'        => array( 5 ),
+			'num'        => array( 6 ),
 			'ilustracao' => 'mensagens',
 			'texto'      => 'Quando uma empresa se registar e ainda não tiver confirmado o email, aparece aqui.',
 		)

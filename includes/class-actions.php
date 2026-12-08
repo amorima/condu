@@ -33,6 +33,7 @@ class Actions {
 		'condominio_criar', 'pagamento_verificar',
 		'perfil_guardar', 'perfil_avatar', 'perfil_avatar_remover', 'perfil_password', 'empresa_dados_guardar',
 		'equipa_convidar', 'equipa_guardar', 'equipa_estado', 'equipa_remover', 'tutorial',
+		'google_ligar', 'google_desligar',
 	);
 
 	/**
@@ -45,9 +46,14 @@ class Actions {
 	/**
 	 * Ações públicas, também sem sessão iniciada (admin_post_nopriv): registo
 	 * da empresa e confirmação do email, pedido de recuperação e definição da
-	 * palavra-passe.
+	 * palavra-passe, entrada e registo com o Google, aceitação do convite com o
+	 * Google e código de entrada enviado por email.
 	 */
-	private const PUBLICAS = array( 'registo_empresa', 'registo_confirmar', 'recuperar_password', 'definir_password' );
+	private const PUBLICAS = array(
+		'registo_empresa', 'registo_confirmar', 'recuperar_password', 'definir_password',
+		'google_entrar', 'google_registo', 'google_registo_concluir', 'google_registo_cancelar', 'google_convite',
+		'codigo_confirmar', 'codigo_reenviar',
+	);
 
 	/**
 	 * Registos de empresa validados por hora a partir do mesmo endereço IP
@@ -276,7 +282,7 @@ class Actions {
 		$n      = 0;
 		foreach ( (array) wp_unslash( $_POST ) as $k => $v ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			$k = (string) $k;
-			if ( '' === $k || '_' === $k[0] || 'action' === $k || preg_match( '/pass|senha|palavra|pwd|token|nonce|cartao|cvc/i', $k ) ) {
+			if ( '' === $k || '_' === $k[0] || 'action' === $k || preg_match( '/pass|senha|palavra|pwd|token|nonce|cartao|cvc|credential|codigo/i', $k ) ) {
 				continue;
 			}
 			if ( ++$n > 200 ) {
@@ -398,7 +404,7 @@ class Actions {
 	}
 
 	/** Diz se este IP (ou $quem) já chegou ao limite de pedidos do tipo na última hora. */
-	private static function excede_limite( string $tipo, int $max, ?string $quem = null ): bool {
+	public static function excede_limite( string $tipo, int $max, ?string $quem = null ): bool {
 		$d = get_transient( self::chave_limite( $tipo, $quem ) );
 		return is_array( $d ) && (int) ( $d['n'] ?? 0 ) >= $max;
 	}
@@ -407,7 +413,7 @@ class Actions {
 	 * Conta mais um pedido do tipo para este IP (ou $quem). A janela de uma hora
 	 * começa no primeiro pedido e não se prolonga com os seguintes.
 	 */
-	private static function contar_limite( string $tipo, ?string $quem = null ): void {
+	public static function contar_limite( string $tipo, ?string $quem = null ): void {
 		$k = self::chave_limite( $tipo, $quem );
 		$d = get_transient( $k );
 		$t = time();
@@ -522,6 +528,8 @@ class Actions {
 			self::back( $r->get_error_message(), 'erro', $volta, self::campo_de( $r ) );
 		}
 		$e = Db::get( 'empresas', (int) $r );
+		// A palavra-passe foi escolhida agora, por quem recebeu o email.
+		Google::marcar_password( (int) $e->owner_user_id, true );
 		wp_set_current_user( (int) $e->owner_user_id );
 		wp_set_auth_cookie( (int) $e->owner_user_id, false, is_ssl() );
 		self::back( sprintf( 'Conta criada. Tem %d dias de experiência.', (int) condu_settings()['experiencia_dias'] ), 'sucesso', condu_url() );
@@ -565,12 +573,279 @@ class Actions {
 		}
 		$atual = get_current_user_id();
 		if ( $atual && $atual !== (int) $user->ID ) {
+			Google::marcar_password( (int) $user->ID, true );
 			self::back( 'Palavra-passe definida. Para entrar com essa conta, termine primeiro a sessão atual.', 'sucesso', condu_url() );
 		}
+		Google::marcar_password( (int) $user->ID, true );
 		wp_set_current_user( (int) $user->ID );
 		wp_set_auth_cookie( (int) $user->ID, false, is_ssl() );
 		Db::log( 0, 'palavra_passe_definida', 'Pela ligação enviada por email.' );
 		self::back( 'Palavra-passe definida. Já tem sessão iniciada no CONDU.', 'sucesso', condu_url() );
+	}
+
+	/* ---------------------------------------------------------------------
+	 * Entrada e registo com o Google, código de entrada por email
+	 * ------------------------------------------------------------------ */
+
+	/**
+	 * Entrada com a conta Google. Nunca cria contas: sem conta com o email
+	 * confirmado pelo Google, volta à entrada com a explicação. Os
+	 * administradores do sítio não entram por aqui.
+	 */
+	private static function a_google_entrar(): void {
+		if ( is_user_logged_in() ) {
+			self::back( 'Já tem sessão iniciada no CONDU.', 'info', condu_url() );
+		}
+		$c = Google::do_pedido();
+		if ( is_wp_error( $c ) ) {
+			self::back( $c->get_error_message(), 'erro' );
+		}
+		$u = Google::utilizador( $c );
+		if ( is_wp_error( $u ) ) {
+			self::back( $u->get_error_message(), 'erro' );
+		}
+		if ( ! $u ) {
+			self::back( sprintf( 'Não há nenhuma conta no CONDU com o email %s. Se é uma empresa gestora, crie a conta em «Registar empresa». Se é condómino, peça o acesso à empresa que administra o condomínio.', $c['email'] ), 'erro' );
+		}
+		if ( Google::excluido( $u ) ) {
+			self::back( Google::MSG_ADMIN, 'aviso' );
+		}
+		if ( ! Google::do_condu( $u ) ) {
+			self::back( 'Esta conta não tem acesso à área CONDU.', 'erro' );
+		}
+		$ligou = Google::ligar( (int) $u->ID, $c );
+		if ( is_wp_error( $ligou ) ) {
+			self::back( $ligou->get_error_message(), 'erro' );
+		}
+		if ( true === $ligou ) {
+			Db::log( 0, 'google_ligado', 'Utilizador #' . (int) $u->ID . ' ligado à conta Google na primeira entrada.' );
+		}
+		Entrada::iniciar_sessao( $u );
+		Db::log( 0, 'google_entrar', 'Utilizador #' . (int) $u->ID . ' entrou com a conta Google.' );
+		wp_safe_redirect( Entrada::destino_seguro( isset( $_POST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_POST['redirect_to'] ) ) : '' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		exit;
+	}
+
+	/** Página do registo de empresa, ou a área se não existir. */
+	private static function url_registo(): string {
+		$reg = (int) ( condu_settings()['pagina_registo'] ?? 0 );
+		return $reg ? (string) get_permalink( $reg ) : condu_url();
+	}
+
+	/**
+	 * Pré-registo de empresa com o Google (RN01): guarda um registo pendente
+	 * com o nome, o email confirmado pelo Google e o sub, sem criar conta, e
+	 * volta ao registo, que mostra o formulário dos dados da empresa.
+	 */
+	private static function a_google_registo(): void {
+		if ( is_user_logged_in() ) {
+			self::back( 'Tem sessão iniciada. Para registar outra empresa, termine primeiro a sessão.', 'aviso', self::url_registo() );
+		}
+		if ( self::excede_limite( 'registo', self::LIMITE_REGISTOS ) ) {
+			self::back( 'Não foi possível concluir o registo neste momento. Tente de novo mais tarde.', 'erro' );
+		}
+		$c = Google::do_pedido();
+		if ( is_wp_error( $c ) ) {
+			self::back( $c->get_error_message(), 'erro' );
+		}
+		$token = Registos::pedir_google( $c );
+		if ( is_wp_error( $token ) ) {
+			self::back( $token->get_error_message(), 'erro' );
+		}
+		Registos::cookie_google( $token );
+		wp_safe_redirect( self::url_registo() );
+		exit;
+	}
+
+	/**
+	 * Conclusão do registo com o Google (RN01, RN02): valida os dados da
+	 * empresa, aplica os limites do registo e cria a conta, com uma palavra-passe
+	 * aleatória e ligada ao Google, já com sessão iniciada. Se o email já tiver
+	 * conta, mostra o mesmo ecrã do registo normal e envia o aviso de conta
+	 * existente.
+	 */
+	private static function a_google_registo_concluir(): void {
+		$volta = self::url_registo();
+		if ( is_user_logged_in() ) {
+			self::back( 'Tem sessão iniciada. Para registar outra empresa, termine primeiro a sessão.', 'aviso', $volta );
+		}
+		$p = Registos::google_do_pedido();
+		if ( ! $p ) {
+			Registos::cookie_google( '' );
+			self::back( 'O registo com o Google expirou ou já foi concluído. Comece de novo com o botão do Google.', 'erro', $volta );
+		}
+		if ( ! self::registo_humano() ) {
+			self::back( 'Não foi possível concluir o registo. Confirme os dados e tente de novo.', 'erro' );
+		}
+		if ( self::excede_limite( 'registo', self::LIMITE_REGISTOS ) ) {
+			self::back( 'Não foi possível concluir o registo neste momento. Tente de novo mais tarde.', 'erro' );
+		}
+		if ( ! self::bool( 'termos' ) ) {
+			self::back( 'Aceite os termos e a política de privacidade para continuar.', 'erro', '', 'termos' );
+		}
+		// O email da conta é o confirmado pelo Google, nunca o do formulário.
+		$d = Empresas::validar(
+			array(
+				'nome'        => self::str( 'nome' ),
+				'nif'         => self::str( 'nif' ),
+				'email'       => (string) $p->email,
+				'telefone'    => self::str( 'telefone' ),
+				'responsavel' => self::str( 'responsavel' ),
+				'plano'       => self::str( 'plano' ),
+			)
+		);
+		if ( is_wp_error( $d ) ) {
+			self::back( $d->get_error_message(), 'erro', '', self::campo_de( $d ) );
+		}
+		$contacto = self::str( 'email_contacto' );
+		if ( '' !== $contacto && ( ! is_email( $contacto ) || strlen( $contacto ) > 190 ) ) {
+			self::back( 'Indique um email de contacto válido.', 'erro', '', 'email_contacto' );
+		}
+		$d['email_contacto'] = '' !== $contacto ? sanitize_email( $contacto ) : (string) $p->email;
+		$d['morada']         = mb_substr( self::str( 'morada' ), 0, 255 );
+		self::contar_limite( 'registo' );
+		$quem = 'registo|' . strtolower( (string) $p->email );
+		if ( self::excede_limite( 'registo_email', self::LIMITE_REGISTOS_EMAIL, $quem ) ) {
+			self::back( 'Não foi possível concluir o registo neste momento. Tente de novo mais tarde.', 'erro' );
+		}
+		self::contar_limite( 'registo_email', $quem );
+		$r = Registos::concluir_google( $p, $d );
+		if ( is_wp_error( $r ) ) {
+			if ( 'condu_conta' === $r->get_error_code() ) {
+				// O mesmo ecrã do registo normal, com o aviso enviado para o email.
+				Registos::cookie_google( '' );
+				if ( ! Emails::registo_conta_existente( (string) $p->email ) ) {
+					Db::log( 0, 'registo_email_falhou', 'O servidor não enviou o email do registo de empresa.' );
+				}
+				wp_safe_redirect( Registos::url_enviado( $volta, (string) $p->email ) );
+				exit;
+			}
+			if ( 'condu_chave' === $r->get_error_code() ) {
+				Registos::cookie_google( '' );
+			}
+			self::back( $r->get_error_message(), 'erro', $volta );
+		}
+		Registos::cookie_google( '' );
+		$e = Db::get( 'empresas', (int) $r );
+		$u = $e ? get_userdata( (int) $e->owner_user_id ) : false;
+		if ( ! $u ) {
+			self::back( 'Não foi possível concluir o registo. Tente de novo daqui a pouco.', 'erro', $volta );
+		}
+		Entrada::iniciar_sessao( $u );
+		self::back( sprintf( 'Conta criada com a conta Google. Tem %d dias de experiência.', (int) condu_settings()['experiencia_dias'] ), 'sucesso', condu_url() );
+	}
+
+	/** Desistência do registo com o Google: apaga o pendente. Não fica nenhuma conta. */
+	private static function a_google_registo_cancelar(): void {
+		$p = Registos::google_do_pedido();
+		if ( $p ) {
+			Registos::apagar_google( $p );
+		}
+		Registos::cookie_google( '' );
+		self::back( 'Registo com o Google cancelado. Não foi criada nenhuma conta.', 'info', self::url_registo() );
+	}
+
+	/**
+	 * Aceitação do convite (ou da ligação de recuperação) com o Google: só com
+	 * a conta Google do mesmo email. Liga a conta, anula a ligação e inicia a
+	 * sessão sem pedir palavra-passe.
+	 */
+	private static function a_google_convite(): void {
+		$chave = (string) preg_replace( '/[^A-Za-z0-9]/', '', self::str( '_chave' ) );
+		$login = self::str( 'conta' );
+		$user  = Entrada::utilizador_da_chave( $chave, $login );
+		if ( is_wp_error( $user ) ) {
+			self::back( 'A ligação para definir a palavra-passe expirou ou já foi usada. Peça uma nova.', 'erro', Entrada::url_recuperar() );
+		}
+		$volta = Entrada::url_definir( $chave, $login );
+		if ( Google::excluido( $user ) ) {
+			self::back( Google::MSG_ADMIN, 'aviso', $volta );
+		}
+		$c = Google::do_pedido();
+		if ( is_wp_error( $c ) ) {
+			self::back( $c->get_error_message(), 'erro', $volta );
+		}
+		if ( strtolower( (string) $c['email'] ) !== strtolower( (string) $user->user_email ) ) {
+			self::back( sprintf( 'A conta Google que escolheu (%s) não tem o email deste convite (%s). Escolha a conta Google com o email %s ou defina uma palavra-passe.', $c['email'], $user->user_email, $user->user_email ), 'erro', $volta );
+		}
+		$atual = get_current_user_id();
+		if ( $atual && $atual !== (int) $user->ID ) {
+			self::back( 'Tem sessão iniciada com outra conta. Termine a sessão e abra de novo a ligação do email.', 'aviso', $volta );
+		}
+		$ligou = Google::ligar( (int) $user->ID, $c );
+		if ( is_wp_error( $ligou ) ) {
+			self::back( $ligou->get_error_message(), 'erro', $volta );
+		}
+		Entrada::anular_chave( (int) $user->ID );
+		Entrada::iniciar_sessao( $user );
+		Db::log( 0, 'google_ligado', 'Utilizador #' . (int) $user->ID . ' aceitou o acesso com a conta Google.' );
+		self::back( 'Conta ligada ao Google. Já tem sessão iniciada no CONDU.', 'sucesso', condu_url() );
+	}
+
+	/** Liga a conta Google à conta da sessão, no perfil. */
+	private static function a_google_ligar(): void {
+		$u = wp_get_current_user();
+		if ( Google::excluido( $u ) ) {
+			self::back( Google::MSG_ADMIN, 'aviso' );
+		}
+		$c = Google::do_pedido();
+		if ( is_wp_error( $c ) ) {
+			self::back( $c->get_error_message(), 'erro' );
+		}
+		$r = Google::ligar( (int) $u->ID, $c );
+		if ( is_wp_error( $r ) ) {
+			self::back( $r->get_error_message(), 'erro' );
+		}
+		if ( true === $r ) {
+			Db::log( 0, 'google_ligado', 'Utilizador #' . (int) $u->ID . ' ligou a conta Google no perfil.' );
+		}
+		self::back( 'Conta Google ligada. Pode passar a entrar com o botão do Google.' );
+	}
+
+	/**
+	 * Desliga a conta Google. Recusa enquanto a pessoa não tiver escolhido uma
+	 * palavra-passe, para não ficar sem forma de entrar.
+	 */
+	private static function a_google_desligar(): void {
+		$uid = get_current_user_id();
+		if ( '' === Google::sub( $uid ) ) {
+			self::back( 'A conta não está ligada ao Google.', 'info' );
+		}
+		if ( ! Google::password_definida( $uid ) ) {
+			self::back( 'Defina primeiro uma palavra-passe, no cartão Palavra-passe. Sem ela, deixava de ter forma de entrar.', 'erro' );
+		}
+		Google::desligar( $uid );
+		Db::log( 0, 'google_desligado', 'Utilizador #' . $uid . ' desligou a conta Google no perfil.' );
+		self::back( 'Conta Google desligada. Passa a entrar com o email e a palavra-passe.' );
+	}
+
+	/**
+	 * Código de entrada enviado por email: só com o código certo a sessão fica
+	 * iniciada.
+	 */
+	private static function a_codigo_confirmar(): void {
+		$r = Entrada::confirmar_codigo( (string) preg_replace( '/\D/', '', self::str( 'codigo' ) ) );
+		if ( is_wp_error( $r ) ) {
+			if ( 'condu_codigo_fim' === $r->get_error_code() ) {
+				self::back( $r->get_error_message(), 'erro', condu_url() );
+			}
+			self::back( $r->get_error_message(), 'erro', Entrada::url_codigo(), 'codigo' );
+		}
+		list( $user, $lembrar, $destino ) = $r;
+		Entrada::iniciar_sessao( $user, $lembrar );
+		wp_safe_redirect( $destino );
+		exit;
+	}
+
+	private static function a_codigo_reenviar(): void {
+		$r = Entrada::reenviar_codigo();
+		if ( is_wp_error( $r ) ) {
+			if ( 'condu_codigo_fim' === $r->get_error_code() ) {
+				self::back( $r->get_error_message(), 'erro', condu_url() );
+			}
+			self::back( $r->get_error_message(), 'aviso', Entrada::url_codigo() );
+		}
+		self::back( 'Enviámos um código novo. O anterior deixou de valer.', 'info', Entrada::url_codigo() );
 	}
 
 	private static function a_empresa_subscrever(): void {
@@ -768,7 +1043,10 @@ class Actions {
 		if ( ! $u->exists() ) {
 			Access::deny();
 		}
-		if ( '' === $atual || ! wp_check_password( $atual, $u->user_pass, $u->ID ) ) {
+		// Contas criadas pelo Google ou por convite aceite com o Google: a pessoa
+		// nunca escolheu uma palavra-passe, por isso não há atual a confirmar.
+		$definida = Google::password_definida( (int) $u->ID );
+		if ( $definida && ( '' === $atual || ! wp_check_password( $atual, $u->user_pass, $u->ID ) ) ) {
 			self::back( 'A palavra-passe atual não está correta.', 'erro' );
 		}
 		if ( mb_strlen( $nova ) < 10 ) {
@@ -777,7 +1055,7 @@ class Actions {
 		if ( $nova !== $conf ) {
 			self::back( 'A confirmação não coincide com a nova palavra-passe.', 'erro' );
 		}
-		if ( $nova === $atual ) {
+		if ( $definida && $nova === $atual ) {
 			self::back( 'A nova palavra-passe é igual à atual.', 'aviso' );
 		}
 		// Mantém a opção "lembrar-me" da sessão atual, como faz o wp_update_user().
@@ -785,11 +1063,12 @@ class Actions {
 		$lembrar = $cookie && ( (int) $cookie['expiration'] - time() ) > (int) apply_filters( 'auth_cookie_expiration', 2 * DAY_IN_SECONDS, $u->ID, false );
 
 		wp_set_password( $nova, $u->ID );
+		Google::marcar_password( (int) $u->ID, true );
 		\WP_Session_Tokens::get_instance( $u->ID )->destroy_all();
 		wp_set_current_user( $u->ID );
 		wp_set_auth_cookie( $u->ID, $lembrar );
-		Db::log( 0, 'perfil_password', 'Palavra-passe alterada pelo próprio utilizador' );
-		self::back( 'Palavra-passe alterada. As outras sessões abertas foram terminadas.' );
+		Db::log( 0, 'perfil_password', $definida ? 'Palavra-passe alterada pelo próprio utilizador' : 'Palavra-passe definida pela primeira vez pelo próprio utilizador' );
+		self::back( $definida ? 'Palavra-passe alterada. As outras sessões abertas foram terminadas.' : 'Palavra-passe definida. Pode passar a entrar também com o email e a palavra-passe.' );
 	}
 
 	/* ---------------------------------------------------------------------

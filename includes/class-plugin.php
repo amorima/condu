@@ -35,6 +35,7 @@ final class Plugin {
 		Perfil::init();
 		Entrada::init();
 		Sitemap::init();
+		Google::init();
 
 		if ( is_admin() ) {
 			Admin::init();

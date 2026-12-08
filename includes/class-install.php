@@ -477,6 +477,7 @@ class Install {
 				expira_em datetime NOT NULL,
 				enviado_em datetime NOT NULL,
 				envios smallint(5) unsigned NOT NULL DEFAULT 1,
+				origem varchar(10) NOT NULL DEFAULT 'email',
 				PRIMARY KEY  (id),
 				UNIQUE KEY token_hash (token_hash),
 				UNIQUE KEY email (email),

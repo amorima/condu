@@ -20,6 +20,11 @@
  *   deixa de valer). A página de confirmação mostra os dados guardados (nome,
  *   NIF e responsável), para quem confirma reconhecer o registo. A tarefa
  *   diária apaga os expirados.
+ * - Registo com o Google (origem google): o email já vem confirmado pelo
+ *   Google, por isso não há email de confirmação. O pendente guarda o nome, o
+ *   email e o sub; o token fica só num cookie HttpOnly deste navegador, nunca
+ *   no endereço nem num email. A página do registo mostra logo o formulário
+ *   dos dados da empresa e a conta é criada ao enviá-lo (concluir_google()).
  *
  * @package Condu
  */
@@ -38,6 +43,15 @@ class Registos {
 
 	/** Validade do ecrã "Confirme o seu email", em segundos. */
 	private const VALIDADE_ECRA = 30 * MINUTE_IN_SECONDS;
+
+	/** Origens de um registo pendente. */
+	public const ORIGENS = array(
+		'email'  => 'Email',
+		'google' => 'Google',
+	);
+
+	/** Cookie com o token do registo com o Google. */
+	private const COOKIE_GOOGLE = 'condu_registo_google';
 
 	/* ------------------------------------------------------------------
 	 * Pedido de registo
@@ -75,6 +89,7 @@ class Registos {
 			'ip_hash'    => hash_hmac( 'sha256', Actions::ip(), wp_salt( 'auth' ) ),
 			'expira_em'  => self::expira(),
 			'enviado_em' => $agora,
+			'origem'     => 'email',
 		);
 		$antigo = Db::first( 'registos_pendentes', array( 'email' => $email ) );
 		if ( $antigo ) {
@@ -146,7 +161,7 @@ class Registos {
 	 * Registo pendente de uma chave ainda válida, ou null quando a chave expirou,
 	 * já foi usada, foi substituída ou não existe.
 	 */
-	public static function por_chave( string $chave ): ?object {
+	public static function por_chave( string $chave, string $origem = 'email' ): ?object {
 		global $wpdb;
 		$chave = (string) preg_replace( '/[^A-Za-z0-9]/', '', $chave );
 		if ( self::TAMANHO_CHAVE !== strlen( $chave ) ) {
@@ -154,7 +169,7 @@ class Registos {
 		}
 		$h = self::hash_token( $chave );
 		$t = condu_table( 'registos_pendentes' );
-		$p = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE token_hash = %s AND expira_em > %s LIMIT 1", $h, condu_now() ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$p = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE token_hash = %s AND expira_em > %s AND origem = %s LIMIT 1", $h, condu_now(), $origem ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		return $p && hash_equals( (string) $p->token_hash, $h ) ? $p : null;
 	}
 
@@ -172,6 +187,8 @@ class Registos {
 			'responsavel' => (string) ( $d['responsavel'] ?? '' ),
 			'plano'       => (string) ( $d['plano'] ?? 'mensal' ),
 			'email'       => (string) $p->email,
+			'google_sub'  => (string) ( $d['google_sub'] ?? '' ),
+			'origem'      => (string) ( $p->origem ?? 'email' ),
 		);
 	}
 
@@ -253,6 +270,9 @@ class Registos {
 		if ( ! $p ) {
 			return new \WP_Error( 'condu_chave', 'Este registo já não existe.' );
 		}
+		if ( self::e_google( $p ) ) {
+			return new \WP_Error( 'condu_google', self::MSG_GOOGLE_ADMIN );
+		}
 		if ( email_exists( (string) $p->email ) ) {
 			Db::delete( 'registos_pendentes', $id );
 			return new \WP_Error( 'condu_conta', 'Este email já tem conta no CONDU. O registo por confirmar foi apagado.' );
@@ -291,6 +311,9 @@ class Registos {
 		$p = Db::get( 'registos_pendentes', $id );
 		if ( ! $p ) {
 			return new \WP_Error( 'condu_chave', 'Este registo já não existe.' );
+		}
+		if ( self::e_google( $p ) ) {
+			return new \WP_Error( 'condu_google', self::MSG_GOOGLE_ADMIN );
 		}
 		return self::concluir( $p, wp_hash_password( wp_generate_password( 32, true, true ) ) );
 	}
@@ -347,6 +370,150 @@ class Registos {
 			return array( 'sucesso', 'Registo por confirmar apagado. A ligação enviada deixou de valer.' );
 		}
 		return array( 'erro', 'Operação desconhecida.' );
+	}
+
+	/* ------------------------------------------------------------------
+	 * Registo com o Google
+	 * ------------------------------------------------------------------ */
+
+	/** Os registos com o Google não têm email de confirmação nem se ativam no wp-admin. */
+	private const MSG_GOOGLE_ADMIN = 'Este registo foi começado com o Google e conclui-se no próprio registo, com os dados da empresa. Só pode ser apagado.';
+
+	/** Diz se o registo pendente foi começado com o Google. */
+	public static function e_google( object $p ): bool {
+		return 'google' === (string) ( $p->origem ?? 'email' );
+	}
+
+	/**
+	 * Guarda o pré-registo com o Google (RN01): nome, email confirmado pelo
+	 * Google e sub, sem criar conta. Substitui um pendente do mesmo email. Não
+	 * verifica se o email já tem conta: isso fica para a conclusão, que responde
+	 * como o registo normal.
+	 *
+	 * @param array $c Dados de Google::do_pedido().
+	 * @return string|\WP_Error Token, para o cookie deste navegador.
+	 */
+	public static function pedir_google( array $c ) {
+		$email  = (string) $c['email'];
+		$token  = self::novo_token();
+		$agora  = condu_now();
+		$campos = array(
+			'email'      => $email,
+			'token_hash' => self::hash_token( $token ),
+			'dados'      => (string) wp_json_encode(
+				array(
+					'nome'        => '',
+					'nif'         => '',
+					'telefone'    => '',
+					'responsavel' => (string) $c['nome'],
+					'plano'       => 'mensal',
+					'google_sub'  => (string) $c['sub'],
+				)
+			),
+			'ip_hash'    => hash_hmac( 'sha256', Actions::ip(), wp_salt( 'auth' ) ),
+			'expira_em'  => self::expira(),
+			'enviado_em' => $agora,
+			'origem'     => 'google',
+		);
+		$antigo = Db::first( 'registos_pendentes', array( 'email' => $email ) );
+		if ( $antigo ) {
+			$campos['envios'] = (int) $antigo->envios + 1;
+			$ok               = Db::update( 'registos_pendentes', (int) $antigo->id, $campos );
+		} else {
+			$campos['criado_em'] = $agora;
+			$campos['envios']    = 1;
+			$ok                  = (bool) Db::insert( 'registos_pendentes', $campos );
+		}
+		if ( ! $ok ) {
+			Db::last_error();
+			return new \WP_Error( 'condu', 'Não foi possível começar o registo. Tente de novo daqui a pouco.' );
+		}
+		return $token;
+	}
+
+	/**
+	 * Escreve o cookie com o token do registo com o Google (vazio para o apagar).
+	 * HttpOnly, só para este sítio, válido enquanto o pendente for.
+	 */
+	public static function cookie_google( string $token ): void {
+		if ( headers_sent() ) {
+			return;
+		}
+		setcookie(
+			self::COOKIE_GOOGLE,
+			$token,
+			array(
+				'expires'  => '' === $token ? time() - HOUR_IN_SECONDS : time() + self::VALIDADE,
+				'path'     => COOKIEPATH,
+				'domain'   => COOKIE_DOMAIN ? COOKIE_DOMAIN : '',
+				'secure'   => is_ssl(),
+				'httponly' => true,
+				'samesite' => 'Lax',
+			)
+		);
+	}
+
+	/** Registo com o Google em curso neste navegador (cookie), ainda válido, ou null. */
+	public static function google_do_pedido(): ?object {
+		$token = isset( $_COOKIE[ self::COOKIE_GOOGLE ] ) ? (string) wp_unslash( $_COOKIE[ self::COOKIE_GOOGLE ] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		return '' !== $token ? self::por_chave( $token, 'google' ) : null;
+	}
+
+	/**
+	 * Cria a conta a partir do pré-registo com o Google (RN01, RN02): apaga o
+	 * pendente de forma atómica (de dois envios simultâneos, só um cria a conta),
+	 * cria a empresa em experiência com uma palavra-passe aleatória, guarda a
+	 * morada e o email de contacto e liga o sub do Google.
+	 *
+	 * @param object $p Pendente de google_do_pedido().
+	 * @param array  $d Dados de Empresas::validar(), com morada e email_contacto.
+	 * @return int|\WP_Error Id da empresa. Códigos condu_conta (o email já tem
+	 *                       conta) e condu_chave (o pendente já foi usado).
+	 */
+	public static function concluir_google( object $p, array $d ) {
+		global $wpdb;
+		$g = self::dados( $p );
+		if ( email_exists( (string) $p->email ) ) {
+			self::apagar_google( $p );
+			return new \WP_Error( 'condu_conta', 'Já existe uma conta com este email.' );
+		}
+		$t = condu_table( 'registos_pendentes' );
+		$n = $wpdb->query( $wpdb->prepare( "DELETE FROM {$t} WHERE id = %d AND token_hash = %s AND origem = 'google'", (int) $p->id, (string) $p->token_hash ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( 1 !== (int) $n ) {
+			return new \WP_Error( 'condu_chave', 'O registo com o Google expirou ou já foi concluído. Comece de novo com o botão do Google.' );
+		}
+		$r = Empresas::criar( $d, wp_hash_password( wp_generate_password( 32, true, true ) ) );
+		if ( is_wp_error( $r ) ) {
+			Db::log( 0, 'registo_falhou', 'O registo de empresa com o Google não criou a conta.' );
+			return $r;
+		}
+		Db::update(
+			'empresas',
+			(int) $r,
+			array(
+				'morada' => (string) ( $d['morada'] ?? '' ),
+				'email'  => (string) ( $d['email_contacto'] ?? $p->email ),
+			)
+		);
+		$e = Db::get( 'empresas', (int) $r );
+		if ( $e && '' !== $g['google_sub'] ) {
+			Google::ligar(
+				(int) $e->owner_user_id,
+				array(
+					'sub'   => $g['google_sub'],
+					'email' => (string) $p->email,
+				)
+			);
+		}
+		Db::log( 0, 'registo_google', 'Empresa #' . (int) $r . ' criada com a conta Google.' );
+		return $r;
+	}
+
+	/** Apaga o pré-registo com o Google, só se ainda tiver o mesmo token. */
+	public static function apagar_google( object $p ): void {
+		global $wpdb;
+		$t = condu_table( 'registos_pendentes' );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$t} WHERE id = %d AND token_hash = %s", (int) $p->id, (string) $p->token_hash ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/** Apaga os registos com a ligação expirada. Corre na tarefa diária. */

@@ -2,6 +2,26 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.9.0] - 2026-12-08
+
+Entrada e registo com a conta Google e código por email na entrada com palavra-passe. A versão da base de dados passa a 7: ao atualizar, o plugin acrescenta a coluna da origem à tabela dos registos de empresa por confirmar. Não se perdem dados.
+
+- **Entrada com o Google.** Com o Client ID do Google preenchido em CONDU › Definições, a página de entrada mostra o botão do Google por baixo do formulário. Sem Client ID, os botões não aparecem e tudo funciona como antes.
+  - Entra quem já tem conta no CONDU com o email da conta Google. A primeira entrada liga as duas contas; daí em diante, a ligação vale mesmo que o email da conta Google mude.
+  - Este caminho nunca cria contas. Sem conta com esse email, a página explica que é preciso registar a empresa ou pedir o acesso à empresa que administra o condomínio.
+  - As contas de administração do sítio não entram pelo Google: continuam com a palavra-passe e com a verificação do wp-admin.
+  - A entrada com o Google não pede o código por email.
+- **Registo de empresa com o Google.** Na página de registo, **Registar com Google** confirma logo o email e mostra o formulário dos dados da empresa (nome, NIF, morada, email de contacto, telefone e plano), com o nome e o email do Google preenchidos. A conta é criada ao enviar esse formulário, em experiência, como no registo normal, e já com sessão iniciada. Quem desistir antes não fica com conta; o registo começado é apagado ao fim de 24 horas ou com «Cancelar o registo com o Google». Em CONDU › Empresas, estes registos aparecem com a origem Google e só se podem apagar.
+- **Convite com o Google.** Na página para definir a palavra-passe aberta pelo convite, há **Continuar com o Google**. Só é aceite a conta Google com o email do convite; nesse caso, a conta fica ligada e a sessão iniciada sem palavra-passe.
+- **Conta Google no perfil.** Em Definições (empresa) e em Perfil (condómino), um cartão mostra se a conta está ligada ao Google e permite ligar ou desligar. Quem nunca escolheu uma palavra-passe (conta criada com o Google ou convite aceite com o Google) define uma sem a atual e só depois pode desligar o Google.
+- **Código por email.** As empresas (titulares e funcionários) e os condóminos que entram com a palavra-passe confirmam a entrada com um código de 6 algarismos enviado por email.
+  - O código vale 10 minutos e admite 5 tentativas no total; depois, é preciso entrar de novo. Pode pedir-se outro código 60 segundos depois do anterior. Do código só fica guardado o hash.
+  - O email diz a validade e avisa para mudar a palavra-passe se não foi a pessoa a tentar entrar.
+  - A opção liga-se e desliga-se em CONDU › Definições, na secção Entrada, e vem ligada. **Depende do envio de email**: se o servidor não enviar correio, ninguém consegue entrar com a palavra-passe (a entrada com o Google continua a funcionar).
+  - Não mudam: os administradores do sítio, o XML-RPC, a REST API e as palavras-passe de aplicação (usadas, por exemplo, pelo MCP). As janelas de entrada por AJAX do tema recusam estas contas e mandam usar a página de entrada do CONDU.
+- **Registo de auditoria.** Ficam registadas as entradas com o Google, os registos de empresa com o Google, as ligações e desligações da conta Google, os códigos errados e os códigos esgotados.
+- **Privacidade.** Quem usa a entrada, o registo ou o convite com o Google passa a partilhar dados com o Google: o Google fica a saber que a pessoa usa o CONDU e envia ao CONDU o nome, o email e o identificador da conta Google. A biblioteca do Google só é carregada nas páginas de entrada, registo, convite e perfil, e só quando há Client ID. As páginas das políticas não foram alteradas.
+
 ## [0.8.1] - 2026-12-08
 
 Regresso ao site a partir das páginas do CONDU. Não há alterações à base de dados.

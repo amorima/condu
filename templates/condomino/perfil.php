@@ -32,6 +32,7 @@ foreach ( $registos as $r ) {
 	?>
 	<div>
 		<?php echo condu_template( 'partials/perfil-password' ); // phpcs:ignore ?>
+		<?php echo condu_template( 'partials/perfil-google' ); // phpcs:ignore ?>
 
 		<div class="condu-card">
 			<h2 class="condu-h5"><?php echo condu_icon( 'email', 20 ); // phpcs:ignore ?>Como recebe as comunicações</h2>

@@ -2,6 +2,8 @@
 /**
  * Definição da palavra-passe com a ligação do email de recuperação ou do
  * convite do condómino. A chave é validada antes de mostrar o formulário.
+ * Com o Google ativo, também se pode continuar com a conta Google do mesmo
+ * email, sem palavra-passe (ação google_convite).
  *
  * @package Condu
  */
@@ -33,6 +35,11 @@ $min                   = \Condu\Entrada::MIN_PASSWORD;
 			?>
 			<div class="condu-actions"><?php echo condu_button( 'Guardar palavra-passe', 'primario', array( 'icon' => 'cadeado', 'class' => 'condu-btn--bloco' ) ); // phpcs:ignore ?></div>
 		<?php echo condu_form_close(); // phpcs:ignore ?>
+		<?php if ( \Condu\Google::ativo() && ! \Condu\Google::excluido( $user ) ) : ?>
+			<p class="condu-auth__ou"><span>ou</span></p>
+			<?php echo \Condu\Google::botao( 'google_convite', array( 'conta' => $login, '_chave' => $chave ), 'continue_with' ); // phpcs:ignore ?>
+			<p class="condu-small condu-muted"><?php echo esc_html( 'Só com a conta Google do email ' . $user->user_email . '. Assim não precisa de palavra-passe.' ); ?></p>
+		<?php endif; ?>
 		<p class="condu-small"><a href="<?php echo esc_url( condu_url() ); ?>">Voltar à entrada</a></p>
 	<?php endif; ?>
 </div>

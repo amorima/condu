@@ -356,6 +356,8 @@ class Condominios {
 		if ( is_wp_error( $user_id ) ) {
 			return 0;
 		}
+		// A palavra-passe aleatória não é da pessoa: define-a com o convite.
+		Google::marcar_password( (int) $user_id, false );
 		if ( $convidar ) {
 			Emails::convite( (int) $user_id );
 		}

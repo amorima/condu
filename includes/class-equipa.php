@@ -392,6 +392,8 @@ class Equipa {
 				return new \WP_Error( 'condu', 'Não foi possível criar a conta do funcionário. Tente de novo.' );
 			}
 			$user_id = (int) $user_id;
+			// A palavra-passe aleatória não é da pessoa: define-a com o convite.
+			Google::marcar_password( $user_id, false );
 			$novo    = true;
 		}
 		$id = Db::insert(

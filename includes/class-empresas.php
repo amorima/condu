@@ -107,6 +107,9 @@ class Empresas {
 		}
 		$wpdb->update( $wpdb->users, array( 'user_pass' => $pass_hash ), array( 'ID' => (int) $user_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		clean_user_cache( (int) $user_id );
+		// Até a pessoa a escolher (confirmação do email, ligação ou perfil), a
+		// conta conta como sem palavra-passe própria.
+		Google::marcar_password( (int) $user_id, false );
 
 		$s  = condu_settings();
 		$id = Db::insert(

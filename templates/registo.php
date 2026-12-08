@@ -24,6 +24,12 @@ $rotulo_term = 'Aceito os ' . $lig_termos . ' e a ' . $lig_priv;
 <div class="condu-card condu-auth condu-auth__card">
 	<h1 class="condu-h3">Criar conta de empresa</h1>
 	<p class="condu-muted"><?php echo esc_html( sprintf( '%d dias de experiência, sem cartão. Depois, paga só pelas frações ativas, a partir de %s por mês.', (int) $s['experiencia_dias'], condu_money( $s['minimo_mensal'] ) ) ); ?></p>
+	<?php if ( \Condu\Google::ativo() ) : ?>
+		<?php // Registo com o Google (RN01): o email vem confirmado pelo Google; os dados da empresa pedem-se a seguir. ?>
+		<?php echo \Condu\Google::botao( 'google_registo', array(), 'signup_with' ); // phpcs:ignore ?>
+		<p class="condu-small condu-muted">Com a conta Google, o email fica logo confirmado e não precisa de palavra-passe. A seguir pedimos os dados da empresa.</p>
+		<p class="condu-auth__ou"><span>ou preencha o registo</span></p>
+	<?php endif; ?>
 	<?php echo condu_form_open( 'registo_empresa' ); // phpcs:ignore ?>
 		<?php
 		echo condu_field( array( 'name' => 'nome', 'label' => 'Nome da empresa', 'required' => true, 'attrs' => array( 'autocomplete' => 'organization' ) ) ); // phpcs:ignore

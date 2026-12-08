@@ -143,8 +143,11 @@ class Frontend {
 			nocache_headers();
 			// As chaves da definição da palavra-passe e da confirmação do registo
 			// vão no endereço: não podem seguir no Referer para outros sítios.
-			if ( isset( $_GET['vista'] ) && in_array( sanitize_key( $_GET['vista'] ), array( 'definir-palavra-passe', 'confirmar-registo' ), true ) && ! headers_sent() ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-				header( 'Referrer-Policy: no-referrer' );
+			$vista = isset( $_GET['vista'] ) ? sanitize_key( $_GET['vista'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			if ( in_array( $vista, array( 'definir-palavra-passe', 'confirmar-registo' ), true ) && ! headers_sent() ) {
+				// Com o botão do Google, o Google precisa de saber a origem da página:
+				// strict-origin envia só a origem, sem o caminho nem a chave.
+				header( 'Referrer-Policy: ' . ( 'definir-palavra-passe' === $vista && Google::ativo() ? 'strict-origin' : 'no-referrer' ) );
 			}
 		}
 	}
@@ -461,6 +464,12 @@ class Frontend {
 					. condu_button( 'Entrar', 'fantasma', array( 'href' => condu_url() ) ),
 				'mensagens'
 			);
+		}
+		// Registo começado com o Google neste navegador: formulário dos dados da
+		// empresa, sem email de confirmação (RN01).
+		$google = Registos::google_do_pedido();
+		if ( $google ) {
+			return self::publico( '<div class="condu--auth">' . condu_template( 'registo-google', array( 'p' => $google ) ) . '</div>', 'registo' );
 		}
 		return self::publico( '<div class="condu--auth">' . condu_flash() . condu_template( 'registo' ) . '</div>', 'registo' );
 	}

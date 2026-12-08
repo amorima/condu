@@ -44,6 +44,10 @@ function condu_settings(): array {
 		'carregar_fontes'      => 1,
 		'pagina_area'          => 0,
 		'pagina_termos'        => 0,
+		// Entrada com a conta Google: sem Client ID, os botões não aparecem.
+		'google_client_id'     => '',
+		// Código de 6 algarismos por email na entrada com palavra-passe.
+		'codigo_email'         => 1,
 	);
 	$saved = get_option( 'condu_settings', array() );
 	return wp_parse_args( is_array( $saved ) ? $saved : array(), $defaults );
