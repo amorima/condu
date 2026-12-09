@@ -2,6 +2,13 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.9.3] - 2026-12-09
+
+Correção da entrada com email e palavra-passe. Não há alterações à base de dados.
+
+- Com o Cloudflare Turnstile ativo no WordPress, a entrada pelo formulário do CONDU falhava sempre com «Email ou palavra-passe incorretos», mesmo com a palavra-passe certa. O formulário não mostrava o desafio do Turnstile e o plugin recusava a entrada. O formulário do CONDU passa a mostrar os campos que os plugins de segurança juntam à página de entrada do WordPress.
+- Quando um plugin de segurança recusa a entrada (verificação anti-robô, bloqueio por tentativas), a mensagem passa a dizer o motivo. «Email ou palavra-passe incorretos» fica só para credenciais erradas.
+
 ## [0.9.2] - 2026-12-08
 
 Nova posição da ligação «Voltar ao site». Não há alterações à base de dados.

@@ -135,13 +135,39 @@ class Entrada {
 	 * Gancho wp_login_failed: credenciais erradas no formulário do CONDU.
 	 *
 	 * @param string $username Identificador escrito.
-	 * @param mixed  $error    WP_Error do WordPress (não é mostrado).
+	 * @param mixed  $error    WP_Error do WordPress (só se mostra quando a recusa vem de um plugin).
 	 */
 	public static function login_falhou( $username, $error = null ): void {
-		unset( $error );
-		if ( self::pedido_do_condu() ) {
-			self::voltar( '' === trim( (string) $username ) ? 'log' : 'pwd' );
+		if ( ! self::pedido_do_condu() ) {
+			return;
 		}
+		$recusa = self::recusa_de_plugin( $error );
+		if ( '' !== $recusa ) {
+			Actions::back( $recusa, 'erro', self::destino_seguro( self::destino_enviado() ) );
+		}
+		self::voltar( '' === trim( (string) $username ) ? 'log' : 'pwd' );
+	}
+
+	/**
+	 * Mensagem de um plugin que recusou a entrada por outra razão que não as
+	 * credenciais (verificação anti-robô, bloqueio por tentativas), ou vazio
+	 * quando o erro é do email ou da palavra-passe. Assim a pessoa não fica a
+	 * pensar que errou a palavra-passe.
+	 *
+	 * @param mixed $error WP_Error do wp_login_failed.
+	 */
+	private static function recusa_de_plugin( $error ): string {
+		if ( ! is_wp_error( $error ) ) {
+			return '';
+		}
+		$credenciais = array( 'invalid_username', 'invalid_email', 'incorrect_password', 'authentication_failed', 'empty_username', 'empty_password' );
+		if ( ! array_diff( $error->get_error_codes(), $credenciais ) ) {
+			return '';
+		}
+		$msg = trim( html_entity_decode( wp_strip_all_tags( $error->get_error_message() ), ENT_QUOTES, 'UTF-8' ) );
+		$msg = (string) preg_replace( '/^(erro|error)\s*:\s*/iu', '', $msg );
+		$msg = '' !== $msg ? $msg : 'Tente de novo.';
+		return 'A entrada não foi confirmada. ' . $msg;
 	}
 
 	/**

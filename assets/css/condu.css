@@ -716,6 +716,9 @@
  * se lhe limita a largura, ou o lado direito do botão fica cortado.
  */
 .condu .condu-google { display: block; min-height: 44px; width: 100%; max-width: 400px; margin-inline: auto; color-scheme: light; }
+/* Campos de plugins de segurança no formulário de entrada (Cloudflare Turnstile, por exemplo). */
+.condu .condu-auth__extra { display: grid; justify-items: start; gap: var(--condu-spacing-xs); max-width: 100%; overflow-x: auto; }
+.condu .condu-auth__extra br { display: none; }
 .condu .condu-auth__ligacoes { display: flex; flex-wrap: wrap; gap: var(--condu-spacing-xs) var(--condu-spacing-md); margin: 0; }
 /* Campo armadilha do registo: fora do ecrã para pessoas e leitores de ecrã, visível para robôs. */
 .condu .condu-hp { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }

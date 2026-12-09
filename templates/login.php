@@ -6,6 +6,8 @@
  * O formulário envia para o wp-login.php, que inicia a sessão. O campo oculto
  * condu_login faz com que, numa falha, a pessoa volte aqui com o aviso e o
  * identificador preenchido (ver Condu\Entrada), sem ver o ecrã do WordPress.
+ * O gancho login_form mostra os campos que os plugins de segurança juntam ao
+ * formulário do WordPress (Cloudflare Turnstile, por exemplo).
  *
  * @package Condu
  */
@@ -32,6 +34,16 @@ condu_form_escopo( $chave );
 		echo condu_field( array( 'name' => 'pwd', 'label' => 'Palavra-passe', 'type' => 'password', 'required' => true, 'attrs' => array( 'autocomplete' => 'current-password' ) ) ); // phpcs:ignore
 		echo condu_field( array( 'name' => 'rememberme', 'label' => 'Manter sessão iniciada', 'type' => 'checkbox' ) ); // phpcs:ignore
 		?>
+		<?php
+		// Campos dos plugins de segurança do formulário do WordPress (por
+		// exemplo, o Cloudflare Turnstile), que recusam a entrada sem eles.
+		ob_start();
+		do_action( 'login_form' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+		$extra = trim( (string) ob_get_clean() );
+		?>
+		<?php if ( '' !== $extra ) : ?>
+			<div class="condu-auth__extra"><?php echo $extra; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></div>
+		<?php endif; ?>
 		<div class="condu-actions"><?php echo condu_button( 'Entrar', 'primario', array( 'icon' => 'seta', 'icon_fim' => true, 'class' => 'condu-btn--bloco' ) ); // phpcs:ignore ?></div>
 		<?php if ( \Condu\Entrada::codigo_ativo() ) : ?>
 			<p class="condu-small condu-muted">As contas de empresa e de condómino confirmam a entrada com um código enviado por email.</p>

@@ -327,6 +327,8 @@ As contas de administração do sítio não entram pelo Google nem recebem o có
 
 O site está atrás da VPN da faculdade, mas isso não impede a entrada com o Google: o Google nunca contacta o servidor. É o navegador que recebe a confirmação do Google e o servidor que a valida, pedindo as chaves públicas ao Google.
 
+**Plugins de segurança na entrada.** O formulário de entrada do CONDU envia para a página de entrada do WordPress (no servidor, `/entrar/`) e mostra os campos que os plugins de segurança lá põem, como o desafio do Cloudflare Turnstile. Se um desses plugins recusar a entrada, a mensagem diz o motivo em vez de «Email ou palavra-passe incorretos».
+
 **O código por email depende do envio de email.** Se o servidor não enviar correio, nenhuma empresa nem nenhum condómino consegue entrar com a palavra-passe. Nesse caso, desligue o código em CONDU › Definições › Entrada até o correio funcionar.
 
 ## Pagamentos de teste com o Stripe
