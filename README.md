@@ -424,7 +424,6 @@ Para criar o ZIP no computador, sem passar pelo GitHub: `ferramentas/empacotar.s
 ## Limitações conhecidas
 
 - **Subscrição**: a subscrição de uma empresa passa-a a ativa sem cobrar nada. É uma simplificação do protótipo.
-- **Divergência com o relatório**: o relatório do grupo prevê WooCommerce para as subscrições e Dokan para os painéis das empresas. O código não usa nenhum dos dois. Falta o grupo decidir.
 - **Limites do servidor da faculdade**: o envio de ficheiros está limitado a 2 MB e a memória a 128 MB fora do wp-admin. A correção destes limites depende do administrador do servidor.
 - **Email**: os convites, a recuperação da palavra-passe, o código de entrada e as convocatórias dependem do `mail()` do servidor, porque o Easy WP SMTP está inativo. As ligações de convite e de recuperação expiram ao fim de 24 horas.
 - **Mapa do site**: os mapas do Rank Math (`sitemap_index.xml` e os outros) dão erro 500 no servidor da faculdade. O módulo de mapa do site do Rank Math fica desligado e usa-se o `wp-sitemap.xml` do WordPress, que o CONDU limpa: sem o mapa de autores e sem as páginas, tipos de conteúdo e categorias que o Rank Math marca para não indexar.
