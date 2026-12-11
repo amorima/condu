@@ -2,6 +2,12 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.10.1] - 2026-12-11
+
+Correção do Turnstile na página de entrada. Não há alterações à base de dados.
+
+- Na 0.10.0, o desafio do Cloudflare Turnstile passou a ocupar a largura do formulário, mas acima de 380 px a Cloudflare corta a borda direita do widget, que parecia sair do formulário. Fica agora com a largura do formulário até 380 px.
+
 ## [0.10.0] - 2026-12-11
 
 Verificação em dois passos com uma app de autenticação, ligada ao Wordfence, e o desafio do Turnstile na largura do formulário de entrada. Não há alterações à base de dados.
