@@ -54,18 +54,20 @@ includes/
   class-sitemap.php       Limpeza do mapa do site do WordPress (wp-sitemap.xml) segundo as indicações do Rank Math
   class-google.php        Entrada e registo com o Google: validação do ID token, ligação da conta (meta condu_google_sub)
   class-dois-passos.php   Verificação em dois passos com app de autenticação, guardada e validada pelo Wordfence
+  class-app.php           App (PWA): manifesto, service worker e página sem ligação, servidos por ?condu_pwa=
   class-admin.php         Páginas do wp-admin
 templates/
   login.php, registo.php, registo-google.php, codigo.php, simulador.php
   empresa/                layout, painel, condominio, conta, definicoes, equipa, mensagens, ocorrencia, tab-*
   condomino/              layout, painel, quotas, ocorrencias, documentos, assembleias, mural, mensagens, reservas, perfil
   admin/                  layout, painel, empresa, registos, definicoes (painel da plataforma)
-  partials/               marca, email, mural, mensagens, ocorrencia, declaracao, convocatorias-papel, form-ocorrencia, cartoes-ocorrencia, perfil-dados, perfil-password, perfil-google, perfil-dois-passos, dois-passos-opcao, google-botao, equipa-form
+  partials/               marca, email, mural, mensagens, ocorrencia, declaracao, convocatorias-papel, form-ocorrencia, cartoes-ocorrencia, perfil-dados, perfil-password, perfil-google, perfil-dois-passos, dois-passos-opcao, app-instalar, google-botao, equipa-form
 assets/css/               condu.css (design system), admin.css, fontes.css
 assets/js/condu.js        Confirmações, autosubmit, simulador. Sem dependências
 ferramentas/empacotar.sh  Cria o ZIP do plugin com a pasta condu/ (fora do ZIP)
 .github/workflows/        pacote.yml: condu.zip em Releases a cada tag (fora do ZIP)
 assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas)
+assets/img/               Ícones da app (192, 512, maskable 512, apple-touch-icon 180), gerados a partir do logótipo
 ```
 
 ## Arquitetura e convenções
@@ -116,6 +118,12 @@ assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas
   - **Registo**: `partials/dois-passos-opcao` (campo `dois_passos`) na confirmação do registo, no registo com o Google e na definição da palavra-passe; `Actions::depois_do_registo()` leva ao perfil com o código QR à vista.
   - **Obrigatória**: com o papel em «Required» no Wordfence, não se desativa; no período de adaptação, `Dois_Passos::aviso()` mostra no topo da área a data limite. Depois dela, o Wordfence recusa a entrada (`wfls_additionalauth_blocked`, traduzido em `Entrada::recusa_de_plugin()`).
   - Os papéis `condu_empresa` e `condu_condomino` têm de estar aceites em Wordfence › Login Security › Settings › 2FA Roles.
+- **App (PWA)** (`Condu\App`, desde a 0.12.0): sem plugin de PWA, porque o WordPress não escreve ficheiros no servidor e o domínio é partilhado com outros grupos.
+  - `App::servir()` (gancho `parse_request`) responde a `home_url( '/?condu_pwa=manifest|sw|offline' )`. O service worker sai com `Service-Worker-Allowed` e âmbito `App::ambito()` (a pasta do sítio), sem cache HTTP.
+  - `App::cabecalho()` (`wp_head`, só em `Frontend::e_pagina_app()`) põe o manifesto, as etiquetas da Apple e `<meta name="condu-sw">`, que o `condu.js` usa para registar o service worker.
+  - Cache: nome `condu-<md5 do home_url>-<CONDU_VERSION>`; guarda só a página sem ligação e os recursos em `CONDU_URL/assets/` (primeiro da cache). As navegações vêm sempre da rede e, sem ligação, devolvem a página sem ligação. **Nunca guardes HTML da área na cache**: a Cache Storage é da origem inteira, partilhada pelos sítios dos outros grupos.
+  - Definição `app` (CONDU › Definições › Entrada). Desligada, o manifesto dá 404 e o `?condu_pwa=sw` serve um service worker que apaga as caches com o prefixo e se anula.
+  - Cartão `partials/app-instalar` (Definições da empresa e da plataforma, Perfil do condómino): o `condu.js` mostra-o fora da app instalada, com o botão de `beforeinstallprompt` ou as instruções do Safari.
 - **Listas e consultas**: para não fazer uma consulta por linha, usa `Quotas::pagos()`, `Quotas::recibos()`, `Condominios::condominos_atuais()`, os contadores agregados (`Condominios::contar_fracoes`, `Ocorrencias::contar_por_condominio`, `Quotas::dividas_por_condominio`) e `Db::por_blocos()` para percorrer muitas linhas. `Db::count()` faz `SELECT COUNT(*)`.
 - **Recibos**: `Quotas::confirmar_pagamento()` usa um UPDATE condicional e só a primeira confirmação chama `Documentos::emitir_recibo()`, que numera por condomínio e arquiva um HTML na pasta privada. `Quotas::anular_pagamento()` só serve para pagamentos manuais.
 - **Estados da empresa**: `experiencia` (30 dias, sem cartão), `ativa`, `consulta` (só leitura, depois da experiência), `cancelada`. Só `experiencia` e `ativa` podem escrever.
@@ -367,6 +375,13 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
    - desativa e volta a ativar a verificação: o navegador lembrado volta a pedir o código.
 
 16. Desde a 0.11.2: entra pelo formulário do CONDU com uma conta de administração com a verificação ativa, num navegador não lembrado: tem de aparecer o ecrã do código da app e, com o código certo, o painel da plataforma.
+
+17. Desde a 0.12.0:
+   - no Chrome do Android, abre a área e as Definições: o cartão «App CONDU» tem «Instalar a app»; instala e confirma que abre na área, sem a barra do browser, com o ícone do CONDU;
+   - no iPhone, o cartão mostra as instruções do Safari; adiciona ao ecrã principal e confirma o ícone;
+   - com a app aberta, liga o modo de avião e muda de página: aparece «Sem ligação à internet»;
+   - em Chrome › DevTools › Application › Cache Storage, só há o CSS, o JS, as fontes e a página sem ligação;
+   - desliga «App (PWA)» em CONDU › Definições e visita a área duas vezes: o service worker e a cache desaparecem.
 
 Não existe ambiente local configurado. Se for preciso, propõe um (por exemplo, wp-env ou LocalWP) **instalado numa subpasta**, para reproduzir o problema dos URLs.
 

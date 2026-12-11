@@ -6,7 +6,7 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
-- Versão 0.11.2 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
+- Versão 0.12.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -352,6 +352,17 @@ O site está atrás da VPN da faculdade, mas isso não impede a entrada com o Go
 
 **O código por email depende do envio de email.** Se o servidor não enviar correio, nenhuma empresa nem nenhum condómino consegue entrar com a palavra-passe. Nesse caso, desligue o código em CONDU › Definições › Entrada até o correio funcionar.
 
+### 17. App no telemóvel e no computador
+
+O CONDU instala-se como app (PWA): abre a área CONDU com o ícone próprio e sem a barra do browser. Não é preciso nenhum plugin de PWA.
+
+- **Android, Chrome e Edge no computador**: o cartão «App CONDU», nas Definições (empresa e plataforma) e no Perfil (condómino), tem o botão «Instalar a app». O browser também oferece a instalação no menu ou na barra de endereço.
+- **iPhone e iPad**: no Safari, Partilhar › Adicionar ao ecrã principal. O cartão mostra estas instruções.
+- **Sem ligação**: a app mostra uma página a dizer que é preciso internet. Os dados do condomínio nunca ficam guardados no aparelho. A cache guarda só o CSS, o JavaScript e as fontes, e renova-se em cada versão do plugin.
+- **Desligar**: em CONDU › Definições › Entrada, a opção «App (PWA)». Desligada, a app deixa de se poder instalar, e os browsers onde já estava instalada apagam a cache na visita seguinte.
+
+O domínio `trabalhos.esmad.ipp.pt` é partilhado com os sítios de outros grupos. Por isso, a app fica limitada à pasta do sítio do grupo e não guarda páginas com dados.
+
 ## Pagamentos de teste com o Stripe
 
 O plugin fala diretamente com a API do Stripe e não usa o WooCommerce. As contas ligadas criam-se com a API de contas nova (`/v2/core/accounts`, `Stripe-Version: 2026-11-18.endive`), porque o Stripe deixou de aceitar a antiga; o Checkout e a verificação dos pagamentos usam a API habitual (`Stripe-Version: 2024-06-20`). Por omissão está em modo de teste.
@@ -415,9 +426,10 @@ includes/            Uma classe por área (Condu\Quotas -> class-quotas.php)
   class-sitemap.php  Limpeza do mapa do site do WordPress (wp-sitemap.xml)
   class-google.php   Entrada e registo com o Google (validação do ID token)
   class-dois-passos.php  Verificação em dois passos com a app (Wordfence)
+  class-app.php      App (PWA): manifesto, service worker e página sem ligação
   functions.php      Auxiliares condu_* e componentes do design system
 templates/           Ecrãs da empresa, do condómino e partes comuns
-assets/              CSS do design system, JS sem dependências, fontes locais
+assets/              CSS do design system, JS sem dependências, fontes locais e ícones da app
 ```
 
 Algumas convenções:

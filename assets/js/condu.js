@@ -1003,3 +1003,61 @@
 		}
 	} );
 }() );
+
+/*
+ * Webapp (Condu\App): regista o service worker e mostra o cartão «App CONDU»
+ * com o botão de instalação (Chrome e Edge) ou as instruções (Safari no iOS).
+ */
+( function () {
+	var meta = document.querySelector( 'meta[name="condu-sw"]' );
+	if ( meta && 'serviceWorker' in navigator && window.isSecureContext ) {
+		window.addEventListener( 'load', function () {
+			navigator.serviceWorker.register( meta.content, { scope: meta.getAttribute( 'data-ambito' ) } ).catch( function () {} );
+		} );
+	}
+
+	var cartao = document.querySelector( '[data-condu-app]' );
+	if ( ! cartao ) {
+		return;
+	}
+	var instalada = ( window.matchMedia && window.matchMedia( '(display-mode: standalone)' ).matches ) || true === window.navigator.standalone;
+	if ( instalada ) {
+		return;
+	}
+	var botao = cartao.querySelector( '[data-condu-app-instalar]' );
+	var ios = cartao.querySelector( '[data-condu-app-ios]' );
+	var outros = cartao.querySelector( '[data-condu-app-outros]' );
+	var eIos = /iphone|ipad|ipod/i.test( navigator.userAgent ) || ( 'MacIntel' === navigator.platform && navigator.maxTouchPoints > 1 );
+	var pedido = null;
+
+	cartao.hidden = false;
+	if ( eIos ) {
+		ios.hidden = false;
+	} else {
+		outros.hidden = false;
+	}
+
+	// O Chrome e o Edge deixam instalar com um botão próprio.
+	window.addEventListener( 'beforeinstallprompt', function ( e ) {
+		e.preventDefault();
+		pedido = e;
+		botao.hidden = false;
+		outros.hidden = true;
+	} );
+	botao.querySelector( 'button' ).addEventListener( 'click', function () {
+		if ( ! pedido ) {
+			return;
+		}
+		pedido.prompt();
+		pedido.userChoice.then( function ( r ) {
+			if ( r && 'accepted' === r.outcome ) {
+				cartao.hidden = true;
+			}
+			pedido = null;
+			botao.hidden = true;
+		} );
+	} );
+	window.addEventListener( 'appinstalled', function () {
+		cartao.hidden = true;
+	} );
+}() );

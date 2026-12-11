@@ -48,6 +48,8 @@ function condu_settings(): array {
 		'google_client_id'     => '',
 		// Código de 6 algarismos por email na entrada com palavra-passe.
 		'codigo_email'         => 1,
+		// Webapp (PWA): manifesto e service worker nas páginas do CONDU.
+		'app'                  => 1,
 	);
 	$saved = get_option( 'condu_settings', array() );
 	return wp_parse_args( is_array( $saved ) ? $saved : array(), $defaults );
