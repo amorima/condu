@@ -58,6 +58,7 @@ $conta   = $p && email_exists( (string) $p->email );
 				echo '<input type="text" class="condu-sr" name="conta_visivel" value="' . esc_attr( $d['email'] ) . '" autocomplete="username" readonly tabindex="-1" aria-hidden="true">';
 				echo condu_field( array( 'name' => 'password', 'label' => 'Palavra-passe', 'type' => 'password', 'required' => true, 'help' => sprintf( 'Pelo menos %d caracteres.', $min ), 'attrs' => array( 'minlength' => $min, 'autocomplete' => 'new-password' ) ) ); // phpcs:ignore
 				echo condu_field( array( 'name' => 'password_confirmar', 'label' => 'Confirme a palavra-passe', 'type' => 'password', 'required' => true, 'attrs' => array( 'minlength' => $min, 'autocomplete' => 'new-password' ) ) ); // phpcs:ignore
+				echo condu_template( 'partials/dois-passos-opcao', array( 'papel' => 'condu_empresa' ) ); // phpcs:ignore
 				?>
 				<div class="condu-actions"><?php echo condu_button( 'Confirmar e criar conta', 'primario', array( 'icon' => 'visto', 'class' => 'condu-btn--bloco' ) ); // phpcs:ignore ?></div>
 			<?php echo condu_form_close(); // phpcs:ignore ?>

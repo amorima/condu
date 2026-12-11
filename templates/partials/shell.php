@@ -47,6 +47,7 @@ $cls      = 'condu condu-shell' . ( $com_nav ? ' condu-shell--com-nav' : ' condu
 		<?php endif; ?>
 		<main class="condu-conteudo" id="condu-conteudo" tabindex="-1">
 			<div class="condu-conteudo__inner">
+				<?php echo in_array( $perfil, array( 'empresa', 'condomino' ), true ) ? \Condu\Dois_Passos::aviso() : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<?php echo $conteudo; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 			</div>
 		</main>

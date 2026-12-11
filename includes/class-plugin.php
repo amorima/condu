@@ -36,6 +36,7 @@ final class Plugin {
 		Entrada::init();
 		Sitemap::init();
 		Google::init();
+		Dois_Passos::init();
 
 		if ( is_admin() ) {
 			Admin::init();

@@ -40,13 +40,15 @@ condu_form_escopo( $chave );
 		ob_start();
 		do_action( 'login_form' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 		$extra = trim( (string) ob_get_clean() );
+		// O Turnstile ocupa a largura do formulário (o tamanho normal fixa 300 px).
+		$extra = str_replace( 'data-size="normal"', 'data-size="flexible"', $extra );
 		?>
 		<?php if ( '' !== $extra ) : ?>
 			<div class="condu-auth__extra"><?php echo $extra; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></div>
 		<?php endif; ?>
 		<div class="condu-actions"><?php echo condu_button( 'Entrar', 'primario', array( 'icon' => 'seta', 'icon_fim' => true, 'class' => 'condu-btn--bloco' ) ); // phpcs:ignore ?></div>
 		<?php if ( \Condu\Entrada::codigo_ativo() ) : ?>
-			<p class="condu-small condu-muted">As contas de empresa e de condómino confirmam a entrada com um código enviado por email.</p>
+			<p class="condu-small condu-muted">As contas de empresa e de condómino confirmam a entrada com um código enviado por email, ou com o código da app de autenticação, se tiverem a verificação em dois passos ativa.</p>
 		<?php endif; ?>
 	<?php echo condu_form_close(); // phpcs:ignore ?>
 	<?php if ( \Condu\Google::ativo() ) : ?>

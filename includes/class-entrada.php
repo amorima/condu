@@ -14,6 +14,10 @@
  * código (ficam com a verificação do wp-admin) e a entrada com o Google não o
  * pede.
  *
+ * Com a verificação em dois passos do Wordfence ativa (Condu\Dois_Passos), o
+ * código da app de autenticação substitui o do email e é pedido também na
+ * entrada com o Google e depois das ligações do email (entrar()).
+ *
  * @package Condu
  */
 
@@ -163,6 +167,17 @@ class Entrada {
 		$credenciais = array( 'invalid_username', 'invalid_email', 'incorrect_password', 'authentication_failed', 'empty_username', 'empty_password' );
 		if ( ! array_diff( $error->get_error_codes(), $credenciais ) ) {
 			return '';
+		}
+		// Recusas do Wordfence, que vêm em inglês.
+		$wordfence = array(
+			'wfls_twofactor_required'     => 'Esta conta tem a verificação em dois passos ativa. As contas de administração entram pelo wp-admin.',
+			'wfls_twofactor_failed'       => 'O código da verificação em dois passos está errado ou expirou.',
+			'wfls_additionalauth_blocked' => 'A verificação em dois passos é obrigatória para esta conta e ainda não foi ativada. Peça ajuda ao administrador da plataforma.',
+		);
+		foreach ( $error->get_error_codes() as $cod ) {
+			if ( isset( $wordfence[ $cod ] ) ) {
+				return 'A entrada não foi confirmada. ' . $wordfence[ $cod ];
+			}
 		}
 		$msg = trim( html_entity_decode( wp_strip_all_tags( $error->get_error_message() ), ENT_QUOTES, 'UTF-8' ) );
 		$msg = (string) preg_replace( '/^(erro|error)\s*:\s*/iu', '', $msg );
@@ -381,11 +396,20 @@ class Entrada {
 	 */
 	public static function segundo_fator( $user, $username = '', $password = '' ) {
 		unset( $username );
-		if ( ! $user instanceof \WP_User || '' === (string) $password ) {
+		if ( '' === (string) $password || ! self::entrada_interativa() ) {
 			return $user;
 		}
-		if ( ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || ( defined( 'WP_CLI' ) && WP_CLI )
-			|| did_action( 'application_password_did_authenticate' ) || wp_doing_cron() ) {
+		// Verificação em dois passos do Wordfence: a palavra-passe está certa, mas
+		// falta o código da app. O formulário do CONDU não tem a janela do
+		// Wordfence, por isso o código pede-se na vista própria.
+		if ( is_wp_error( $user ) && array( 'wfls_twofactor_required' ) === $user->get_error_codes() ) {
+			$c = Dois_Passos::candidato();
+			if ( $c && Google::do_condu( $c ) && ! Google::excluido( $c ) && ! wp_doing_ajax() ) {
+				self::pedir_app( $c, ! empty( $_POST['rememberme'] ), self::destino_seguro( self::pedido_do_condu() ? self::destino_enviado() : '' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			}
+			return $user;
+		}
+		if ( ! $user instanceof \WP_User ) {
 			return $user;
 		}
 		if ( ! Google::do_condu( $user ) || Google::excluido( $user ) ) {
@@ -394,6 +418,16 @@ class Entrada {
 		// A pessoa conhece a palavra-passe: a conta deixa de contar como sem ela.
 		if ( ! Google::password_definida( (int) $user->ID ) ) {
 			Google::marcar_password( (int) $user->ID, true );
+		}
+		// Com a verificação em dois passos ativa, o código da app substitui o
+		// código por email. Chega-se aqui com ela ativa quando o Wordfence não
+		// pediu o código (dispositivo lembrado, endereço na lista branca): o
+		// CONDU pede-o na mesma.
+		if ( Dois_Passos::ativo( $user ) ) {
+			if ( wp_doing_ajax() ) {
+				return new \WP_Error( 'condu_codigo', 'Para entrar com esta conta, use a página de entrada do CONDU: a entrada é confirmada com o código da app de autenticação.' );
+			}
+			self::pedir_app( $user, ! empty( $_POST['rememberme'] ), self::destino_seguro( self::pedido_do_condu() ? self::destino_enviado() : '' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 		}
 		if ( ! self::codigo_ativo() ) {
 			return $user;
@@ -429,6 +463,71 @@ class Entrada {
 		self::cookie_codigo( $id, $agora + self::CODIGO_PEDIDO );
 		wp_safe_redirect( self::url_codigo() );
 		exit;
+	}
+
+	/**
+	 * Entrada feita por uma pessoa num formulário. Ficam de fora o XML-RPC, a
+	 * REST API, as palavras-passe de aplicação, o WP-CLI e o cron.
+	 */
+	private static function entrada_interativa(): bool {
+		return ! ( ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || ( defined( 'WP_CLI' ) && WP_CLI )
+			|| did_action( 'application_password_did_authenticate' ) || wp_doing_cron() );
+	}
+
+	/**
+	 * Abre a vista do código para a pessoa escrever o código da app de
+	 * autenticação (verificação em dois passos do Wordfence). Não envia email.
+	 * Termina o pedido.
+	 *
+	 * @param string $aviso Mensagem a mostrar na vista do código (opcional).
+	 */
+	public static function pedir_app( \WP_User $u, bool $lembrar, string $destino, string $aviso = '' ): void {
+		if ( ! self::pode_pedir_codigo( (int) $u->ID ) ) {
+			Actions::back( 'Tentou entrar demasiadas vezes na última hora. Espere um pouco e tente de novo.', 'erro', $destino );
+		}
+		$id    = wp_generate_password( 32, false, false );
+		$agora = time();
+		set_transient(
+			'condu_cod_' . $id,
+			array(
+				'tipo'       => 'app',
+				'user'       => (int) $u->ID,
+				'hash'       => '',
+				'expira'     => $agora + self::CODIGO_VALIDADE,
+				'enviado'    => $agora,
+				'envios'     => 0,
+				'tentativas' => 0,
+				'criado'     => $agora,
+				'lembrar'    => $lembrar,
+				'destino'    => $destino,
+			),
+			self::CODIGO_VALIDADE
+		);
+		self::cookie_codigo( $id, $agora + self::CODIGO_VALIDADE );
+		if ( '' !== $aviso ) {
+			Actions::back( $aviso, 'info', self::url_codigo() );
+		}
+		wp_safe_redirect( self::url_codigo() );
+		exit;
+	}
+
+	/**
+	 * Inicia a sessão depois de confirmada a identidade sem palavra-passe
+	 * (Google, ligação do email). Com a verificação em dois passos ativa, pede
+	 * antes o código da app e termina o pedido.
+	 *
+	 * @param string $aviso Mensagem para a vista do código, quando a pede.
+	 */
+	public static function entrar( \WP_User $u, bool $lembrar, string $destino, string $aviso = '' ): void {
+		if ( Dois_Passos::ativo( $u ) ) {
+			self::pedir_app( $u, $lembrar, self::destino_seguro( $destino ), $aviso );
+		}
+		self::iniciar_sessao( $u, $lembrar );
+	}
+
+	/** O pedido de entrada espera o código da app de autenticação, e não o do email. */
+	public static function pedido_app( ?array $p ): bool {
+		return $p && 'app' === ( $p['tipo'] ?? '' );
 	}
 
 	/** Código aleatório de 6 algarismos. */
@@ -518,10 +617,21 @@ class Entrada {
 			self::fechar_pedido( (string) $p['id'] );
 			return new \WP_Error( 'condu_codigo_fim', 'O pedido de entrada expirou. Entre de novo com o email e a palavra-passe.' );
 		}
+		$app = self::pedido_app( $p );
 		if ( (int) $p['expira'] <= time() ) {
+			if ( $app ) {
+				self::fechar_pedido( (string) $p['id'] );
+				return new \WP_Error( 'condu_codigo_fim', 'O pedido de entrada expirou. Entre de novo.' );
+			}
 			return new \WP_Error( 'condu_codigo', 'O código expirou. Peça um novo código.', array( 'campo' => 'codigo' ) );
 		}
-		if ( ! preg_match( '/^\d{6}$/', $codigo ) || ! hash_equals( (string) $p['hash'], self::hash_codigo( (string) $p['id'], $codigo ) ) ) {
+		if ( $app ) {
+			$certo = Dois_Passos::validar( $user, $codigo );
+		} else {
+			$codigo = (string) preg_replace( '/\D/', '', $codigo );
+			$certo  = preg_match( '/^\d{6}$/', $codigo ) && hash_equals( (string) $p['hash'], self::hash_codigo( (string) $p['id'], $codigo ) );
+		}
+		if ( ! $certo ) {
 			$p['tentativas'] = (int) $p['tentativas'] + 1;
 			if ( $p['tentativas'] >= self::CODIGO_TENTATIVAS ) {
 				self::fechar_pedido( (string) $p['id'] );
@@ -548,6 +658,9 @@ class Entrada {
 		$u = $p ? get_userdata( (int) $p['user'] ) : false;
 		if ( ! $p || ! $u ) {
 			return new \WP_Error( 'condu_codigo_fim', 'O pedido de entrada expirou. Entre de novo com o email e a palavra-passe.' );
+		}
+		if ( self::pedido_app( $p ) ) {
+			return new \WP_Error( 'condu_codigo_espera', 'Esta entrada pede o código da app de autenticação, que não é enviado por email.' );
 		}
 		$falta = (int) $p['enviado'] + self::CODIGO_INTERVALO - time();
 		if ( $falta > 0 ) {

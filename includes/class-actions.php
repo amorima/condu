@@ -34,6 +34,7 @@ class Actions {
 		'perfil_guardar', 'perfil_avatar', 'perfil_avatar_remover', 'perfil_password', 'empresa_dados_guardar',
 		'equipa_convidar', 'equipa_guardar', 'equipa_estado', 'equipa_remover', 'tutorial',
 		'google_ligar', 'google_desligar',
+		'dois_passos_iniciar', 'dois_passos_ativar', 'dois_passos_cancelar', 'dois_passos_desativar', 'dois_passos_codigos',
 	);
 
 	/**
@@ -532,7 +533,7 @@ class Actions {
 		Google::marcar_password( (int) $e->owner_user_id, true );
 		wp_set_current_user( (int) $e->owner_user_id );
 		wp_set_auth_cookie( (int) $e->owner_user_id, false, is_ssl() );
-		self::back( sprintf( 'Conta criada. Tem %d dias de experiência.', (int) condu_settings()['experiencia_dias'] ), 'sucesso', condu_url() );
+		self::depois_do_registo( sprintf( 'Conta criada. Tem %d dias de experiência.', (int) condu_settings()['experiencia_dias'] ) );
 	}
 
 	/**
@@ -577,9 +578,14 @@ class Actions {
 			self::back( 'Palavra-passe definida. Para entrar com essa conta, termine primeiro a sessão atual.', 'sucesso', condu_url() );
 		}
 		Google::marcar_password( (int) $user->ID, true );
-		wp_set_current_user( (int) $user->ID );
-		wp_set_auth_cookie( (int) $user->ID, false, is_ssl() );
 		Db::log( 0, 'palavra_passe_definida', 'Pela ligação enviada por email.' );
+		// Com a verificação em dois passos ativa, a ligação do email não chega para entrar.
+		Entrada::entrar( $user, false, condu_url(), 'Palavra-passe definida. Para entrar, escreva o código da app de autenticação.' );
+		wp_set_current_user( (int) $user->ID );
+		if ( self::bool( 'dois_passos' ) && Dois_Passos::pode_ativar( $user ) ) {
+			Dois_Passos::iniciar( $user );
+			self::back( 'Palavra-passe definida. Para ativar a verificação em dois passos, leia o código QR com a app de autenticação e escreva o código que ela mostra.', 'sucesso', Dois_Passos::url_perfil() );
+		}
 		self::back( 'Palavra-passe definida. Já tem sessão iniciada no CONDU.', 'sucesso', condu_url() );
 	}
 
@@ -620,9 +626,11 @@ class Actions {
 		if ( true === $ligou ) {
 			Db::log( 0, 'google_ligado', 'Utilizador #' . (int) $u->ID . ' ligado à conta Google na primeira entrada.' );
 		}
-		Entrada::iniciar_sessao( $u );
+		$destino = Entrada::destino_seguro( isset( $_POST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_POST['redirect_to'] ) ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		// Com a verificação em dois passos ativa, pede o código da app antes da sessão.
+		Entrada::entrar( $u, false, $destino );
 		Db::log( 0, 'google_entrar', 'Utilizador #' . (int) $u->ID . ' entrou com a conta Google.' );
-		wp_safe_redirect( Entrada::destino_seguro( isset( $_POST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_POST['redirect_to'] ) ) : '' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		wp_safe_redirect( $destino );
 		exit;
 	}
 
@@ -732,7 +740,20 @@ class Actions {
 			self::back( 'Não foi possível concluir o registo. Tente de novo daqui a pouco.', 'erro', $volta );
 		}
 		Entrada::iniciar_sessao( $u );
-		self::back( sprintf( 'Conta criada com a conta Google. Tem %d dias de experiência.', (int) condu_settings()['experiencia_dias'] ), 'sucesso', condu_url() );
+		self::depois_do_registo( sprintf( 'Conta criada com a conta Google. Tem %d dias de experiência.', (int) condu_settings()['experiencia_dias'] ) );
+	}
+
+	/**
+	 * Fim do registo de empresa, já com sessão iniciada. Quem marcou a opção da
+	 * verificação em dois passos segue para o perfil, com o código QR à vista.
+	 */
+	private static function depois_do_registo( string $msg ): void {
+		$u = wp_get_current_user();
+		if ( self::bool( 'dois_passos' ) && Dois_Passos::pode_ativar( $u ) ) {
+			Dois_Passos::iniciar( $u );
+			self::back( $msg . ' Para ativar a verificação em dois passos, leia o código QR com a app de autenticação e escreva o código que ela mostra.', 'sucesso', Dois_Passos::url_perfil() );
+		}
+		self::back( $msg, 'sucesso', condu_url() );
 	}
 
 	/** Desistência do registo com o Google: apaga o pendente. Não fica nenhuma conta. */
@@ -777,8 +798,8 @@ class Actions {
 			self::back( $ligou->get_error_message(), 'erro', $volta );
 		}
 		Entrada::anular_chave( (int) $user->ID );
-		Entrada::iniciar_sessao( $user );
 		Db::log( 0, 'google_ligado', 'Utilizador #' . (int) $user->ID . ' aceitou o acesso com a conta Google.' );
+		Entrada::entrar( $user, false, condu_url(), 'Conta ligada ao Google. Para entrar, escreva o código da app de autenticação.' );
 		self::back( 'Conta ligada ao Google. Já tem sessão iniciada no CONDU.', 'sucesso', condu_url() );
 	}
 
@@ -819,12 +840,70 @@ class Actions {
 		self::back( 'Conta Google desligada. Passa a entrar com o email e a palavra-passe.' );
 	}
 
+	/* ---------------------------------------------------------------------
+	 * Verificação em dois passos (Wordfence), no perfil
+	 * ------------------------------------------------------------------ */
+
+	/** Conta da sessão, se puder usar a verificação em dois passos no CONDU. */
+	private static function conta_dois_passos(): \WP_User {
+		$u = wp_get_current_user();
+		if ( ! Dois_Passos::pode_ativar( $u ) ) {
+			self::back( 'A verificação em dois passos não está disponível para esta conta.', 'erro' );
+		}
+		return $u;
+	}
+
+	/** Mostra o código QR para ler com a app. Nada fica ativo até ao primeiro código certo. */
+	private static function a_dois_passos_iniciar(): void {
+		$u = self::conta_dois_passos();
+		if ( Dois_Passos::ativo( $u ) ) {
+			self::back( 'A verificação em dois passos já está ativa.', 'info', Dois_Passos::url_perfil() );
+		}
+		Dois_Passos::iniciar( $u );
+		self::back( 'Leia o código QR com a app de autenticação e escreva o código que ela mostra.', 'info', Dois_Passos::url_perfil() );
+	}
+
+	private static function a_dois_passos_ativar(): void {
+		$u = self::conta_dois_passos();
+		$r = Dois_Passos::ativar( $u, self::str( 'codigo' ) );
+		if ( is_wp_error( $r ) ) {
+			self::back( $r->get_error_message(), 'erro', Dois_Passos::url_perfil(), self::campo_de( $r ) );
+		}
+		Db::log( 0, 'dois_passos_ativado', 'Utilizador #' . (int) $u->ID . ' ativou a verificação em dois passos.' );
+		self::back( 'Verificação em dois passos ativa. Guarde já os códigos de recuperação: não voltam a aparecer.', 'sucesso', Dois_Passos::url_perfil() );
+	}
+
+	private static function a_dois_passos_cancelar(): void {
+		Dois_Passos::cancelar( get_current_user_id() );
+		self::back( 'Ativação cancelada. A verificação em dois passos continua desligada.', 'info', Dois_Passos::url_perfil() );
+	}
+
+	private static function a_dois_passos_desativar(): void {
+		$u = self::conta_dois_passos();
+		$r = Dois_Passos::desativar( $u, self::str( 'codigo' ) );
+		if ( is_wp_error( $r ) ) {
+			self::back( $r->get_error_message(), 'erro', Dois_Passos::url_perfil(), self::campo_de( $r ) );
+		}
+		Db::log( 0, 'dois_passos_desativado', 'Utilizador #' . (int) $u->ID . ' desativou a verificação em dois passos.' );
+		self::back( 'Verificação em dois passos desativada.', 'sucesso', Dois_Passos::url_perfil() );
+	}
+
+	private static function a_dois_passos_codigos(): void {
+		$u = self::conta_dois_passos();
+		$r = Dois_Passos::novos_codigos( $u, self::str( 'codigo' ) );
+		if ( is_wp_error( $r ) ) {
+			self::back( $r->get_error_message(), 'erro', Dois_Passos::url_perfil(), self::campo_de( $r ) );
+		}
+		Db::log( 0, 'dois_passos_codigos', 'Utilizador #' . (int) $u->ID . ' criou códigos de recuperação novos.' );
+		self::back( 'Códigos de recuperação novos criados. Os anteriores deixaram de valer.', 'sucesso', Dois_Passos::url_perfil() );
+	}
+
 	/**
 	 * Código de entrada enviado por email: só com o código certo a sessão fica
 	 * iniciada.
 	 */
 	private static function a_codigo_confirmar(): void {
-		$r = Entrada::confirmar_codigo( (string) preg_replace( '/\D/', '', self::str( 'codigo' ) ) );
+		$r = Entrada::confirmar_codigo( self::str( 'codigo' ) );
 		if ( is_wp_error( $r ) ) {
 			if ( 'condu_codigo_fim' === $r->get_error_code() ) {
 				self::back( $r->get_error_message(), 'erro', condu_url() );

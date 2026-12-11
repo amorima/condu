@@ -6,7 +6,7 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
-- Versão 0.7.1 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
+- Versão 0.10.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -17,7 +17,8 @@ Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 3. [Fluxos](#fluxos)
 4. [Pagamentos de teste com o Stripe](#pagamentos-de-teste-com-o-stripe)
 5. [Organização do código](#organização-do-código)
-6. [Limitações conhecidas](#limitações-conhecidas)
+6. [Versões](#versões)
+7. [Limitações conhecidas](#limitações-conhecidas)
 
 ## Quem usa o quê
 
@@ -27,7 +28,7 @@ Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 | Empresa gestora | Quem administra os prédios: o titular da conta e os funcionários que junta à equipa | Área CONDU, no frontend |
 | Condómino | Proprietário de uma fração | Área CONDU, no frontend |
 
-Todas as páginas do CONDU têm caminho de volta para a página inicial do site: a ligação **Voltar ao site** (à direita da barra superior, com o ícone da casa) e o logótipo, nas páginas públicas, e **Ir para o site**, no menu do utilizador, depois de entrar.
+De qualquer página do CONDU volta-se à página inicial do site. Nas páginas públicas, pela ligação «Voltar ao site» (à direita da barra superior, com o ícone da casa) ou pelo logótipo. Depois de entrar, por «Ir para o site», no menu do utilizador.
 
 O modelo de negócio é simples. A empresa paga à plataforma uma subscrição mensal, calculada pelo número de frações, e uma comissão de 0,5 % sobre as quotas pagas online. O dinheiro das quotas vai diretamente para a conta Stripe de cada condomínio e não passa pela plataforma.
 
@@ -40,11 +41,12 @@ O modelo de negócio é simples. A empresa paga à plataforma uma subscrição m
    - a pasta privada `uploads/condu-private/`;
    - três páginas: "Área CONDU" (`[condu_area]`), "Registo de empresa" (`[condu_registo]`) e "Simulador de custos" (`[condu_simulador]`).
 3. Em CONDU › Definições, rever os preços e, se for para testar pagamentos, pôr as chaves de teste do Stripe.
-4. Para a entrada com o Google, preencher o Client ID em CONDU › Definições › Entrada (ver «Entrada com o Google e código por email»). Sem ele, os botões do Google não aparecem.
+4. Para a entrada com o Google, preencher o Client ID em CONDU › Definições › Entrada (ver «Entrada, Google e verificação em dois passos»). Sem ele, os botões do Google não aparecem.
+5. Para a verificação em dois passos, ligá-la no Wordfence e aceitar os papéis do CONDU (ver a mesma secção).
 
-**Atualizar.** Carregar o `condu.zip` da versão nova da mesma forma. O WordPress mostra a versão instalada e a carregada e oferece **«Substituir a atual pelo carregado»**; o plugin fica ativo e os dados mantêm-se. Isto só acontece porque dentro do `condu.zip` a pasta se chama `condu`.
+Para atualizar, carrega-se o `condu.zip` da versão nova da mesma forma. O WordPress mostra a versão instalada e a carregada e oferece «Substituir a atual pelo carregado»; o plugin fica ativo e os dados mantêm-se. Isto só acontece porque dentro do `condu.zip` a pasta se chama `condu`.
 
-- **Não usar** «Code › Download ZIP» nem os ficheiros «Source code» do GitHub: trazem as pastas `condu-main` ou `condu-X.Y.Z`, e o WordPress instala-os como um plugin novo, ao lado do anterior.
+- Não serve o «Code › Download ZIP» nem os ficheiros «Source code» do GitHub: trazem as pastas `condu-main` ou `condu-X.Y.Z`, e o WordPress instala-os como um plugin novo, ao lado do anterior.
 - Se já houver duas cópias, o wp-admin mostra um aviso a dizer qual está a funcionar. Em Plugins, desativar e apagar a cópia antiga (se for a que está a funcionar, desativá-la primeiro e ativar a nova). Apagar uma cópia não apaga os dados.
 
 Para desinstalar sem perder dados, basta apagar o plugin: as tabelas ficam. Só são apagadas se o `wp-config.php` tiver `define( 'CONDU_REMOVER_DADOS', true );`.
@@ -85,7 +87,7 @@ Em qualquer estado, a empresa pode exportar os seus dados em CSV dentro de um ZI
 
 ### 2. Montar um condomínio
 
-1. No painel, a empresa abre **Novo condomínio** e preenche:
+1. No painel, a empresa abre «Novo condomínio» e preenche:
    - nome, morada, NIF e IBAN;
    - orçamento anual;
    - fundo comum de reserva, com um mínimo de 10 % (RN11);
@@ -114,7 +116,7 @@ Cada condomínio tem um regime, que define como se fala com os condóminos.
 
 - A mudança de regime é decidida em assembleia, por isso pede a referência da ata (RN05).
 - Os regimes digital e híbrido exigem um responsável de prédio (RN09).
-- O email só serve como canal oficial quando o consentimento ficou registado em ata. Quem não deu consentimento recebe carta (RN06).
+- O email só é canal oficial quando o consentimento ficou registado em ata. Quem não deu consentimento recebe carta (RN06).
 - Uma fração que muda de canal só muda no mês seguinte. A tarefa diária aplica a mudança no início do mês (RN07).
 - Quando uma fração é vendida, o condómino anterior perde o acesso. A fração volta ao papel até o novo dono dar consentimento (RN08).
 
@@ -269,10 +271,10 @@ As mudanças de estado e as operações sobre registos ficam no registo de audit
 
 ### 12. Equipa da empresa
 
-O titular da conta (quem registou a empresa) junta funcionários em **Equipa**, no menu da área. Indica o nome e o email: quem ainda não tem conta recebe um email para definir a palavra-passe.
+O titular da conta (quem registou a empresa) junta funcionários em «Equipa», no menu da área. Indica o nome e o email: quem ainda não tem conta recebe um email para definir a palavra-passe.
 
 - **Perfis**: Gestão completa, Só visualizar, Sinistros, Manutenção, Cobrança e Secretaria. Ao escolher um perfil, a grelha de permissões preenche-se; mudar a grelha passa o perfil a «Personalizado».
-- **Áreas**: frações e condóminos, quotas e pagamentos, ocorrências e despesas, sinistros, assembleias, documentos, comunicação, e dados e definições. Cada uma fica sem acesso, só para ver ou para gerir.
+- **Áreas**: frações e condóminos, quotas e pagamentos, ocorrências e despesas, sinistros, assembleias, documentos, comunicação e «dados e definições». Cada uma fica sem acesso, só para ver ou para gerir.
 - **Condomínios**: todos os da empresa ou só os escolhidos.
 - **Estado**: suspender termina as sessões do funcionário e bloqueia a entrada até ser reativado. Retirar da equipa tira o acesso sem apagar a conta.
 
@@ -280,7 +282,7 @@ O funcionário só vê no menu, nos separadores e no painel o que pode ver, e o 
 
 ### 13. Tutorial
 
-Na primeira entrada na área, a empresa e o condómino veem uma visita guiada em balões pelas funções principais (condomínios, mensagens, equipa e conta, no caso da empresa; quotas, ocorrências, documentos, assembleias, mural, mensagens e reservas, no caso do condómino). Pode ser saltada com **Saltar tutorial**, no canto inferior direito, ou com Esc. Revê-se em **Ver tutorial**, no cartão «Tutorial» das Definições (empresa) ou do Perfil (condómino).
+Na primeira entrada na área, a empresa e o condómino veem uma visita guiada em balões pelas funções principais (condomínios, mensagens, equipa e conta, no caso da empresa; quotas, ocorrências, documentos, assembleias, mural, mensagens e reservas, no caso do condómino). Salta-se com «Saltar tutorial», no canto inferior direito, ou com Esc. Revê-se em «Ver tutorial», no cartão «Tutorial» das Definições (empresa) ou do Perfil (condómino).
 
 ### 14. Tarefa diária
 
@@ -289,9 +291,8 @@ O WP-Cron corre `condu_diario` todos os dias às 06:00. A tarefa:
 1. aplica as mudanças de canal pedidas no mês anterior (RN07);
 2. emite as quotas do mês;
 3. marca as quotas em atraso e envia os alertas dos 90 dias (RN17);
-4. verifica no Stripe os pagamentos ainda pendentes;
-5. fatura o mês anterior às empresas;
-6. passa a só consulta as empresas cuja experiência terminou (RN02).
+4. fatura o mês anterior às empresas, passa a só consulta as empresas cuja experiência terminou (RN02) e apaga os registos de empresa por confirmar que expiraram;
+5. verifica no Stripe os pagamentos pendentes dos últimos 14 dias. Fica em último lugar para um Stripe lento não atrasar o resto.
 
 A emissão de quotas, os lembretes e os alertas dos 90 dias só correm nos condomínios de empresas em experiência ou ativas. A execução manual indica quantos condomínios foram ignorados.
 
@@ -299,24 +300,43 @@ O WP-Cron depende de visitas ao site. Num site com pouco tráfego, a tarefa pode
 
 ### 15. Perfil e definições
 
-- **Quem**: cada utilizador altera só a própria conta. A empresa usa **Definições** no menu lateral ou no menu do utilizador; o condómino usa **Perfil**.
+Cada utilizador altera só a própria conta. A empresa usa «Definições», no menu lateral ou no menu do utilizador; o condómino usa «Perfil».
+
 - **Perfil**: nome a apresentar, nome próprio, apelido e imagem de perfil (JPG, PNG ou WebP, até 2 MB, recortada em quadrado). Sem imagem, aparecem as iniciais. O email da conta só se vê; para o mudar, fala-se com a empresa ou com o administrador da plataforma.
 - **Palavra-passe**: muda-se com a palavra-passe atual. As sessões noutros dispositivos terminam.
-- **Entrada e recuperação**: com o email ou a palavra-passe errados, a página volta à área CONDU com o aviso e o email preenchido, sem passar pelo ecrã do WordPress. «Esqueceu-se da palavra-passe?» abre uma página do CONDU; o email de recuperação aponta para outra página do CONDU, onde se define a palavra-passe nova. A mensagem do pedido é sempre a mesma, exista ou não a conta.
-- **Menu recolhido**: o nome de cada item aparece numa dica ao passar o rato e ao navegar pelo teclado.
 - **Conta Google**: um cartão mostra se a conta está ligada ao Google e permite ligar ou desligar. Quem nunca escolheu uma palavra-passe define uma sem a atual, e só depois pode desligar o Google.
-- **Dados da empresa**: nome, NIF, morada, email de contacto e telefone. Só o titular da conta os altera, e só em experiência ou com a conta ativa. Os outros membros veem-nos só para leitura. O plano, as faturas e a exportação continuam em **Conta e subscrição**.
+- **Verificação em dois passos**: um cartão ativa-a com uma app de autenticação, cria códigos de recuperação novos e desativa-a (ver a secção seguinte).
+- **Dados da empresa**: nome, NIF, morada, email de contacto e telefone. Só o titular da conta os altera, e só em experiência ou com a conta ativa. Os outros membros veem-nos só para leitura. O plano, as faturas e a exportação continuam em «Conta e subscrição».
 
-### 16. Entrada com o Google e código por email
+Com o email ou a palavra-passe errados, a página volta à área CONDU com o aviso e o email preenchido, sem passar pelo ecrã do WordPress. «Esqueceu-se da palavra-passe?» abre uma página do CONDU, e o email de recuperação leva a outra, onde se define a palavra-passe nova. A mensagem do pedido é sempre a mesma, exista ou não a conta.
+
+Com o menu lateral recolhido, o nome de cada item aparece numa dica ao passar o rato e ao percorrer o menu com o teclado.
+
+### 16. Entrada, Google e verificação em dois passos
 
 As empresas (titulares e funcionários) e os condóminos entram de uma de duas formas:
 
-- **Com o Google**: o botão por baixo do formulário de entrada. Entra quem já tem conta com o email da conta Google; este caminho nunca cria contas. Não pede código.
-- **Com o email e a palavra-passe**, confirmados com um código de 6 algarismos enviado por email. O código vale 10 minutos e admite 5 tentativas; pode pedir-se outro ao fim de 60 segundos.
+- Com o Google, pelo botão por baixo do formulário de entrada. Entra quem já tem conta com o email da conta Google; este caminho nunca cria contas e não pede o código por email.
+- Com o email e a palavra-passe, confirmados com um código de 6 algarismos enviado por email. O código vale 10 minutos e admite 5 tentativas; pode pedir-se outro ao fim de 60 segundos.
 
 A empresa também se pode registar com o Google (o email fica confirmado e pedem-se logo os dados da empresa), e o condómino pode aceitar o convite com a conta Google do email do convite.
 
 As contas de administração do sítio não entram pelo Google nem recebem o código: continuam com a palavra-passe e com a verificação do wp-admin.
+
+**Verificação em dois passos.** Quem a ativa passa a confirmar cada entrada com o código de 6 algarismos de uma app de autenticação (Google Authenticator, Microsoft Authenticator, 2FAS ou outra). O código da app substitui o código por email e também é pedido depois da entrada com o Google e das ligações do email. Sem o telemóvel, entra-se com um dos 5 códigos de recuperação, e cada um serve uma vez.
+
+- Ativa-se no cartão «Verificação em dois passos» das Definições (empresa) ou do Perfil (condómino): lê-se o código QR com a app (ou escreve-se a chave) e confirma-se com o primeiro código. Só depois fica ativa, e os códigos de recuperação aparecem uma única vez.
+- No registo da empresa, no registo com o Google e no convite, a opção «Ativar a verificação em dois passos a seguir» leva logo ao código QR.
+- Para criar códigos de recuperação novos ou desativar a verificação, pede-se um código da app.
+- Quem perde o telemóvel e os códigos de recuperação pede ao administrador da plataforma que desative a verificação na conta (wp-admin › Utilizadores, ou Wordfence › Login Security).
+
+Os segredos ficam guardados pelo Wordfence, não pelo CONDU. Para o cartão aparecer, em Wordfence › Login Security › Settings:
+
+1. ligar a verificação em dois passos;
+2. em «2FA Roles», pôr «Gestor de condomínios (CONDU)» e «Condómino (CONDU)» em «Optional» (cada um decide) ou em «Required» (obrigatória);
+3. com «Required», dar um período de adaptação (grace period). O Wordfence só aplica «Required» quando pelo menos uma conta de administração tem a verificação ativa. Durante o período de adaptação, a área mostra um aviso com a data limite. Depois dela, o Wordfence recusa a entrada a quem não ativou a verificação, e essas pessoas já não a conseguem ativar sozinhas.
+
+O ecrã do código da app é do CONDU. O Wordfence continua a validar o código, e as contas de administração mantêm o ecrã do Wordfence no wp-admin.
 
 **Configurar o Client ID do Google** (uma vez, por alguém do grupo):
 
@@ -327,7 +347,7 @@ As contas de administração do sítio não entram pelo Google nem recebem o có
 
 O site está atrás da VPN da faculdade, mas isso não impede a entrada com o Google: o Google nunca contacta o servidor. É o navegador que recebe a confirmação do Google e o servidor que a valida, pedindo as chaves públicas ao Google.
 
-**Plugins de segurança na entrada.** O formulário de entrada do CONDU envia para a página de entrada do WordPress (no servidor, `/entrar/`) e mostra os campos que os plugins de segurança lá põem, como o desafio do Cloudflare Turnstile. Se um desses plugins recusar a entrada, a mensagem diz o motivo em vez de «Email ou palavra-passe incorretos».
+**Plugins de segurança na entrada.** O formulário de entrada do CONDU envia para a página de entrada do WordPress (no servidor, `/entrar/`) e mostra os campos que os plugins de segurança lá põem, como o desafio do Cloudflare Turnstile, na largura do formulário. Se um desses plugins recusar a entrada, a mensagem diz o motivo em vez de «Email ou palavra-passe incorretos».
 
 **O código por email depende do envio de email.** Se o servidor não enviar correio, nenhuma empresa nem nenhum condómino consegue entrar com a palavra-passe. Nesse caso, desligue o código em CONDU › Definições › Entrada até o correio funcionar.
 
@@ -393,6 +413,7 @@ includes/            Uma classe por área (Condu\Quotas -> class-quotas.php)
   class-tutorial.php Passos do tutorial da primeira entrada
   class-sitemap.php  Limpeza do mapa do site do WordPress (wp-sitemap.xml)
   class-google.php   Entrada e registo com o Google (validação do ID token)
+  class-dois-passos.php  Verificação em dois passos com a app (Wordfence)
   functions.php      Auxiliares condu_* e componentes do design system
 templates/           Ecrãs da empresa, do condómino e partes comuns
 assets/              CSS do design system, JS sem dependências, fontes locais
@@ -414,6 +435,7 @@ O [CLAUDE.md](CLAUDE.md) tem o contexto técnico completo: arquitetura, ambiente
 As versões seguem o versionamento semântico e cada uma tem uma tag no Git. O que mudou em cada versão está no [CHANGELOG.md](CHANGELOG.md).
 
 Para publicar uma versão nova:
+
 1. Subir `Version` e `CONDU_VERSION` em `condu.php`. Isto obriga os browsers a carregar o CSS e o JS novos.
 2. Acrescentar a entrada ao `CHANGELOG.md` e atualizar este README.
 3. Fazer o commit e criar a tag `vX.Y.Z`. Depois, `git push --follow-tags`.
@@ -423,7 +445,7 @@ Para criar o ZIP no computador, sem passar pelo GitHub: `ferramentas/empacotar.s
 
 ## Limitações conhecidas
 
-- **Subscrição**: a subscrição de uma empresa passa-a a ativa sem cobrar nada. É uma simplificação do protótipo.
+- **Subscrição**: ao subscrever, a empresa passa a ativa sem pagar nada. É uma simplificação do protótipo.
 - **Limites do servidor da faculdade**: o envio de ficheiros está limitado a 2 MB e a memória a 128 MB fora do wp-admin. A correção destes limites depende do administrador do servidor.
 - **Email**: os convites, a recuperação da palavra-passe, o código de entrada e as convocatórias dependem do `mail()` do servidor, porque o Easy WP SMTP está inativo. As ligações de convite e de recuperação expiram ao fim de 24 horas.
 - **Mapa do site**: os mapas do Rank Math (`sitemap_index.xml` e os outros) dão erro 500 no servidor da faculdade. O módulo de mapa do site do Rank Math fica desligado e usa-se o `wp-sitemap.xml` do WordPress, que o CONDU limpa: sem o mapa de autores e sem as páginas, tipos de conteúdo e categorias que o Rank Math marca para não indexar.

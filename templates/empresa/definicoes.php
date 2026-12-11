@@ -28,6 +28,7 @@ $editavel = $dono && in_array( $empresa->estado, array( 'experiencia', 'ativa' )
 	<div>
 		<?php echo condu_template( 'partials/perfil-password' ); // phpcs:ignore ?>
 		<?php echo condu_template( 'partials/perfil-google' ); // phpcs:ignore ?>
+		<?php echo condu_template( 'partials/perfil-dois-passos' ); // phpcs:ignore ?>
 
 		<div class="condu-card">
 			<h2 class="condu-h5"><?php echo condu_icon( 'predio', 20 ); // phpcs:ignore ?>Empresa</h2>

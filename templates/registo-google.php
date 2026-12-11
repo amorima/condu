@@ -39,6 +39,7 @@ $rotulo_term = 'Aceito os ' . $lig_termos . ' e a ' . $lig_priv;
 		echo condu_field( array( 'name' => 'email_contacto', 'label' => 'Email de contacto', 'type' => 'email', 'value' => $g['email'], 'help' => 'Recebe os avisos do CONDU: novas ocorrências, pedidos de declaração de encargos e alertas de dívidas. Pode ser diferente do email da conta.', 'attrs' => array( 'autocomplete' => 'email', 'maxlength' => 190 ) ) ); // phpcs:ignore
 		echo condu_field( array( 'name' => 'telefone', 'label' => 'Telefone', 'type' => 'tel', 'attrs' => array( 'autocomplete' => 'tel' ) ) ); // phpcs:ignore
 		echo condu_field( array( 'name' => 'plano', 'label' => 'Plano depois da experiência', 'type' => 'select', 'options' => array( 'mensal' => 'Mensal', 'anual' => 'Anual (paga 10 meses)' ) ) ); // phpcs:ignore
+		echo condu_template( 'partials/dois-passos-opcao', array( 'papel' => 'condu_empresa' ) ); // phpcs:ignore
 		echo condu_field( array( 'name' => 'termos', 'label' => 'Aceito os termos de utilização e a política de privacidade', 'label_html' => $rotulo_term, 'type' => 'checkbox', 'required' => true ) ); // phpcs:ignore
 		?>
 		<?php // Proteção contra registos automáticos, como no registo normal. ?>

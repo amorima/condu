@@ -2,6 +2,20 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.10.0] - 2026-12-11
+
+Verificação em dois passos com uma app de autenticação, ligada ao Wordfence, e o desafio do Turnstile na largura do formulário de entrada. Não há alterações à base de dados.
+
+- **Entrada com a verificação em dois passos do Wordfence.** Até aqui, uma conta com a verificação ativa não conseguia entrar pelo formulário do CONDU: o Wordfence pedia o código numa janela que só existe no wp-login.php. Agora, depois da palavra-passe certa, o CONDU abre o ecrã «Confirme a entrada» e pede o código de 6 algarismos da app de autenticação. Também aceita os códigos de recuperação do Wordfence.
+  - Para estas contas, o código da app substitui o código por email.
+  - A entrada com o Google, o convite aceite com o Google e a ligação do email para definir a palavra-passe também pedem o código da app quando a verificação está ativa.
+  - As recusas do Wordfence passam a aparecer em português.
+- **Verificação em dois passos no perfil.** Em Definições (empresa) e em Perfil (condómino), um cartão novo ativa a verificação: mostra o código QR e a chave para escrever na app e só a ativa depois de um código certo. No fim mostra uma vez os 5 códigos de recuperação. Com a verificação ativa, o cartão permite criar códigos de recuperação novos e desativá-la, sempre com um código da app.
+  - Quando o Wordfence torna a verificação obrigatória para o papel da conta, não se pode desativar. Durante o período de adaptação, um aviso no topo da área diz até quando a conta tem de a ativar.
+  - O cartão só aparece com o Wordfence ativo, com a verificação ligada e com os papéis «Gestor de condomínios (CONDU)» e «Condómino (CONDU)» aceites em Wordfence › Login Security › Settings.
+- **Verificação em dois passos no registo.** A confirmação do registo da empresa, o registo com o Google e a página do convite (definir a palavra-passe) têm a opção «Ativar a verificação em dois passos a seguir». Quem a marca entra já com o código QR à vista no perfil.
+- **Turnstile na largura do formulário.** O desafio do Cloudflare Turnstile ocupava 300 px e ficava desalinhado do resto do formulário de entrada. Passa a ocupar a largura toda.
+
 ## [0.9.3] - 2026-12-09
 
 Correção da entrada com email e palavra-passe. Não há alterações à base de dados.

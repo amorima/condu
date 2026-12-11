@@ -716,9 +716,15 @@
  * se lhe limita a largura, ou o lado direito do botão fica cortado.
  */
 .condu .condu-google { display: block; min-height: 44px; width: 100%; max-width: 400px; margin-inline: auto; color-scheme: light; }
-/* Campos de plugins de segurança no formulário de entrada (Cloudflare Turnstile, por exemplo). */
-.condu .condu-auth__extra { display: grid; justify-items: start; gap: var(--condu-spacing-xs); max-width: 100%; overflow-x: auto; }
+/*
+ * Campos de plugins de segurança no formulário de entrada (Cloudflare Turnstile,
+ * por exemplo), na largura do formulário. O Turnstile flexível tem no mínimo
+ * 300 px; abaixo disso, o contentor desliza.
+ */
+.condu .condu-auth__extra { display: grid; justify-items: stretch; gap: var(--condu-spacing-xs); max-width: 100%; overflow-x: auto; }
 .condu .condu-auth__extra br { display: none; }
+.condu .condu-auth__extra .cf-turnstile { width: 100%; margin: 0; }
+.condu .condu-auth__extra .cf-turnstile iframe { width: 100% !important; }
 .condu .condu-auth__ligacoes { display: flex; flex-wrap: wrap; gap: var(--condu-spacing-xs) var(--condu-spacing-md); margin: 0; }
 /* Campo armadilha do registo: fora do ecrã para pessoas e leitores de ecrã, visível para robôs. */
 .condu .condu-hp { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
@@ -1167,3 +1173,16 @@ html:not(.condu-js) .condu .condu-bar__menu { display: none; }
 	.condu .condu-shell__corpo { display: block; }
 	.condu.condu-shell { background: none; }
 }
+
+/* ---------------------------------------------------------------- Verificação em dois passos */
+
+.condu .condu-2p__passos { display: grid; gap: var(--condu-spacing-sm); margin: 0 0 var(--condu-spacing-md); padding-left: 1.25em; font-size: 15px; line-height: 22px; }
+.condu .condu-2p__qr { width: 192px; height: 192px; display: grid; place-items: center; margin: var(--condu-spacing-sm) 0; padding: 8px; background: #fff; border: 1px solid var(--condu-border-default); border-radius: var(--condu-radius-md); }
+.condu .condu-2p__qr[hidden] { display: none; }
+.condu .condu-2p__chave { word-break: break-all; font-size: 14px; }
+.condu .condu-2p__codigos { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--condu-spacing-xs); margin: var(--condu-spacing-sm) 0; padding-left: 1.5em; }
+.condu .condu-2p__codigos code { font-size: 15px; letter-spacing: .04em; }
+.condu .condu-2p__mais { margin-top: var(--condu-spacing-sm); }
+.condu .condu-2p__mais > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--condu-text-link); }
+.condu .condu-2p__mais[open] > summary { margin-bottom: var(--condu-spacing-sm); }
+.condu .condu-2p__aviso { margin: calc(-1 * var(--condu-spacing-xs)) 0 var(--condu-spacing-md); }

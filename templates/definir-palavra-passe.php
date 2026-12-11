@@ -32,6 +32,9 @@ $min                   = \Condu\Entrada::MIN_PASSWORD;
 			echo '<input type="text" class="condu-sr" name="conta_visivel" value="' . esc_attr( $user->user_login ) . '" autocomplete="username" readonly tabindex="-1" aria-hidden="true">';
 			echo condu_field( array( 'name' => 'password', 'label' => 'Nova palavra-passe', 'type' => 'password', 'required' => true, 'help' => sprintf( 'Pelo menos %d caracteres.', $min ), 'attrs' => array( 'minlength' => $min, 'autocomplete' => 'new-password' ) ) ); // phpcs:ignore
 			echo condu_field( array( 'name' => 'password_confirmar', 'label' => 'Confirme a palavra-passe', 'type' => 'password', 'required' => true, 'attrs' => array( 'minlength' => $min, 'autocomplete' => 'new-password' ) ) ); // phpcs:ignore
+			if ( \Condu\Dois_Passos::pode_ativar( $user ) && ! \Condu\Dois_Passos::ativo( $user ) ) {
+				echo condu_template( 'partials/dois-passos-opcao' ); // phpcs:ignore
+			}
 			?>
 			<div class="condu-actions"><?php echo condu_button( 'Guardar palavra-passe', 'primario', array( 'icon' => 'cadeado', 'class' => 'condu-btn--bloco' ) ); // phpcs:ignore ?></div>
 		<?php echo condu_form_close(); // phpcs:ignore ?>
