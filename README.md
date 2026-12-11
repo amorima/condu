@@ -6,7 +6,7 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
-- Versão 0.11.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
+- Versão 0.11.1 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -348,7 +348,7 @@ O ecrã do código da app é do CONDU. O Wordfence continua a validar o código,
 
 O site está atrás da VPN da faculdade, mas isso não impede a entrada com o Google: o Google nunca contacta o servidor. É o navegador que recebe a confirmação do Google e o servidor que a valida, pedindo as chaves públicas ao Google.
 
-**Plugins de segurança na entrada.** O formulário de entrada do CONDU envia para a página de entrada do WordPress (no servidor, `/entrar/`) e mostra os campos que os plugins de segurança lá põem, como o desafio do Cloudflare Turnstile, na largura do formulário (até 380 px, o máximo que o Turnstile desenha sem cortar a borda). Se um desses plugins recusar a entrada, a mensagem diz o motivo em vez de «Email ou palavra-passe incorretos».
+**Plugins de segurança na entrada.** O formulário de entrada do CONDU envia para a página de entrada do WordPress (no servidor, `/entrar/`) e mostra os campos que os plugins de segurança lá põem, como o desafio do Cloudflare Turnstile, na largura do formulário. Acima de 380 px, o Turnstile fica com 380 px, porque a Cloudflare corta-lhe a borda direita. Em ecrãs estreitos, onde o formulário tem menos de 300 px (o mínimo da Cloudflare), o widget encolhe por inteiro até caber. Se um desses plugins recusar a entrada, a mensagem diz o motivo em vez de «Email ou palavra-passe incorretos».
 
 **O código por email depende do envio de email.** Se o servidor não enviar correio, nenhuma empresa nem nenhum condómino consegue entrar com a palavra-passe. Nesse caso, desligue o código em CONDU › Definições › Entrada até o correio funcionar.
 

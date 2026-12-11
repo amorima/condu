@@ -2,6 +2,12 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.11.1] - 2026-12-11
+
+Correção do Turnstile em ecrãs estreitos. Não há alterações à base de dados.
+
+- Em telemóveis com o formulário de entrada com menos de 300 px, o mínimo da Cloudflare, o desafio do Turnstile saía da caixa e aparecia uma barra de deslocamento. O widget passa a encolher por inteiro até à largura do formulário e acompanha a rotação do ecrã.
+
 ## [0.11.0] - 2026-12-11
 
 Lembrar o dispositivo na verificação em dois passos. Não há alterações à base de dados.

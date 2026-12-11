@@ -950,3 +950,56 @@
 		}
 	}, 10000 );
 }() );
+
+/*
+ * Desafio do Cloudflare Turnstile na entrada: a Cloudflare não o desenha com
+ * menos de 300 px. Em ecrãs estreitos, encolhe-se o widget inteiro à largura
+ * do formulário, como um botão, em vez de o deixar sair da caixa.
+ */
+( function () {
+	var MINIMO = 300;
+	var caixas = document.querySelectorAll( '.condu-auth__extra' );
+	if ( ! caixas.length ) {
+		return;
+	}
+
+	function ajustar( caixa ) {
+		var w = caixa.querySelector( '.cf-turnstile' );
+		if ( ! w ) {
+			return;
+		}
+		var largura = caixa.clientWidth;
+		if ( largura > 0 && largura < MINIMO ) {
+			var escala = largura / MINIMO;
+			caixa.classList.add( 'condu-auth__extra--escala' );
+			w.style.width = MINIMO + 'px';
+			w.style.transform = 'scale(' + escala + ')';
+			// A escala não muda o espaço ocupado: tira-se a altura que sobra.
+			w.style.marginBottom = ( w.offsetHeight * ( escala - 1 ) ) + 'px';
+		} else {
+			caixa.classList.remove( 'condu-auth__extra--escala' );
+			w.style.width = '';
+			w.style.transform = '';
+			w.style.marginBottom = '';
+		}
+	}
+
+	caixas.forEach( function ( caixa ) {
+		ajustar( caixa );
+		if ( window.ResizeObserver ) {
+			var ro = new ResizeObserver( function () {
+				ajustar( caixa );
+			} );
+			ro.observe( caixa );
+			// A altura do widget só se conhece depois de a Cloudflare o desenhar.
+			var w = caixa.querySelector( '.cf-turnstile' );
+			if ( w ) {
+				ro.observe( w );
+			}
+		} else {
+			window.addEventListener( 'resize', function () {
+				ajustar( caixa );
+			} );
+		}
+	} );
+}() );
