@@ -2,6 +2,15 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.11.0] - 2026-12-11
+
+Lembrar o dispositivo na verificação em dois passos. Não há alterações à base de dados.
+
+- **Lembrar este dispositivo.** O ecrã do código da app tem a opção «Lembrar este dispositivo durante 30 dias», como a entrada do WordPress com o Wordfence. Com ela marcada, as entradas seguintes nesse navegador não pedem o código, com a palavra-passe ou com o Google.
+  - A opção só aparece com «Allow remembering device for 30 days» ligado em Wordfence › Login Security › Settings. O prazo é o do Wordfence.
+  - O CONDU usa o cookie do Wordfence: um navegador lembrado na entrada do wp-admin também fica lembrado no CONDU, e ao contrário.
+  - Desativar e voltar a ativar a verificação anula os dispositivos lembrados.
+
 ## [0.10.1] - 2026-12-11
 
 Correção do Turnstile na página de entrada. Não há alterações à base de dados.

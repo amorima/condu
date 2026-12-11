@@ -911,6 +911,10 @@ class Actions {
 			self::back( $r->get_error_message(), 'erro', Entrada::url_codigo(), 'codigo' );
 		}
 		list( $user, $lembrar, $destino ) = $r;
+		// Só tem efeito com a verificação em dois passos ativa (código da app).
+		if ( self::bool( 'lembrar_dispositivo' ) ) {
+			Dois_Passos::lembrar( $user );
+		}
 		Entrada::iniciar_sessao( $user, $lembrar );
 		wp_safe_redirect( $destino );
 		exit;

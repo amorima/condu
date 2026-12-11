@@ -100,6 +100,44 @@ class Dois_Passos {
 	}
 
 	/**
+	 * Dias durante os quais o navegador fica lembrado depois do código certo, ou
+	 * 0 se a opção «Allow remembering device» estiver desligada no Wordfence.
+	 */
+	public static function dias_lembrar(): int {
+		if ( ! self::disponivel()
+			|| ! method_exists( 'WordfenceLS\Controller_Users', 'remember_2fa' )
+			|| ! method_exists( 'WordfenceLS\Controller_Users', 'has_remembered_2fa' )
+			|| ! method_exists( 'WordfenceLS\Controller_Settings', 'get_bool' )
+			|| ! defined( 'WordfenceLS\Controller_Settings::OPTION_REMEMBER_DEVICE_ENABLED' ) ) {
+			return 0;
+		}
+		$s = \WordfenceLS\Controller_Settings::shared();
+		if ( ! $s->get_bool( \WordfenceLS\Controller_Settings::OPTION_REMEMBER_DEVICE_ENABLED ) ) {
+			return 0;
+		}
+		$segundos = 30 * DAY_IN_SECONDS;
+		if ( method_exists( $s, 'get_int' ) && defined( 'WordfenceLS\Controller_Settings::OPTION_REMEMBER_DEVICE_DURATION' ) ) {
+			$segundos = (int) $s->get_int( \WordfenceLS\Controller_Settings::OPTION_REMEMBER_DEVICE_DURATION );
+		}
+		return max( 1, (int) round( $segundos / DAY_IN_SECONDS ) );
+	}
+
+	/**
+	 * Este navegador já confirmou o código da conta e ficou lembrado (cookie do
+	 * Wordfence, ligado à ativação atual da verificação).
+	 */
+	public static function lembrado( \WP_User $u ): bool {
+		return self::dias_lembrar() > 0 && self::ativo( $u ) && (bool) \WordfenceLS\Controller_Users::shared()->has_remembered_2fa( $u );
+	}
+
+	/** Lembra este navegador, com o mesmo cookie da entrada do Wordfence. */
+	public static function lembrar( \WP_User $u ): void {
+		if ( self::dias_lembrar() > 0 && self::ativo( $u ) && ! headers_sent() ) {
+			\WordfenceLS\Controller_Users::shared()->remember_2fa( $u );
+		}
+	}
+
+	/**
 	 * Diz se o Wordfence obriga a conta a ter a verificação em dois passos e,
 	 * no período de adaptação, a partir de quando.
 	 *

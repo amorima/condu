@@ -6,7 +6,7 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
-- Versão 0.10.1 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
+- Versão 0.11.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -328,6 +328,7 @@ As contas de administração do sítio não entram pelo Google nem recebem o có
 - Ativa-se no cartão «Verificação em dois passos» das Definições (empresa) ou do Perfil (condómino): lê-se o código QR com a app (ou escreve-se a chave) e confirma-se com o primeiro código. Só depois fica ativa, e os códigos de recuperação aparecem uma única vez.
 - No registo da empresa, no registo com o Google e no convite, a opção «Ativar a verificação em dois passos a seguir» leva logo ao código QR.
 - Para criar códigos de recuperação novos ou desativar a verificação, pede-se um código da app.
+- No ecrã do código, a opção «Lembrar este dispositivo durante 30 dias» dispensa o código nas entradas seguintes nesse navegador, também com o Google. Só aparece com «Allow remembering device for 30 days» ligado no Wordfence, e usa o mesmo cookie da entrada do wp-admin. O prazo segue o do Wordfence. Desativar e voltar a ativar a verificação anula os dispositivos lembrados.
 - Quem perde o telemóvel e os códigos de recuperação pede ao administrador da plataforma que desative a verificação na conta (wp-admin › Utilizadores, ou Wordfence › Login Security).
 
 Os segredos ficam guardados pelo Wordfence, não pelo CONDU. Para o cartão aparecer, em Wordfence › Login Security › Settings:

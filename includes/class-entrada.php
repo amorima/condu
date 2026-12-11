@@ -420,9 +420,12 @@ class Entrada {
 			Google::marcar_password( (int) $user->ID, true );
 		}
 		// Com a verificação em dois passos ativa, o código da app substitui o
-		// código por email. Chega-se aqui com ela ativa quando o Wordfence não
-		// pediu o código (dispositivo lembrado, endereço na lista branca): o
-		// CONDU pede-o na mesma.
+		// código por email. Num navegador lembrado depois de um código certo, a
+		// entrada segue sem código. Noutros casos em que o Wordfence não pediu o
+		// código (endereço na lista branca, por exemplo), o CONDU pede-o na mesma.
+		if ( Dois_Passos::lembrado( $user ) ) {
+			return $user;
+		}
 		if ( Dois_Passos::ativo( $user ) ) {
 			if ( wp_doing_ajax() ) {
 				return new \WP_Error( 'condu_codigo', 'Para entrar com esta conta, use a página de entrada do CONDU: a entrada é confirmada com o código da app de autenticação.' );
@@ -514,12 +517,12 @@ class Entrada {
 	/**
 	 * Inicia a sessão depois de confirmada a identidade sem palavra-passe
 	 * (Google, ligação do email). Com a verificação em dois passos ativa, pede
-	 * antes o código da app e termina o pedido.
+	 * antes o código da app e termina o pedido, salvo num navegador lembrado.
 	 *
 	 * @param string $aviso Mensagem para a vista do código, quando a pede.
 	 */
 	public static function entrar( \WP_User $u, bool $lembrar, string $destino, string $aviso = '' ): void {
-		if ( Dois_Passos::ativo( $u ) ) {
+		if ( Dois_Passos::ativo( $u ) && ! Dois_Passos::lembrado( $u ) ) {
 			self::pedir_app( $u, $lembrar, self::destino_seguro( $destino ), $aviso );
 		}
 		self::iniciar_sessao( $u, $lembrar );
