@@ -1184,6 +1184,8 @@ html:not(.condu-js) .condu .condu-bar__menu { display: none; }
 .condu .condu-2p__qr[hidden] { display: none; }
 /* Cartão «App CONDU» (partials/app-instalar): o condu.js mostra as partes certas. */
 .condu [data-condu-app][hidden], .condu [data-condu-app] [hidden] { display: none; }
+.condu [data-condu-push-cartao] [hidden] { display: none; }
+.condu [data-condu-push-estado]:empty { display: none; }
 .condu .condu-2p__chave { word-break: break-all; font-size: 14px; }
 .condu .condu-2p__codigos { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--condu-spacing-xs); margin: var(--condu-spacing-sm) 0; padding-left: 1.5em; }
 .condu .condu-2p__codigos code { font-size: 15px; letter-spacing: .04em; }

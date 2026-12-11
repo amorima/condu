@@ -25,6 +25,7 @@ class Install {
 
 	public static function deactivate(): void {
 		wp_clear_scheduled_hook( 'condu_diario' );
+		wp_clear_scheduled_hook( 'condu_push_enviar' );
 		flush_rewrite_rules();
 	}
 
@@ -482,6 +483,29 @@ class Install {
 				UNIQUE KEY token_hash (token_hash),
 				UNIQUE KEY email (email),
 				KEY expira_em (expira_em)
+			) $c;",
+			// Browsers com notificações push (Condu\Push). O endpoint é secreto:
+			// procura-se sempre pelo hash.
+			"CREATE TABLE {$t('push')} (
+				id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+				user_id bigint(20) unsigned NOT NULL,
+				endpoint text NOT NULL,
+				endpoint_hash char(64) NOT NULL,
+				p256dh varchar(100) NOT NULL,
+				auth varchar(40) NOT NULL,
+				criado_em datetime NOT NULL,
+				atualizado_em datetime NOT NULL,
+				PRIMARY KEY  (id),
+				UNIQUE KEY endpoint_hash (endpoint_hash),
+				KEY user_id (user_id)
+			) $c;",
+			// Avisos push por enviar, um por destinatário (tarefa condu_push_enviar).
+			"CREATE TABLE {$t('push_fila')} (
+				id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+				user_id bigint(20) unsigned NOT NULL,
+				dados text NOT NULL,
+				criado_em datetime NOT NULL,
+				PRIMARY KEY  (id)
 			) $c;",
 		);
 	}

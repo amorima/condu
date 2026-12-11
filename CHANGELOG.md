@@ -2,6 +2,22 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.13.0] - 2026-12-11
+
+Notificações push na app, sem plugin e sem serviços pagos. A base de dados ganha duas tabelas (`push` e `push_fila`), criadas sozinhas na atualização.
+
+- **Ativar.** O cartão «Notificações», nas Definições da empresa e no Perfil do condómino, tem «Ativar neste aparelho». O browser pede autorização e, a partir daí, o aparelho recebe os avisos. «Desativar neste aparelho» desliga-os só nesse aparelho.
+- **Avisos.** Os mesmos momentos dos emails:
+  - condómino: pagamento recebido, quota em atraso, mudança de estado de uma ocorrência que reportou, convocatória de assembleia, aviso no mural, mensagem nova;
+  - empresa (titular e funcionários com a área e o condomínio): ocorrência nova, dívida perto dos 90 dias, pedido de declaração de encargos, mensagem nova.
+
+  Quem causa o aviso não o recebe. Em «Escolher os avisos», cada pessoa liga ou desliga cada tipo.
+- **Privacidade.** Os avisos aparecem no ecrã bloqueado, por isso não levam valores, nomes nem frações; o clique abre a página certa da área. O conteúdo segue cifrado e o serviço de push do browser (Google, Apple, Mozilla ou Microsoft) não o lê.
+- **Aparelhos partilhados.** Ao sair, o aparelho deixa de receber avisos dessa conta. Se outra conta entrar no mesmo browser, a subscrição anterior é anulada; se for a mesma conta, os avisos voltam sozinhos.
+- **iPhone e iPad**: só com o CONDU instalado no ecrã principal e com o iOS 16.4 ou mais recente. O cartão explica isso no Safari.
+- **Interruptor** em CONDU › Definições › Entrada («Notificações», ligado por omissão). Precisa da app ligada e do OpenSSL do PHP com curvas elípticas; o wp-admin avisa se faltar.
+- Os avisos saem por uma tarefa do WP-Cron, em lotes, para um aviso a um prédio inteiro não passar dos 30 segundos do pedido.
+
 ## [0.12.0] - 2026-12-11
 
 O CONDU como app no telemóvel e no computador (PWA), sem plugin de PWA. Não há alterações à base de dados.

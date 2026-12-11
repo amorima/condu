@@ -38,6 +38,7 @@ final class Plugin {
 		Google::init();
 		Dois_Passos::init();
 		App::init();
+		Push::init();
 
 		if ( is_admin() ) {
 			Admin::init();

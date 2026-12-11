@@ -67,6 +67,7 @@ foreach ( $registos as $r ) {
 		</div>
 
 		<?php echo condu_template( 'partials/app-instalar' ); // phpcs:ignore ?>
+		<?php echo condu_template( 'partials/notificacoes', array( 'perfil' => 'condomino' ) ); // phpcs:ignore ?>
 		<?php echo condu_template( 'partials/tutorial-rever' ); // phpcs:ignore ?>
 	</div>
 </div>

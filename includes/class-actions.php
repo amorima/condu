@@ -35,6 +35,7 @@ class Actions {
 		'equipa_convidar', 'equipa_guardar', 'equipa_estado', 'equipa_remover', 'tutorial',
 		'google_ligar', 'google_desligar',
 		'dois_passos_iniciar', 'dois_passos_ativar', 'dois_passos_cancelar', 'dois_passos_desativar', 'dois_passos_codigos',
+		'push', 'push_preferencias',
 	);
 
 	/**
@@ -2418,5 +2419,52 @@ class Actions {
 			exit;
 		}
 		self::back( 'Pode rever o tutorial nas definições da conta.', 'info' );
+	}
+
+	/**
+	 * Subscrição push deste browser, pedida pelo condu.js com fetch: op
+	 * subscrever (guarda), verificar (diz se é deste utilizador) ou cancelar
+	 * (apaga). Responde em JSON, sem redirecionar.
+	 */
+	private static function a_push(): void {
+		// O endpoint tem de ficar tal como o browser o deu (o serviço de push não
+		// aceita outro); Push::endpoint_valido() só aceita HTTPS dos serviços conhecidos.
+		$endpoint = isset( $_POST['endpoint'] ) ? preg_replace( '/[\x00-\x20\x7f]/', '', (string) wp_unslash( $_POST['endpoint'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$uid      = get_current_user_id();
+		switch ( self::str( 'op' ) ) {
+			case 'subscrever':
+				if ( ! Push::ativa() ) {
+					wp_send_json( array( 'ok' => false ), 403 );
+				}
+				$ok = Push::guardar( $uid, $endpoint, self::str( 'p256dh' ), self::str( 'auth' ) );
+				wp_send_json( array( 'ok' => $ok ), $ok ? 200 : 400 );
+				break;
+			case 'verificar':
+				wp_send_json(
+					array(
+						'ok'     => true,
+						'estado' => Push::verificar( $uid, $endpoint ),
+					)
+				);
+				break;
+			case 'cancelar':
+				Push::apagar( $endpoint );
+				wp_send_json( array( 'ok' => true ) );
+				break;
+		}
+		wp_send_json( array( 'ok' => false ), 400 );
+	}
+
+	/** Tipos de notificação escolhidos no cartão das notificações. */
+	private static function a_push_preferencias(): void {
+		$mostrados = array_map( 'sanitize_key', explode( ',', self::str( 'mostrados' ) ) );
+		$tipos     = array();
+		foreach ( $mostrados as $t ) {
+			if ( self::bool( 'push_' . $t ) ) {
+				$tipos[] = $t;
+			}
+		}
+		Push::guardar_preferencias( get_current_user_id(), $tipos, $mostrados );
+		self::back( 'Preferências das notificações guardadas.' );
 	}
 }

@@ -1061,3 +1061,243 @@
 		cartao.hidden = true;
 	} );
 }() );
+
+/*
+ * Notificações push (Condu\Push). O cartão «Notificações» ativa ou desativa
+ * este browser. Em cada página, a subscrição deste browser é conferida com o
+ * servidor: se era de outra conta (aparelho partilhado), é anulada. Ao sair,
+ * o servidor esquece este browser até a mesma conta voltar a entrar.
+ */
+( function () {
+	var meta = document.querySelector( 'meta[name="condu-push"]' );
+	var cartao = document.querySelector( '[data-condu-push-cartao]' );
+	var MARCA = 'condu-push';
+	var suporta = !! meta && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
+	var conta = meta ? meta.getAttribute( 'data-conta' ) : '';
+
+	function ler( chave, guardado ) {
+		try {
+			return guardado.getItem( chave );
+		} catch ( e ) {
+			return null;
+		}
+	}
+
+	function gravar( chave, valor, guardado ) {
+		try {
+			if ( null === valor ) {
+				guardado.removeItem( chave );
+			} else {
+				guardado.setItem( chave, valor );
+			}
+		} catch ( e ) {}
+	}
+
+	/* Pedido à ação condu_push (Actions::a_push), com a subscrição deste browser. */
+	function pedir( op, sub ) {
+		var fd = new FormData();
+		fd.append( 'action', 'condu_push' );
+		fd.append( '_condu_nonce', meta.getAttribute( 'data-nonce' ) );
+		fd.append( 'op', op );
+		if ( sub ) {
+			var j = sub.toJSON();
+			fd.append( 'endpoint', j.endpoint || '' );
+			if ( j.keys ) {
+				fd.append( 'p256dh', j.keys.p256dh || '' );
+				fd.append( 'auth', j.keys.auth || '' );
+			}
+		}
+		return window.fetch( meta.getAttribute( 'data-url' ), { method: 'POST', body: fd, credentials: 'same-origin', keepalive: 'cancelar' === op } ).then( function ( r ) {
+			return r.json();
+		} );
+	}
+
+	/* Chave pública VAPID (base64url) no formato que o subscribe() pede. */
+	function chave( b64 ) {
+		var falta = ( 4 - b64.length % 4 ) % 4;
+		var bin = window.atob( ( b64 + '==='.slice( 0, falta ) ).replace( /-/g, '+' ).replace( /_/g, '/' ) );
+		var out = new Uint8Array( bin.length );
+		for ( var i = 0; i < bin.length; i++ ) {
+			out[ i ] = bin.charCodeAt( i );
+		}
+		return out;
+	}
+
+	function subscricao() {
+		return navigator.serviceWorker.ready.then( function ( reg ) {
+			return reg.pushManager.getSubscription();
+		} );
+	}
+
+	function anular( sub ) {
+		gravar( MARCA, null, window.localStorage );
+		return sub ? sub.unsubscribe().catch( function () {} ) : Promise.resolve();
+	}
+
+	/* Confere a subscrição deste browser; devolve true se for desta conta. */
+	function conferir() {
+		return subscricao().then( function ( sub ) {
+			if ( ! sub ) {
+				return false;
+			}
+			if ( ler( MARCA, window.sessionStorage ) === conta ) {
+				return true;
+			}
+			return pedir( 'verificar', sub ).then( function ( r ) {
+				if ( 'meu' === r.estado ) {
+					return true;
+				}
+				// Subscrição nova (renovada pelo browser, ou depois de sair) da mesma conta: volta a guardá-la.
+				if ( 'novo' === r.estado && ler( MARCA, window.localStorage ) === conta && 'granted' === Notification.permission ) {
+					return pedir( 'subscrever', sub ).then( function ( s ) {
+						return !! s.ok;
+					} );
+				}
+				return anular( sub ).then( function () {
+					return false;
+				} );
+			} ).then( function ( meu ) {
+				gravar( MARCA, meu ? conta : null, window.sessionStorage );
+				return meu;
+			} );
+		} ).catch( function () {
+			return false;
+		} );
+	}
+
+	if ( suporta ) {
+		window.addEventListener( 'load', function () {
+			conferir().then( mostrar );
+		} );
+
+		// Ao sair, o servidor deixa de enviar para este browser.
+		document.addEventListener( 'click', function ( e ) {
+			var a = e.target.closest ? e.target.closest( 'a[href*="action=logout"]' ) : null;
+			if ( ! a || e.defaultPrevented || e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey ) {
+				return;
+			}
+			e.preventDefault();
+			var saiu = false;
+			var seguir = function () {
+				if ( saiu ) {
+					return;
+				}
+				saiu = true;
+				gravar( MARCA, null, window.sessionStorage );
+				window.location.href = a.href;
+			};
+			window.setTimeout( seguir, 1500 );
+			subscricao().then( function ( sub ) {
+				return sub ? pedir( 'cancelar', sub ) : null;
+			} ).catch( function () {} ).then( seguir );
+		} );
+	}
+
+	if ( ! cartao ) {
+		return;
+	}
+	var estado = cartao.querySelector( '[data-condu-push-estado]' );
+	var ativar = cartao.querySelector( '[data-condu-push-ativar]' );
+	var desativar = cartao.querySelector( '[data-condu-push-desativar]' );
+	var partes = {
+		ios: cartao.querySelector( '[data-condu-push-ios]' ),
+		sem: cartao.querySelector( '[data-condu-push-sem]' ),
+		bloqueadas: cartao.querySelector( '[data-condu-push-bloqueadas]' )
+	};
+
+	function so( nome ) {
+		Object.keys( partes ).forEach( function ( k ) {
+			partes[ k ].hidden = k !== nome;
+		} );
+	}
+
+	function mostrar( ativas ) {
+		ativar.hidden = true;
+		desativar.hidden = true;
+		if ( ! suporta ) {
+			var eIos = /iphone|ipad|ipod/i.test( navigator.userAgent ) || ( 'MacIntel' === navigator.platform && navigator.maxTouchPoints > 1 );
+			var instalada = true === window.navigator.standalone || ( window.matchMedia && window.matchMedia( '(display-mode: standalone)' ).matches );
+			so( eIos && ! instalada ? 'ios' : 'sem' );
+			estado.textContent = '';
+			return;
+		}
+		if ( 'denied' === Notification.permission ) {
+			so( 'bloqueadas' );
+			estado.textContent = '';
+			return;
+		}
+		so( '' );
+		estado.textContent = ativas ? 'As notificações estão ativas neste aparelho.' : 'As notificações estão desligadas neste aparelho.';
+		( ativas ? desativar : ativar ).hidden = false;
+	}
+
+	function ocupado( botao, sim ) {
+		var b = botao.querySelector( 'button' );
+		b.disabled = sim;
+		b.setAttribute( 'aria-busy', sim ? 'true' : 'false' );
+	}
+
+	function falhou() {
+		estado.textContent = 'Não foi possível mudar as notificações. Recarregue a página e tente de novo.';
+	}
+
+	if ( ! suporta ) {
+		mostrar( false );
+		return;
+	}
+	mostrar( false );
+
+	ativar.querySelector( 'button' ).addEventListener( 'click', function () {
+		ocupado( ativar, true );
+		// O pedido de permissão tem de sair deste clique.
+		Notification.requestPermission().then( function ( p ) {
+			if ( 'granted' !== p ) {
+				return false;
+			}
+			return navigator.serviceWorker.ready.then( function ( reg ) {
+				// Uma subscrição antiga (por exemplo, com outra chave) sai antes da nova.
+				return reg.pushManager.getSubscription().then( function ( antiga ) {
+					return antiga ? antiga.unsubscribe() : true;
+				} ).then( function () {
+					return reg.pushManager.subscribe( { userVisibleOnly: true, applicationServerKey: chave( meta.content ) } );
+				} );
+			} ).then( function ( sub ) {
+				return pedir( 'subscrever', sub ).then( function ( r ) {
+					if ( ! r.ok ) {
+						sub.unsubscribe();
+						throw new Error( 'recusado' );
+					}
+					gravar( MARCA, conta, window.localStorage );
+					gravar( MARCA, conta, window.sessionStorage );
+					return true;
+				} );
+			} );
+		} ).then( function ( ativas ) {
+			ocupado( ativar, false );
+			mostrar( ativas );
+		} ).catch( function () {
+			ocupado( ativar, false );
+			mostrar( false );
+			falhou();
+		} );
+	} );
+
+	desativar.querySelector( 'button' ).addEventListener( 'click', function () {
+		ocupado( desativar, true );
+		subscricao().then( function ( sub ) {
+			if ( ! sub ) {
+				return null;
+			}
+			return pedir( 'cancelar', sub ).then( function () {
+				return anular( sub );
+			} );
+		} ).then( function () {
+			gravar( MARCA, null, window.sessionStorage );
+			ocupado( desativar, false );
+			mostrar( false );
+		} ).catch( function () {
+			ocupado( desativar, false );
+			falhou();
+		} );
+	} );
+}() );
