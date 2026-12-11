@@ -9,6 +9,7 @@
  * @package Condu
  */
 
+use Condu\Dois_Passos;
 use Condu\Entrada;
 
 defined( 'ABSPATH' ) || exit;
@@ -45,9 +46,16 @@ $app = Entrada::pedido_app( $p );
 					),
 				)
 			);
+			$dias = Dois_Passos::dias_lembrar();
 			?>
+			<?php if ( $dias > 0 ) : ?>
+				<div class="condu-field condu-field--check"><label for="condu-lembrar-dispositivo"><input type="checkbox" id="condu-lembrar-dispositivo" name="lembrar_dispositivo" value="1"> <?php echo esc_html( 1 === $dias ? 'Lembrar este dispositivo durante 1 dia' : sprintf( 'Lembrar este dispositivo durante %d dias', $dias ) ); ?></label></div>
+			<?php endif; ?>
 			<div class="condu-actions"><?php echo condu_button( 'Confirmar e entrar', 'primario', array( 'icon' => 'visto', 'class' => 'condu-btn--bloco' ) ); // phpcs:ignore ?></div>
 		<?php echo condu_form_close(); // phpcs:ignore ?>
+		<?php if ( $dias > 0 ) : ?>
+			<p class="condu-small condu-muted">Com a opção marcada, as entradas seguintes neste navegador não pedem o código. Não a marque num computador partilhado.</p>
+		<?php endif; ?>
 		<p class="condu-small condu-muted">Perdeu o telemóvel e os códigos de recuperação? Peça ao administrador da plataforma que desative a verificação em dois passos na sua conta.</p>
 		<p class="condu-small"><a href="<?php echo esc_url( condu_url() ); ?>">Voltar à entrada</a></p>
 	<?php else : ?>
