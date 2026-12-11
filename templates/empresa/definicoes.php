@@ -64,6 +64,7 @@ $editavel = $dono && in_array( $empresa->estado, array( 'experiencia', 'ativa' )
 			<?php endif; ?>
 		</div>
 
+		<?php echo condu_template( 'partials/app-instalar' ); // phpcs:ignore ?>
 		<?php echo condu_template( 'partials/tutorial-rever' ); // phpcs:ignore ?>
 	</div>
 </div>

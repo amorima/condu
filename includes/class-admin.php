@@ -79,6 +79,7 @@ class Admin {
 			$aviso = '&google=invalido';
 		}
 		$s['codigo_email'] = empty( $_POST['codigo_email'] ) ? 0 : 1;
+		$s['app']          = empty( $_POST['app'] ) ? 0 : 1;
 		update_option( 'condu_settings', $s );
 		wp_safe_redirect( admin_url( 'admin.php?page=condu&guardado=1' . $aviso ) );
 		exit;
@@ -253,6 +254,8 @@ class Admin {
 		echo '<p class="description">Mostra os botões do Google na entrada, no registo de empresa, no convite e no perfil. Vazio, os botões não aparecem. O Client ID é público; não há segredo do cliente a guardar. Na Google Cloud Console: ecrã de consentimento externo e publicado, com os âmbitos openid, email e profile; cliente do tipo «Aplicação Web» com a origem JavaScript <code>' . esc_html( (string) wp_parse_url( home_url(), PHP_URL_SCHEME ) . '://' . (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) . '</code>. As contas de administração do sítio nunca entram pelo Google.</p></td></tr>';
 		echo '<tr><th>Código por email</th><td><label><input type="checkbox" name="codigo_email" value="1"' . checked( (bool) $s['codigo_email'], true, false ) . '> Pedir um código de 6 algarismos, enviado por email, quando uma empresa ou um condómino entra com a palavra-passe</label>';
 		echo '<p class="description"><strong>O envio de email tem de estar a funcionar.</strong> Se o servidor não enviar correio, nenhuma empresa nem nenhum condómino consegue entrar com a palavra-passe (a entrada com o Google continua a funcionar). Os administradores do sítio não recebem o código.</p></td></tr>';
+		echo '<tr><th>App (PWA)</th><td><label><input type="checkbox" name="app" value="1"' . checked( (bool) $s['app'], true, false ) . '> Deixar instalar o CONDU como app no telemóvel e no computador</label>';
+		echo '<p class="description">A app abre a área CONDU sem a barra do browser. Guarda no aparelho só o CSS, o JavaScript e as fontes do CONDU, nunca as páginas da área. Desligada, a app deixa de se poder instalar e os browsers onde já estava instalada apagam essa cache na visita seguinte.</p></td></tr>';
 		echo '</table>';
 		submit_button( 'Guardar definições' );
 		echo '</form>';

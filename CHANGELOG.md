@@ -2,6 +2,15 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.12.0] - 2026-12-11
+
+O CONDU como app no telemóvel e no computador (PWA), sem plugin de PWA. Não há alterações à base de dados.
+
+- **Instalar a app.** As páginas do CONDU passam a ter manifesto, ícones e service worker. No Android e no Chrome ou Edge do computador, o cartão «App CONDU» (Definições da empresa e da plataforma, Perfil do condómino) tem o botão «Instalar a app». No iPhone e no iPad, o cartão explica como adicionar ao ecrã principal no Safari. Dentro da app instalada, o cartão não aparece.
+- **Sem ligação**, a app mostra uma página própria com «Tentar de novo».
+- **Privacidade.** A cache guarda só o CSS, o JavaScript, as fontes e a página sem ligação, e renova-se a cada versão. As páginas da área, com quotas, condóminos e documentos, vêm sempre do servidor e nunca ficam no aparelho. A app e o service worker ficam limitados à pasta do sítio do grupo, porque o domínio é partilhado com outros grupos.
+- **Interruptor** em CONDU › Definições › Entrada («App (PWA)», ligado por omissão). Desligado, o service worker apaga a cache e anula-se na visita seguinte.
+
 ## [0.11.2] - 2026-12-11
 
 Correção da entrada das contas de administração com a verificação em dois passos. Não há alterações à base de dados.
