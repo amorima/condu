@@ -719,12 +719,12 @@
 /*
  * Campos de plugins de segurança no formulário de entrada (Cloudflare Turnstile,
  * por exemplo), na largura do formulário. O Turnstile flexível tem no mínimo
- * 300 px; abaixo disso, o contentor desliza.
+ * 300 px; abaixo disso, o contentor desliza. Acima de 380 px, o conteúdo do
+ * iframe da Cloudflare passa a borda direita e fica cortado, daí o máximo.
  */
 .condu .condu-auth__extra { display: grid; justify-items: stretch; gap: var(--condu-spacing-xs); max-width: 100%; overflow-x: auto; }
 .condu .condu-auth__extra br { display: none; }
-.condu .condu-auth__extra .cf-turnstile { width: 100%; margin: 0; }
-.condu .condu-auth__extra .cf-turnstile iframe { width: 100% !important; }
+.condu .condu-auth__extra .cf-turnstile { width: 100%; max-width: 380px; margin: 0; }
 .condu .condu-auth__ligacoes { display: flex; flex-wrap: wrap; gap: var(--condu-spacing-xs) var(--condu-spacing-md); margin: 0; }
 /* Campo armadilha do registo: fora do ecrã para pessoas e leitores de ecrã, visível para robôs. */
 .condu .condu-hp { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
