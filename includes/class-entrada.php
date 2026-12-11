@@ -16,7 +16,9 @@
  *
  * Com a verificação em dois passos do Wordfence ativa (Condu\Dois_Passos), o
  * código da app de autenticação substitui o do email e é pedido também na
- * entrada com o Google e depois das ligações do email (entrar()).
+ * entrada com o Google e depois das ligações do email (entrar()). Os
+ * administradores com a verificação ativa que entram pelo formulário do CONDU
+ * também confirmam o código da app na vista do CONDU, validado pelo Wordfence.
  *
  * @package Condu
  */
@@ -170,7 +172,7 @@ class Entrada {
 		}
 		// Recusas do Wordfence, que vêm em inglês.
 		$wordfence = array(
-			'wfls_twofactor_required'     => 'Esta conta tem a verificação em dois passos ativa. As contas de administração entram pelo wp-admin.',
+			'wfls_twofactor_required'     => 'Falta o código da verificação em dois passos. Tente de novo.',
 			'wfls_twofactor_failed'       => 'O código da verificação em dois passos está errado ou expirou.',
 			'wfls_additionalauth_blocked' => 'A verificação em dois passos é obrigatória para esta conta e ainda não foi ativada. Peça ajuda ao administrador da plataforma.',
 		);
@@ -401,10 +403,13 @@ class Entrada {
 		}
 		// Verificação em dois passos do Wordfence: a palavra-passe está certa, mas
 		// falta o código da app. O formulário do CONDU não tem a janela do
-		// Wordfence, por isso o código pede-se na vista própria.
+		// Wordfence, por isso o código pede-se na vista própria. As contas de
+		// administração e as de fora do CONDU só passam por aqui quando entram
+		// pelo formulário do CONDU; no wp-login.php fica a janela do Wordfence.
 		if ( is_wp_error( $user ) && array( 'wfls_twofactor_required' ) === $user->get_error_codes() ) {
 			$c = Dois_Passos::candidato();
-			if ( $c && Google::do_condu( $c ) && ! Google::excluido( $c ) && ! wp_doing_ajax() ) {
+			$do_condu = $c && Google::do_condu( $c ) && ! Google::excluido( $c );
+			if ( $c && ! wp_doing_ajax() && ( $do_condu || self::pedido_do_condu() ) ) {
 				self::pedir_app( $c, ! empty( $_POST['rememberme'] ), self::destino_seguro( self::pedido_do_condu() ? self::destino_enviado() : '' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 			}
 			return $user;

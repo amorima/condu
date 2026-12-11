@@ -2,6 +2,13 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.11.2] - 2026-12-11
+
+Correção da entrada das contas de administração com a verificação em dois passos. Não há alterações à base de dados.
+
+- Uma conta de administração com a verificação em dois passos ativa não conseguia entrar pelo formulário do CONDU, a não ser num dispositivo lembrado. Passa a confirmar a entrada no ecrã do código da app do CONDU, como as contas de empresa e de condómino. O Wordfence continua a validar o código.
+- As mensagens de erro da entrada deixam de dizer que a conta é de administração e por onde essas contas entram, porque isso dava pistas a quem tenta entrar em contas alheias. Isto vale para a entrada com a palavra-passe e para a entrada com o Google.
+
 ## [0.11.1] - 2026-12-11
 
 Correção do Turnstile em ecrãs estreitos. Não há alterações à base de dados.

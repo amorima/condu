@@ -6,7 +6,7 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
-- Versão 0.11.1 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
+- Versão 0.11.2 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -337,7 +337,7 @@ Os segredos ficam guardados pelo Wordfence, não pelo CONDU. Para o cartão apar
 2. em «2FA Roles», pôr «Gestor de condomínios (CONDU)» e «Condómino (CONDU)» em «Optional» (cada um decide) ou em «Required» (obrigatória);
 3. com «Required», dar um período de adaptação (grace period). O Wordfence só aplica «Required» quando pelo menos uma conta de administração tem a verificação ativa. Durante o período de adaptação, a área mostra um aviso com a data limite. Depois dela, o Wordfence recusa a entrada a quem não ativou a verificação, e essas pessoas já não a conseguem ativar sozinhas.
 
-O ecrã do código da app é do CONDU. O Wordfence continua a validar o código, e as contas de administração mantêm o ecrã do Wordfence no wp-admin.
+O ecrã do código da app é do CONDU e o Wordfence continua a validar o código. As contas de administração com a verificação ativa que entram pelo formulário do CONDU também confirmam o código nesse ecrã. Na entrada do WordPress, fica a janela do Wordfence.
 
 **Configurar o Client ID do Google** (uma vez, por alguém do grupo):
 
