@@ -64,8 +64,11 @@ class Google {
 	 */
 	public const META_PASSWORD = 'condu_password_definida';
 
-	/** Mensagem para as contas de administração. */
-	public const MSG_ADMIN = 'As contas de administração do sítio não entram com o Google. Entre com o email e a palavra-passe; no wp-admin, a entrada continua com a verificação em dois passos do Wordfence.';
+	/**
+	 * Mensagem para as contas de administração. Não diz que a conta é de
+	 * administração nem onde se entra.
+	 */
+	public const MSG_ADMIN = 'Esta conta não entra com o Google. Entre com o email e a palavra-passe.';
 
 	public static function init(): void {
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'registar_script' ), 5 );
