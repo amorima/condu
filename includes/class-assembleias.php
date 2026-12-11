@@ -123,7 +123,8 @@ class Assembleias {
 		foreach ( Condominios::fracoes( $cid, false ) as $f ) {
 			$fracoes[ (int) $f->id ] = $f;
 		}
-		$fila = array();
+		$fila  = array();
+		$novos = array();
 		foreach ( Condominios::condominos( $cid ) as $c ) {
 			$cv = $existentes[ (int) $c->id ] ?? null;
 			if ( $cv ) {
@@ -146,6 +147,7 @@ class Assembleias {
 			if ( ! $id ) {
 				continue;
 			}
+			$novos[] = (int) $c->user_id;
 			if ( $email ) {
 				$fila[] = (object) array(
 					'id'         => $id,
@@ -155,6 +157,9 @@ class Assembleias {
 				++$out['papel'];
 			}
 		}
+		// Aviso push a quem tem conta, seja qual for o canal: não substitui a
+		// convocatória por email ou carta (RN06).
+		Push::enviar( $novos, 'assembleias', 'Convocatória de assembleia', 'Foi convocado para uma assembleia do condomínio.', condu_url( array( 'vista' => 'assembleias' ) ) );
 		$inicio   = microtime( true );
 		$tentados = 0;
 		foreach ( $fila as $i => $cv ) {

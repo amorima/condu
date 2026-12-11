@@ -6,7 +6,7 @@ Plugin WordPress para administrar condomínios. A empresa gestora trata dos pré
 
 Autores: António Amorim, Gabriel Paiva e Manuel Teixeira.
 
-- Versão 0.12.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
+- Versão 0.13.0 ([registo de alterações](CHANGELOG.md)), licença GPL-2.0-or-later
 - WordPress 6.4 ou mais recente, PHP 8.0 ou mais recente
 - Sem Composer, sem npm e sem passo de compilação. O CSS e o JS são servidos tal como estão.
 
@@ -363,6 +363,23 @@ O CONDU instala-se como app (PWA): abre a área CONDU com o ícone próprio e se
 
 O domínio `trabalhos.esmad.ipp.pt` é partilhado com os sítios de outros grupos. Por isso, a app fica limitada à pasta do sítio do grupo e não guarda páginas com dados.
 
+### 18. Notificações
+
+A app avisa no telemóvel ou no computador quando há novidades, nos mesmos momentos dos emails.
+
+| Quem | Avisos |
+|---|---|
+| Condómino | Pagamento recebido, quota em atraso, ocorrência que reportou atualizada, convocatória de assembleia, aviso no mural, mensagem nova |
+| Empresa (titular e funcionários com acesso à área e ao condomínio) | Ocorrência nova, dívida perto dos 90 dias, pedido de declaração de encargos, mensagem nova |
+
+- **Ativar**: no cartão «Notificações» (Definições da empresa, Perfil do condómino), «Ativar neste aparelho», e aceitar o pedido do browser. Cada aparelho ativa-se à parte. Em «Escolher os avisos» desligam-se os tipos que não interessam.
+- **iPhone e iPad**: primeiro instala-se a app pelo Safari (Partilhar › Adicionar ao ecrã principal) e só depois se ativam as notificações, dentro da app. Precisa do iOS 16.4 ou mais recente.
+- **O que aparece**: só um título e uma frase, sem valores nem nomes, porque a notificação aparece no ecrã bloqueado. O clique abre a página certa da área.
+- **Sair** da conta faz o aparelho deixar de receber os avisos dessa conta. Voltando a entrar com a mesma conta, os avisos voltam.
+- **Desligar para todos**: em CONDU › Definições › Entrada, a opção «Notificações».
+
+A autorização de notificações do browser vale para o domínio inteiro (`trabalhos.esmad.ipp.pt`). Quem a der ao CONDU dá-a também aos sítios dos outros grupos, que passam a poder mostrar notificações sem perguntar. Não conseguem enviar avisos do CONDU, porque isso exige a chave privada guardada no nosso WordPress. Só um domínio próprio resolve isto.
+
 ## Pagamentos de teste com o Stripe
 
 O plugin fala diretamente com a API do Stripe e não usa o WooCommerce. As contas ligadas criam-se com a API de contas nova (`/v2/core/accounts`, `Stripe-Version: 2026-11-18.endive`), porque o Stripe deixou de aceitar a antiga; o Checkout e a verificação dos pagamentos usam a API habitual (`Stripe-Version: 2024-06-20`). Por omissão está em modo de teste.
@@ -427,6 +444,7 @@ includes/            Uma classe por área (Condu\Quotas -> class-quotas.php)
   class-google.php   Entrada e registo com o Google (validação do ID token)
   class-dois-passos.php  Verificação em dois passos com a app (Wordfence)
   class-app.php      App (PWA): manifesto, service worker e página sem ligação
+  class-push.php     Notificações push: chaves VAPID, subscrições, fila e cifra
   functions.php      Auxiliares condu_* e componentes do design system
 templates/           Ecrãs da empresa, do condómino e partes comuns
 assets/              CSS do design system, JS sem dependências, fontes locais e ícones da app
@@ -460,6 +478,7 @@ Para criar o ZIP no computador, sem passar pelo GitHub: `ferramentas/empacotar.s
 
 - **Subscrição**: ao subscrever, a empresa passa a ativa sem pagar nada. É uma simplificação do protótipo.
 - **Limites do servidor da faculdade**: o envio de ficheiros está limitado a 2 MB e a memória a 128 MB fora do wp-admin. A correção destes limites depende do administrador do servidor.
+- **Notificações**: dependem do WP-Cron, que só corre quando alguém abre o sítio. Num sítio sem visitas, um aviso pode demorar até à visita seguinte.
 - **Email**: os convites, a recuperação da palavra-passe, o código de entrada e as convocatórias dependem do `mail()` do servidor, porque o Easy WP SMTP está inativo. As ligações de convite e de recuperação expiram ao fim de 24 horas.
 - **Mapa do site**: os mapas do Rank Math (`sitemap_index.xml` e os outros) dão erro 500 no servidor da faculdade. O módulo de mapa do site do Rank Math fica desligado e usa-se o `wp-sitemap.xml` do WordPress, que o CONDU limpa: sem o mapa de autores e sem as páginas, tipos de conteúdo e categorias que o Rank Math marca para não indexar.
 - **Traduções**: não há. Os textos estão escritos diretamente em português europeu.

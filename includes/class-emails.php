@@ -5,6 +5,9 @@
  * Só se envia correio a condóminos com canal digital ou que o pediram; os outros
  * recebem a correspondência em papel gerada pela empresa (RN06).
  *
+ * Os mesmos momentos geram um aviso push (Condu\Push) para quem ativou as
+ * notificações na app, sem valores nem nomes no texto.
+ *
  * @package Condu
  */
 
@@ -161,9 +164,23 @@ class Emails {
 		return $e ? (string) $e->email : '';
 	}
 
+	/**
+	 * Aviso push ao condómino atual da fração. Não depende do canal da fração
+	 * (RN06): a notificação não é correspondência e só chega a quem a ativou.
+	 */
+	private static function push_fracao( int $fracao_id, string $titulo, string $texto ): void {
+		$c = Condominios::condomino_atual( $fracao_id );
+		if ( $c && ! empty( $c->user_id ) ) {
+			Push::enviar( array( (int) $c->user_id ), 'quotas', $titulo, $texto, condu_url( array( 'vista' => 'quotas' ) ) );
+		}
+	}
+
 	public static function recibo( int $quota_id, int $pagamento_id ): bool {
 		$q = Db::get( 'quotas', $quota_id );
 		$p = Db::get( 'pagamentos', $pagamento_id );
+		if ( $q ) {
+			self::push_fracao( (int) $q->fracao_id, 'Pagamento recebido', 'A quota está paga. O recibo fica na conta corrente.' );
+		}
 		if ( ! $q || ! $p ) {
 			return false;
 		}
@@ -177,11 +194,15 @@ class Emails {
 
 	public static function lembrete_quota( int $quota_id ): bool {
 		$q  = Db::get( 'quotas', $quota_id );
+		if ( $q ) {
+			self::push_fracao( (int) $q->fracao_id, 'Quota em atraso', 'Tem uma quota por pagar.' );
+		}
 		$to = $q ? self::email_fracao( (int) $q->fracao_id ) : '';
 		return $to ? self::send( $to, 'Quota por pagar', 'Tem uma quota em atraso', self::p( 'A quota de ' . Stripe::periodo_legivel( $q->periodo ) . ' venceu a ' . condu_date( $q->vencimento ) . ' e ainda não está paga.', 'Se já pagou por transferência, ignore esta mensagem: a empresa vai registar o pagamento.' ), 'Pagar agora', condu_url( array( 'vista' => 'quotas' ) ) ) : false;
 	}
 
 	public static function alerta_divida( int $condominio_id, object $d ): bool {
+		Push::enviar( Push::equipa( $condominio_id, 'quotas' ), 'quotas', 'Dívida perto dos 90 dias', 'Uma fração está perto do prazo para a ação judicial.', condu_url( array( 'vista' => 'condominio', 'c' => $condominio_id, 'tab' => 'quotas' ) ) );
 		$to = self::email_empresa( $condominio_id );
 		$f  = Db::get( 'fracoes', (int) $d->fracao_id );
 		$c  = Db::get( 'condominios', $condominio_id );
@@ -190,6 +211,9 @@ class Emails {
 
 	public static function nova_ocorrencia( int $id ): bool {
 		$o  = Db::get( 'ocorrencias', $id );
+		if ( $o ) {
+			Push::enviar( Push::equipa( (int) $o->condominio_id, 'ocorrencias' ), 'ocorrencias', 'Nova ocorrência', 'Foi reportada uma ocorrência num condomínio que gere.', condu_url( array( 'vista' => 'ocorrencia', 'id' => $id ) ) );
+		}
 		$to = $o ? self::email_empresa( (int) $o->condominio_id ) : '';
 		return $to ? self::send( $to, 'Nova ocorrência', $o->titulo, self::p( $o->descricao ), 'Abrir ocorrência', condu_url( array( 'vista' => 'ocorrencia', 'id' => $id ) ) ) : false;
 	}
@@ -203,6 +227,7 @@ class Emails {
 		if ( ! $u || $u->has_cap( 'condu_gerir' ) ) {
 			return false;
 		}
+		Push::enviar( array( (int) $u->ID ), 'ocorrencias', 'Ocorrência atualizada', 'A ocorrência que reportou mudou de estado.', condu_url( array( 'vista' => 'ocorrencia', 'id' => $id ) ) );
 		return self::send( $u->user_email, 'Ocorrência atualizada', $o->titulo, self::p( 'A ocorrência que reportou passou ao estado: ' . ( Ocorrencias::ESTADOS[ $o->estado ] ?? $o->estado ) . '.' ), 'Ver ocorrência', condu_url( array( 'vista' => 'ocorrencia', 'id' => $id ) ) );
 	}
 
@@ -227,6 +252,9 @@ class Emails {
 
 	public static function pedido_declaracao( int $id ): bool {
 		$d  = Db::get( 'declaracoes', $id );
+		if ( $d ) {
+			Push::enviar( Push::equipa( (int) $d->condominio_id, 'documentos' ), 'documentos', 'Pedido de declaração de encargos', 'Um condómino pediu uma declaração. O prazo é de dez dias.', condu_url( array( 'vista' => 'condominio', 'c' => $d->condominio_id, 'tab' => 'documentos' ) ) );
+		}
 		$to = $d ? self::email_empresa( (int) $d->condominio_id ) : '';
 		return $to ? self::send( $to, 'Pedido de declaração de encargos', 'Prazo: ' . condu_date( $d->prazo ), self::p( 'Um condómino pediu a declaração de encargos da fração. O Código Civil, art. 1424.º-A, fixa o prazo máximo de dez dias.' ), 'Emitir declaração', condu_url( array( 'vista' => 'condominio', 'c' => $d->condominio_id, 'tab' => 'documentos' ) ) ) : false;
 	}
@@ -236,8 +264,10 @@ class Emails {
 		if ( ! $m || ! empty( $m->removido ) ) {
 			return 0;
 		}
-		$n = 0;
-		foreach ( Condominios::condominos( (int) $m->condominio_id ) as $c ) {
+		$n          = 0;
+		$condominos = Condominios::condominos( (int) $m->condominio_id );
+		Push::enviar( wp_list_pluck( $condominos, 'user_id' ), 'mural', 'Aviso do condomínio', 'Há um aviso novo no mural do prédio.', condu_url( array( 'vista' => 'mural' ) ) );
+		foreach ( $condominos as $c ) {
 			$f = Db::get( 'fracoes', (int) $c->fracao_id );
 			if ( $c->email && 'digital' === $f->canal && self::send( $c->email, 'Aviso do condomínio', $m->titulo, self::p( $m->texto ), 'Abrir mural', condu_url( array( 'vista' => 'mural' ) ) ) ) {
 				++$n;
@@ -249,6 +279,9 @@ class Emails {
 	public static function nova_mensagem( int $id ): bool {
 		$m = Db::get( 'mensagens', $id );
 		$u = $m ? get_userdata( (int) $m->para_user_id ) : null;
+		if ( $u ) {
+			Push::enviar( array( (int) $u->ID ), 'mensagens', 'Nova mensagem', 'Recebeu uma mensagem no CONDU.', condu_url( array( 'vista' => 'mensagens' ) ) );
+		}
 		return $u ? self::send( $u->user_email, 'Nova mensagem', $m->assunto ?: 'Nova mensagem', self::p( 'Recebeu uma nova mensagem na plataforma.' ), 'Ler mensagem', condu_url( array( 'vista' => 'mensagens' ) ) ) : false;
 	}
 }

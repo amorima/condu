@@ -80,6 +80,7 @@ class Admin {
 		}
 		$s['codigo_email'] = empty( $_POST['codigo_email'] ) ? 0 : 1;
 		$s['app']          = empty( $_POST['app'] ) ? 0 : 1;
+		$s['notificacoes'] = empty( $_POST['notificacoes'] ) ? 0 : 1;
 		update_option( 'condu_settings', $s );
 		wp_safe_redirect( admin_url( 'admin.php?page=condu&guardado=1' . $aviso ) );
 		exit;
@@ -256,6 +257,12 @@ class Admin {
 		echo '<p class="description"><strong>O envio de email tem de estar a funcionar.</strong> Se o servidor não enviar correio, nenhuma empresa nem nenhum condómino consegue entrar com a palavra-passe (a entrada com o Google continua a funcionar). Os administradores do sítio não recebem o código.</p></td></tr>';
 		echo '<tr><th>App (PWA)</th><td><label><input type="checkbox" name="app" value="1"' . checked( (bool) $s['app'], true, false ) . '> Deixar instalar o CONDU como app no telemóvel e no computador</label>';
 		echo '<p class="description">A app abre a área CONDU sem a barra do browser. Guarda no aparelho só o CSS, o JavaScript e as fontes do CONDU, nunca as páginas da área. Desligada, a app deixa de se poder instalar e os browsers onde já estava instalada apagam essa cache na visita seguinte.</p></td></tr>';
+		echo '<tr><th>Notificações</th><td><label><input type="checkbox" name="notificacoes" value="1"' . checked( (bool) $s['notificacoes'], true, false ) . '> Deixar ativar notificações push na app (quotas, ocorrências, convocatórias, mural e mensagens)</label>';
+		echo '<p class="description">Cada pessoa ativa as notificações nas Definições ou no Perfil e escolhe os tipos. Os avisos não levam valores nem nomes, porque aparecem no ecrã bloqueado. Precisam da app ligada.';
+		if ( ! Push::disponivel() ) {
+			echo ' <strong>O PHP deste servidor não tem o OpenSSL com curvas elípticas: as notificações não funcionam.</strong>';
+		}
+		echo '</p></td></tr>';
 		echo '</table>';
 		submit_button( 'Guardar definições' );
 		echo '</form>';

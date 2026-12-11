@@ -50,6 +50,8 @@ function condu_settings(): array {
 		'codigo_email'         => 1,
 		// Webapp (PWA): manifesto e service worker nas páginas do CONDU.
 		'app'                  => 1,
+		// Notificações push na app (Condu\Push); precisam da app ligada.
+		'notificacoes'         => 1,
 	);
 	$saved = get_option( 'condu_settings', array() );
 	return wp_parse_args( is_array( $saved ) ? $saved : array(), $defaults );

@@ -55,19 +55,20 @@ includes/
   class-google.php        Entrada e registo com o Google: validação do ID token, ligação da conta (meta condu_google_sub)
   class-dois-passos.php   Verificação em dois passos com app de autenticação, guardada e validada pelo Wordfence
   class-app.php           App (PWA): manifesto, service worker e página sem ligação, servidos por ?condu_pwa=
+  class-push.php          Notificações push: chaves VAPID, subscrições, fila (WP-Cron) e cifra aes128gcm
   class-admin.php         Páginas do wp-admin
 templates/
   login.php, registo.php, registo-google.php, codigo.php, simulador.php
   empresa/                layout, painel, condominio, conta, definicoes, equipa, mensagens, ocorrencia, tab-*
   condomino/              layout, painel, quotas, ocorrencias, documentos, assembleias, mural, mensagens, reservas, perfil
   admin/                  layout, painel, empresa, registos, definicoes (painel da plataforma)
-  partials/               marca, email, mural, mensagens, ocorrencia, declaracao, convocatorias-papel, form-ocorrencia, cartoes-ocorrencia, perfil-dados, perfil-password, perfil-google, perfil-dois-passos, dois-passos-opcao, app-instalar, google-botao, equipa-form
+  partials/               marca, email, mural, mensagens, ocorrencia, declaracao, convocatorias-papel, form-ocorrencia, cartoes-ocorrencia, perfil-dados, perfil-password, perfil-google, perfil-dois-passos, dois-passos-opcao, app-instalar, notificacoes, google-botao, equipa-form
 assets/css/               condu.css (design system), admin.css, fontes.css
 assets/js/condu.js        Confirmações, autosubmit, simulador. Sem dependências
 ferramentas/empacotar.sh  Cria o ZIP do plugin com a pasta condu/ (fora do ZIP)
 .github/workflows/        pacote.yml: condu.zip em Releases a cada tag (fora do ZIP)
 assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas)
-assets/img/               Ícones da app (192, 512, maskable 512, apple-touch-icon 180), gerados a partir do logótipo
+assets/img/               Ícones da app (192, 512, maskable 512, apple-touch-icon 180) e badge-96 (monocromático, das notificações), gerados a partir do logótipo
 ```
 
 ## Arquitetura e convenções
@@ -124,6 +125,14 @@ assets/img/               Ícones da app (192, 512, maskable 512, apple-touch-ic
   - Cache: nome `condu-<md5 do home_url>-<CONDU_VERSION>`; guarda só a página sem ligação e os recursos em `CONDU_URL/assets/` (primeiro da cache). As navegações vêm sempre da rede e, sem ligação, devolvem a página sem ligação. **Nunca guardes HTML da área na cache**: a Cache Storage é da origem inteira, partilhada pelos sítios dos outros grupos.
   - Definição `app` (CONDU › Definições › Entrada). Desligada, o manifesto dá 404 e o `?condu_pwa=sw` serve um service worker que apaga as caches com o prefixo e se anula.
   - Cartão `partials/app-instalar` (Definições da empresa e da plataforma, Perfil do condómino): o `condu.js` mostra-o fora da app instalada, com o botão de `beforeinstallprompt` ou as instruções do Safari.
+- **Notificações push** (`Condu\Push`, desde a 0.13.0): Web Push com VAPID, sem bibliotecas.
+  - Chaves P-256 geradas uma vez na opção `condu_push_vapid` (sem autoload; a privada em PEM nunca sai do servidor). Cifra RFC 8291 (`aes128gcm`: `openssl_pkey_derive`, `hash_hkdf`, AES-128-GCM) e JWT ES256 (RFC 8292, assinatura DER convertida em R||S). `Push::cifrar()` foi validada com o vetor do anexo A do RFC 8291. `Push::disponivel()` exige o OpenSSL com curvas elípticas.
+  - Tabela `push` (uma linha por browser: `endpoint`, `endpoint_hash` único, `p256dh`, `auth`; até 10 por conta). O endpoint só se aceita dos serviços de `Push::ANFITRIOES` (FCM, Apple, Mozilla, Windows), para o servidor não fazer pedidos a endereços arbitrários, e envia-se com `wp_safe_remote_post`. 403, 404 e 410 apagam a subscrição.
+  - Avisos: `Push::enviar( $user_ids, $tipo, $titulo, $texto, $url )` põe uma linha por destinatário em `push_fila` e agenda `condu_push_enviar`; `Push::processar()` envia lotes de 50 com 15 s no máximo e volta a agendar-se. Fica de fora o utilizador da sessão, quem não tem subscrições e quem desligou o tipo (meta `condu_push_tipos`; sem meta, todos ligados). Avisos com mais de um dia apagam-se.
+  - Os avisos saem dos métodos de `Condu\Emails` (recibo, lembrete, alerta de dívida, ocorrências, declaração, mural, mensagem), antes da verificação do canal da fração (o push não é correspondência, RN06), e de `Assembleias::convocar()` para as convocatórias novas. A empresa recebe pela `Push::equipa( $c, $area )`: titular e funcionários ativos com a área e o condomínio no âmbito. Uma notificação nova usa sempre `Push::enviar()` com um texto **sem valores, nomes nem frações** (aparece no ecrã bloqueado).
+  - Browser: `App::cabecalho()` põe `<meta name="condu-push">` (chave pública, `admin-post.php`, nonce `condu_push`, hash da conta). Ação geral `push` (JSON, `op` = `subscrever`, `verificar`, `cancelar`) e `push_preferencias` (formulário). Em cada página, o `condu.js` confere a subscrição: `outro` (de outra conta) anula-a; `novo` volta a guardá-la só se a marca `condu-push` do `localStorage` for desta conta. Ao carregar em Sair, cancela-a no servidor. O service worker trata `push`, `notificationclick` (só abre URLs dentro do âmbito) e `pushsubscriptionchange`.
+  - Cartão `partials/notificacoes` (Definições da empresa, Perfil do condómino; a plataforma não recebe avisos). Definição `notificacoes` em CONDU › Definições › Entrada, que depende da `app`.
+  - A permissão de notificações do browser é da origem inteira, partilhada com os sítios dos outros grupos; só um domínio próprio resolve isso.
 - **Listas e consultas**: para não fazer uma consulta por linha, usa `Quotas::pagos()`, `Quotas::recibos()`, `Condominios::condominos_atuais()`, os contadores agregados (`Condominios::contar_fracoes`, `Ocorrencias::contar_por_condominio`, `Quotas::dividas_por_condominio`) e `Db::por_blocos()` para percorrer muitas linhas. `Db::count()` faz `SELECT COUNT(*)`.
 - **Recibos**: `Quotas::confirmar_pagamento()` usa um UPDATE condicional e só a primeira confirmação chama `Documentos::emitir_recibo()`, que numera por condomínio e arquiva um HTML na pasta privada. `Quotas::anular_pagamento()` só serve para pagamentos manuais.
 - **Estados da empresa**: `experiencia` (30 dias, sem cartão), `ativa`, `consulta` (só leitura, depois da experiência), `cancelada`. Só `experiencia` e `ativa` podem escrever.
@@ -382,6 +391,15 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
    - com a app aberta, liga o modo de avião e muda de página: aparece «Sem ligação à internet»;
    - em Chrome › DevTools › Application › Cache Storage, só há o CSS, o JS, as fontes e a página sem ligação;
    - desliga «App (PWA)» em CONDU › Definições e visita a área duas vezes: o service worker e a cache desaparecem.
+
+18. Desde a 0.13.0:
+   - em CONDU › Definições › Entrada, «Notificações» está ligada e sem aviso de OpenSSL;
+   - no Chrome do computador e na app do Android, ativa as notificações no cartão; de outra conta, envia uma mensagem a esta: chega o aviso «Nova mensagem» e o clique abre as mensagens;
+   - no iPhone, no Safari, o cartão explica que é preciso instalar; na app instalada, ativa e repete o teste;
+   - como condómino, abre uma ocorrência: o titular e um funcionário com a área das ocorrências recebem o aviso; um funcionário sem essa área ou sem esse condomínio não recebe; quem a abriu também não;
+   - em «Escolher os avisos», desliga «Mensagens» e repete: não chega nada;
+   - carrega em Sair e envia outra mensagem: não chega; volta a entrar com a mesma conta, abre uma página e envia de novo: chega;
+   - entra com outra conta no mesmo browser: a subscrição anterior desaparece da tabela `push`.
 
 Não existe ambiente local configurado. Se for preciso, propõe um (por exemplo, wp-env ou LocalWP) **instalado numa subpasta**, para reproduzir o problema dos URLs.
 

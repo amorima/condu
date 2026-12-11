@@ -64,6 +64,14 @@ class App {
 		echo '<meta name="apple-mobile-web-app-status-bar-style" content="default">' . "\n";
 		echo '<link rel="apple-touch-icon" href="' . esc_url( $img . 'apple-touch-icon.png' ) . '">' . "\n";
 		echo '<meta name="condu-sw" content="' . esc_url( self::url( 'sw' ) ) . '" data-ambito="' . esc_attr( self::ambito() ) . '">' . "\n";
+		// Notificações: o condu.js confere a subscrição deste browser em cada página.
+		$uid = get_current_user_id();
+		if ( $uid && Push::ativa() ) {
+			$chave = Push::chave_publica();
+			if ( '' !== $chave ) {
+				echo '<meta name="condu-push" content="' . esc_attr( $chave ) . '" data-url="' . esc_url( admin_url( 'admin-post.php' ) ) . '" data-nonce="' . esc_attr( wp_create_nonce( 'condu_push' ) ) . '" data-conta="' . esc_attr( substr( wp_hash( 'condu_push_' . $uid ), 0, 16 ) ) . '">' . "\n";
+			}
+		}
 	}
 
 	/** Responde a ?condu_pwa=manifest|sw|offline e termina o pedido. */
@@ -172,6 +180,9 @@ JS;
 		echo 'var OFFLINE = ' . wp_json_encode( self::url( 'offline' ), JSON_UNESCAPED_SLASHES ) . ";\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		echo 'var RECURSOS = ' . wp_json_encode( CONDU_URL . 'assets/', JSON_UNESCAPED_SLASHES ) . ";\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		echo 'var PRECACHE = ' . wp_json_encode( $precache, JSON_UNESCAPED_SLASHES ) . ";\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		echo 'var INICIO = ' . wp_json_encode( condu_url(), JSON_UNESCAPED_SLASHES ) . ";\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		echo 'var ICONE = ' . wp_json_encode( CONDU_URL . 'assets/img/icone-192.png', JSON_UNESCAPED_SLASHES ) . ";\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		echo 'var BADGE = ' . wp_json_encode( CONDU_URL . 'assets/img/badge-96.png', JSON_UNESCAPED_SLASHES ) . ";\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		echo <<<'JS'
 
 self.addEventListener('install', function (e) {
@@ -228,6 +239,62 @@ self.addEventListener('fetch', function (e) {
 			});
 		}));
 	}
+});
+
+// Notificações push (Condu\Push): o conteúdo chega cifrado e o browser decifra-o.
+self.addEventListener('push', function (e) {
+	var d = {};
+	try {
+		d = e.data ? e.data.json() : {};
+	} catch (erro) {
+		d = {};
+	}
+	var url = (typeof d.url === 'string' && d.url.indexOf(self.registration.scope) === 0) ? d.url : INICIO;
+	e.waitUntil(self.registration.showNotification(d.titulo || 'CONDU', {
+		body: d.texto || 'Tem novidades no CONDU.',
+		icon: ICONE,
+		badge: BADGE,
+		tag: 'condu-' + (d.tag || 'aviso'),
+		renotify: true,
+		lang: 'pt-PT',
+		data: { url: url }
+	}));
+});
+
+// No clique, usa uma janela do CONDU já aberta ou abre uma nova, sempre dentro do âmbito.
+self.addEventListener('notificationclick', function (e) {
+	e.notification.close();
+	var url = (e.notification.data && e.notification.data.url) || INICIO;
+	if (url.indexOf(self.registration.scope) !== 0) {
+		url = INICIO;
+	}
+	e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (janelas) {
+		for (var i = 0; i < janelas.length; i++) {
+			var j = janelas[i];
+			if (j.url.indexOf(self.registration.scope) === 0 && 'focus' in j) {
+				return j.focus().then(function (focada) {
+					return focada.navigate(url);
+				}).catch(function () {
+					// Janela fora do controlo deste service worker: abre outra.
+					return self.clients.openWindow(url);
+				});
+			}
+		}
+		return self.clients.openWindow(url);
+	}));
+});
+
+// O browser renovou a subscrição: cria a nova com a mesma chave. O condu.js
+// envia-a ao servidor na visita seguinte.
+self.addEventListener('pushsubscriptionchange', function (e) {
+	var antiga = e.oldSubscription;
+	if (!antiga || !antiga.options || !antiga.options.applicationServerKey) {
+		return;
+	}
+	e.waitUntil(self.registration.pushManager.subscribe({
+		userVisibleOnly: true,
+		applicationServerKey: antiga.options.applicationServerKey
+	}));
 });
 JS;
 		exit;
