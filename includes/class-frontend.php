@@ -172,6 +172,11 @@ class Frontend {
 					'presencial'     => (float) $s['preco_presencial'],
 				),
 				'tarifas'   => Stripe::TARIFAS,
+				// pdf.js (assets/lib/pdfjs): miniaturas e páginas dos PDF, carregado só quando há um PDF no ecrã.
+				'pdfjs'     => array(
+					'lib'    => CONDU_URL . 'assets/lib/pdfjs/pdf.min.js?ver=6.5.438',
+					'worker' => CONDU_URL . 'assets/lib/pdfjs/pdf.worker.min.js?ver=6.5.438',
+				),
 			)
 		);
 		global $post;

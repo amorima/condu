@@ -63,7 +63,7 @@ $meus     = array_keys( $registos );
 			} elseif ( $verificar ) {
 				$acao = condu_badge( 'pendente' ) . $verificar;
 			} elseif ( isset( $recibos[ (int) $q->id ] ) ) {
-				$acao = condu_button( 'Recibo', 'fantasma', array( 'icon' => 'documento', 'href' => Documentos::url( $recibos[ (int) $q->id ] ), 'target' => '_blank', 'rel' => 'noopener' ) );
+				$acao = condu_button( 'Recibo', 'fantasma', array( 'icon' => 'documento', 'href' => Documentos::url( $recibos[ (int) $q->id ] ), 'target' => '_blank', 'rel' => 'noopener', 'data-condu-ver' => 'html', 'data-condu-titulo' => 'Recibo' ) );
 			}
 			$rows[] = array(
 				esc_html( ucfirst( Stripe::periodo_legivel( $q->periodo ) ) ),

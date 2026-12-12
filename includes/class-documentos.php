@@ -203,8 +203,75 @@ class Documentos {
 		return ( $eu && (int) $doc->enviado_por === $eu ) || Ocorrencias::e_interveniente( $o );
 	}
 
-	public static function url( int $id ): string {
-		return wp_nonce_url( add_query_arg( array( 'action' => 'condu_download', 'doc' => $id ), admin_url( 'admin-post.php' ) ), 'condu_doc_' . $id );
+	/**
+	 * Endereço de um documento. O nonce é o mesmo em todos os modos; quem pede
+	 * é sempre verificado em download().
+	 *
+	 * @param string $modo '' (abre no browser quando pode), 'mini' (miniatura
+	 *                     das imagens) ou 'descarregar' (guarda o ficheiro).
+	 */
+	public static function url( int $id, string $modo = '' ): string {
+		$args = array(
+			'action' => 'condu_download',
+			'doc'    => $id,
+		);
+		if ( in_array( $modo, array( 'mini', 'descarregar' ), true ) ) {
+			$args['modo'] = $modo;
+		}
+		return wp_nonce_url( add_query_arg( $args, admin_url( 'admin-post.php' ) ), 'condu_doc_' . $id );
+	}
+
+	/**
+	 * Como se mostra o documento sem sair da página: 'imagem' (JPG, PNG),
+	 * 'pdf' ou 'html' (recibos e declarações gerados pelo CONDU). Vazio nos
+	 * outros (DOCX, XLSX), que só se descarregam.
+	 */
+	public static function previsao( object $doc ): string {
+		$mime = (string) $doc->mime;
+		if ( in_array( $mime, array( 'image/jpeg', 'image/png' ), true ) ) {
+			return 'imagem';
+		}
+		if ( 'application/pdf' === $mime ) {
+			return 'pdf';
+		}
+		return 'text/html' === $mime ? 'html' : '';
+	}
+
+	/** Lado maior da miniatura das imagens, em píxeis (o dobro do que se mostra, para ecrãs densos). */
+	private const MINI = 480;
+
+	/**
+	 * Miniatura JPEG de uma imagem, criada no primeiro pedido e guardada na
+	 * pasta privada (protegida pelo mesmo .htaccess), com o ID e o ficheiro no
+	 * nome. Sem metadados (a biblioteca de imagem não os copia). Devolve o
+	 * caminho, ou vazio se não for possível (fica o original).
+	 */
+	private static function miniatura( object $doc, string $original ): string {
+		$pasta = Install::private_dir() . '/miniaturas';
+		$dest  = $pasta . '/' . (int) $doc->id . '-' . md5( (string) $doc->ficheiro ) . '.jpg';
+		if ( is_readable( $dest ) ) {
+			return $dest;
+		}
+		$tam = @getimagesize( $original ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		// Pequena o suficiente: serve o original. Com mais de 25 MP, também (memória do PHP;
+		// o editor do WordPress tenta subir o limite com wp_raise_memory_limit( 'image' )).
+		if ( ! $tam || ( $tam[0] <= self::MINI && $tam[1] <= self::MINI ) || $tam[0] * $tam[1] > 25000000 ) {
+			return '';
+		}
+		if ( ! wp_mkdir_p( $pasta ) ) {
+			return '';
+		}
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+		$ed = wp_get_image_editor( $original );
+		if ( is_wp_error( $ed ) ) {
+			return '';
+		}
+		$ed->set_quality( 78 );
+		if ( is_wp_error( $ed->resize( self::MINI, self::MINI, false ) ) ) {
+			return '';
+		}
+		$r = $ed->save( $dest, 'image/jpeg' );
+		return ( ! is_wp_error( $r ) && is_readable( $dest ) ) ? $dest : '';
 	}
 
 	public static function download(): void {
@@ -221,11 +288,23 @@ class Documentos {
 		if ( ! $real || 0 !== strpos( $real, realpath( Install::private_dir() ) ) || ! is_readable( $real ) ) {
 			wp_die( 'Ficheiro em falta.', '', array( 'response' => 404 ) );
 		}
-		nocache_headers();
-		header( 'Content-Type: ' . ( $doc->mime ?: 'application/octet-stream' ) );
+		$modo = sanitize_key( wp_unslash( $_GET['modo'] ?? '' ) );
+		$mime = $doc->mime ?: 'application/octet-stream';
+		if ( 'mini' === $modo && 'imagem' === self::previsao( $doc ) ) {
+			$mini = self::miniatura( $doc, $real );
+			if ( $mini ) {
+				$real = $mini;
+				$mime = 'image/jpeg';
+			}
+			// O endereço muda com o nonce: a miniatura pode ficar no browser sem expor nada a outros.
+			header( 'Cache-Control: private, max-age=86400' );
+		} else {
+			nocache_headers();
+		}
+		header( 'Content-Type: ' . $mime );
 		header( 'X-Content-Type-Options: nosniff' );
-		$inline = in_array( $doc->mime, array( 'application/pdf', 'image/jpeg', 'image/png', 'text/html' ), true );
-		header( 'Content-Disposition: ' . ( $inline ? 'inline' : 'attachment' ) . '; filename="' . sanitize_file_name( $doc->titulo ) . '.' . pathinfo( $real, PATHINFO_EXTENSION ) . '"' );
+		$inline = 'descarregar' !== $modo && '' !== self::previsao( $doc );
+		header( 'Content-Disposition: ' . ( $inline ? 'inline' : 'attachment' ) . '; filename="' . sanitize_file_name( $doc->titulo ) . '.' . pathinfo( Install::private_dir() . '/' . $doc->ficheiro, PATHINFO_EXTENSION ) . '"' );
 		if ( 'text/html' === $doc->mime ) {
 			header( "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:" );
 		}

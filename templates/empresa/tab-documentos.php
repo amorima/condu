@@ -84,7 +84,7 @@ $de_quem = static function ( object $d, ?object $f ) use ( $cdm_map ): string {
 	foreach ( $docs as $d ) {
 		$f      = $fr_map[ (int) $d->fracao_id ] ?? null;
 		$rows[] = array(
-			'<a href="' . esc_url( Documentos::url( (int) $d->id ) ) . '">' . esc_html( $d->titulo ) . '</a>',
+			condu_ligacao_documento( $d, '', 'documentos' ),
 			esc_html( Documentos::CATEGORIAS[ $d->categoria ] ?? $d->categoria ),
 			( (int) $d->fracao_id > 0 ? $de_quem( $d, $f ) : esc_html( 'Todos' ) ) . ( $d->visivel ? '' : ' ' . condu_badge( 'interno' ) ),
 			esc_html( size_format( (int) $d->tamanho ) ),

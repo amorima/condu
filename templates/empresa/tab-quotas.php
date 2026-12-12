@@ -116,7 +116,7 @@ $online = Stripe::disponivel( $cond );
 		}
 		$acoes = '';
 		if ( isset( $rec_map[ (int) $q->id ] ) ) {
-			$acoes .= condu_button( 'Recibo', 'fantasma', array( 'icon' => 'documento', 'href' => Documentos::url( $rec_map[ (int) $q->id ] ), 'target' => '_blank', 'rel' => 'noopener' ) );
+			$acoes .= condu_button( 'Recibo', 'fantasma', array( 'icon' => 'documento', 'href' => Documentos::url( $rec_map[ (int) $q->id ] ), 'target' => '_blank', 'rel' => 'noopener', 'data-condu-ver' => 'html', 'data-condu-titulo' => 'Recibo' ) );
 		}
 		if ( $rw && $div > 0 && 'anulada' !== $q->estado ) {
 			$acoes .= '<details class="condu-disclosure condu-disclosure--inline"><summary>Registar pagamento</summary>' . condu_form_open( 'pagamento_manual', array( 'c' => $cid, 'quota' => $q->id ) )

@@ -65,7 +65,8 @@ templates/
   admin/                  layout, painel, empresa, registos, definicoes (painel da plataforma)
   partials/               marca, email, mural, mensagens, ocorrencia, declaracao, convocatorias-papel, form-ocorrencia, cartoes-ocorrencia, perfil-dados, perfil-password, perfil-google, perfil-dois-passos, dois-passos-opcao, app-instalar, notificacoes, google-botao, equipa-form
 assets/css/               condu.css (design system), admin.css, fontes.css
-assets/js/condu.js        Confirmações, autosubmit, simulador. Sem dependências
+assets/js/condu.js        Confirmações, autosubmit, simulador, push, lightbox. Sem dependências próprias; carrega o pdf.js só quando há PDF
+assets/lib/pdfjs/         pdf.js 6.5.438 (build legacy, Apache 2.0, LEIAME.txt com a integridade do npm), em .js para o Apache o servir como JavaScript
 ferramentas/empacotar.sh  Cria o ZIP do plugin com a pasta condu/ (fora do ZIP)
 .github/workflows/        pacote.yml: condu.zip em Releases a cada tag (fora do ZIP)
 assets/fonts/             Inter e Plus Jakarta Sans (woff2, licenças incluídas)
@@ -144,6 +145,15 @@ assets/img/               Ícones da app (192, 512, maskable 512, apple-touch-ic
   - **Responder**: o parâmetro `responder=<id>` no endereço põe a citação por cima do formulário (`condu_citacao()`) e o campo `resposta_a`; o servidor confirma que o original é do mesmo fio. Quem escreveu o original recebe «Nova resposta». Uma citação de algo removido não mostra o autor.
   - **Editar e apagar**: só o autor, até `Comunicacao::PRAZO` (5 minutos), com UPDATE condicional que confere o autor e o prazo na própria gravação (`no_prazo()`, `limite_prazo()`, relógio de `condu_now()`). Os comentários do mural apagam-se a qualquer momento; a empresa remove-os (`pode_remover_comentario()`, `remover_comentario()`, exclusão lógica). Apagar limpa o texto (minimização) e deixa a linha, para as respostas. No JS, `data-condu-prazo` esconde os botões quando o prazo acaba, com `data-condu-agora` (hora do servidor), para não depender do relógio do aparelho.
   - Ações gerais: `mensagem_enviar` (`c`, `com`, `texto`, `resposta_a`), `mensagem_editar` e `mensagem_apagar` (`mensagem`), `ocorrencia_nota_editar` e `ocorrencia_nota_apagar` (`nota_id`), `mural_comentar` (`publicacao`, `texto`, `resposta_a`), `mural_comentario_editar`, `mural_comentario_apagar` e `mural_comentario_remover` (`comentario`). Todas exigem `pode_participar()` para escrever. `TEXTO_MAX` = 5000 caracteres.
+- **Selo da empresa** (desde a 1.0.0): `Access::organizacao( $user_id, $c )` devolve `array( 'tipo' => 'empresa'|'plataforma', 'nome' )` para o titular e os funcionários não suspensos da empresa que gere o condomínio (uma consulta por condomínio e pedido) ou para quem tem `condu_admin` sem empresa. `condu_selo( $user_id, $c, $nome )` desenha-o; quando `$nome` é o próprio nome da empresa, diz «Empresa gestora». Usa-se nas mensagens (lista, cabeçalho e balões), nas notas das ocorrências, em «Reportada por» e no mural. Nunca o deduzas do nome de apresentação: é isso que o torna fiável. `Comunicacao::destinatarios()` dá ao titular só o nome da empresa, sem «(empresa gestora)».
+- **Anexos e pré-visualização** (desde a 1.0.0):
+  - `Documentos::url( $id, $modo )`: `''` (abre no browser quando `Documentos::previsao()` o permite), `'mini'` (miniatura das imagens) ou `'descarregar'` (sempre `attachment`). O nonce é o mesmo; `download()` confere sempre `pode_abrir()`.
+  - `Documentos::previsao( $doc )`: `imagem` (JPG, PNG), `pdf` ou `html` (recibos e declarações); vazio nos outros.
+  - Miniatura das imagens: `Documentos::miniatura()` cria com `wp_get_image_editor()` um JPEG de 480 px em `condu-private/miniaturas/<id>-<md5 do ficheiro>.jpg` no primeiro pedido (sem EXIF); imagens pequenas ou com mais de 25 MP servem o original. Cache `private, max-age=86400` (o endereço muda com o nonce).
+  - Apresentação: `condu_anexo( $doc, $grupo )` (cartão com miniatura), `condu_ligacao_documento( $doc, $texto, $grupo )` (ligação de texto) e `condu_atributos_previsao()` (`data-condu-ver`, `data-condu-titulo`, `data-condu-descarregar`, `data-condu-galeria`). O documento já tem de ter passado por `pode_abrir()`. As notas das ocorrências guardam os anexos como linhas «Anexo: documento #N»; o template mostra `Ocorrencias::sem_anexos()` e os cartões por baixo.
+  - `condu.js`: as miniaturas dos PDF (`data-condu-pdf`) desenham-se com o pdf.js quando a caixa aparece no ecrã (IntersectionObserver sobre a caixa, porque a do canvas fica escondida enquanto vazia), duas de cada vez, e não com a poupança de dados. O pdf.js carrega-se com `import()` dentro de `new Function`, para um browser sem módulos não deixar de correr o resto do ficheiro; os endereços vêm de `conduCfg.pdfjs`. No pdf.js 6 um documento fecha-se com `pdf.loadingTask.destroy()` (`fecharPdf()`).
+  - Lightbox: `<dialog>` com `showModal()` dentro de `.condu`, galeria pelo `data-condu-galeria`, setas, Esc, clique fora, deslizar o dedo nas imagens e `history.pushState` para o Voltar do telemóvel a fechar. PDF num iframe quando `navigator.pdfViewerEnabled` e o ponteiro não é tátil; senão, páginas do pdf.js (até 50). Recibos num iframe com `sandbox`.
+  - Ao mudar o `condu.js`, sobe sempre `CONDU_VERSION`: o service worker serve os recursos de `assets/` da cache pelo endereço com `?ver=`.
 - **Listas e consultas**: para não fazer uma consulta por linha, usa `Quotas::pagos()`, `Quotas::recibos()`, `Condominios::condominos_atuais()`, os contadores agregados (`Condominios::contar_fracoes`, `Ocorrencias::contar_por_condominio`, `Quotas::dividas_por_condominio`) e `Db::por_blocos()` para percorrer muitas linhas. `Db::count()` faz `SELECT COUNT(*)`.
 - **Recibos**: `Quotas::confirmar_pagamento()` usa um UPDATE condicional e só a primeira confirmação chama `Documentos::emitir_recibo()`, que numera por condomínio e arquiva um HTML na pasta privada. `Quotas::anular_pagamento()` só serve para pagamentos manuais.
 - **Estados da empresa**: `experiencia` (30 dias, sem cartão), `ativa`, `consulta` (só leitura, depois da experiência), `cancelada`. Só `experiencia` e `ativa` podem escrever.
@@ -424,6 +434,12 @@ As regras vêm do relatório do projeto e estão citadas no código como RN01 a 
    - a empresa muda uma ocorrência para «Em curso»: o responsável de prédio recebe «Obra para confirmar»;
    - corre a tarefa diária duas vezes no mesmo dia: os lembretes só saem na primeira;
    - uma conta que tinha escolhido os avisos na 0.13 mantém as escolhas e fica com «Reservas de espaços» ligado.
+21. Desde a 1.0.0:
+   - numa conversa com um funcionário, o nome tem ao lado o selo com o nome da empresa; na conversa com a empresa, o selo diz «Empresa gestora»; um condómino não tem selo, mesmo que mude o nome de apresentação para o da empresa;
+   - numa ocorrência, junta uma fotografia e um PDF: aparecem as miniaturas (a do PDF com a primeira página); clica: abre por cima da página, as setas passam de um para o outro, o Esc e o Voltar do telemóvel fecham sem sair da ficha;
+   - no telemóvel, abre o PDF: aparecem as páginas desenhadas, sem descarregar;
+   - «Descarregar» guarda o ficheiro; um XLSX descarrega-se logo;
+   - em Documentos, um PDF e uma fotografia abrem da mesma forma; na conta corrente, «Recibo» abre o recibo por cima da página.
 
 Não existe ambiente local configurado. Se for preciso, propõe um (por exemplo, wp-env ou LocalWP) **instalado numa subpasta**, para reproduzir o problema dos URLs.
 

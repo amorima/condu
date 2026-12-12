@@ -57,8 +57,15 @@ foreach ( $notas as $n ) {
 		}
 	}
 }
+// Orçamentos e faturas desta ocorrência, na mesma consulta dos anexos.
+foreach ( array_merge( $orcs, $desp ) as $linha ) {
+	if ( (int) $linha->documento_id ) {
+		$doc_ids[ (int) $linha->documento_id ] = (int) $linha->documento_id;
+	}
+}
 condu_preparar_utilizadores( array_merge( wp_list_pluck( $notas, 'user_id' ), array( (int) $o->autor_user_id, (int) $o->confirmado_por ) ) );
-// Anexos citados nas notas, numa só consulta; só se ligam os que quem vê pode abrir.
+// Anexos das notas, orçamentos e faturas, numa só consulta; só se mostram os
+// que quem vê pode abrir.
 $docs = array();
 if ( $doc_ids ) {
 	foreach ( Db::where( 'documentos', array( 'id' => array_values( $doc_ids ) ), 'id ASC', count( $doc_ids ) ) as $d ) {
@@ -108,7 +115,7 @@ $url_aqui = (string) preg_replace( '/#.*$/', '', $url_aqui );
 			<dl class="condu-dl condu-dl--compact">
 				<div><dt>Tipo de obra</dt><dd><?php echo esc_html( Ocorrencias::TIPOS[ $o->tipo_obra ] ); ?></dd></div>
 				<div><dt>Prioridade</dt><dd><?php echo esc_html( Ocorrencias::PRIORIDADES[ $o->prioridade ] ?? '' ); ?></dd></div>
-				<div><dt>Reportada por</dt><dd><?php echo esc_html( Frontend::user_name( (int) $o->autor_user_id ) ); ?></dd></div>
+				<div><dt>Reportada por</dt><dd><?php echo esc_html( Frontend::user_name( (int) $o->autor_user_id ) ); ?> <?php echo condu_selo( (int) $o->autor_user_id, $cid, Frontend::user_name( (int) $o->autor_user_id ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></dd></div>
 				<?php if ( $o->confirmado_por ) : ?>
 					<div><dt>Confirmada no local por</dt><dd><?php echo esc_html( Frontend::user_name( (int) $o->confirmado_por ) ); ?></dd></div>
 				<?php endif; ?>
@@ -133,6 +140,7 @@ $url_aqui = (string) preg_replace( '/#.*$/', '', $url_aqui );
 						<div class="condu-msg__corpo">
 							<p class="condu-msg__meta">
 								<span class="condu-msg__autor"><?php echo esc_html( $autor === $eu ? 'Você' : Frontend::user_name( $autor ) ); ?></span>
+								<?php echo condu_selo( $autor, $cid, Frontend::user_name( $autor ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 								<time datetime="<?php echo esc_attr( $n->criado_em ); ?>"><?php echo esc_html( condu_date( $n->criado_em, true ) ); ?></time>
 								<?php if ( ! empty( $n->editado_em ) && ! $apagada ) : ?>
 									<span title="<?php echo esc_attr( 'Editada a ' . condu_date( $n->editado_em, true ) ); ?>">editada</span>
@@ -146,19 +154,25 @@ $url_aqui = (string) preg_replace( '/#.*$/', '', $url_aqui );
 							<?php if ( $apagada ) : ?>
 								<p class="condu-apagada">Nota apagada</p>
 							<?php else : ?>
-								<p class="condu-pre">
 								<?php
-								$txt = preg_replace_callback(
-									'/documento #(\d+)/',
-									static function ( $m ) use ( $docs ) {
-										$d = $docs[ (int) $m[1] ] ?? null;
-										return $d ? '<a href="' . esc_url( Documentos::url( (int) $d->id ) ) . '">' . esc_html( $d->titulo ) . '</a>' : $m[0];
-									},
-									esc_html( $n->texto )
-								);
-								echo $txt; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+								$texto_nota = Ocorrencias::sem_anexos( (string) $n->texto );
+								preg_match_all( '/documento #(\d+)/', implode( "\n", Ocorrencias::linhas_anexo( (string) $n->texto ) ), $m_anexos );
 								?>
-								</p>
+								<?php if ( '' !== $texto_nota ) : ?>
+									<p class="condu-pre"><?php echo esc_html( $texto_nota ); ?></p>
+								<?php endif; ?>
+								<?php if ( $m_anexos[1] ) : ?>
+									<div class="condu-anexos">
+										<?php foreach ( $m_anexos[1] as $doc_id ) : ?>
+											<?php $d = $docs[ (int) $doc_id ] ?? null; ?>
+											<?php if ( $d ) : ?>
+												<?php echo condu_anexo( $d, 'ocorrencia-' . $oid ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+											<?php else : ?>
+												<span class="condu-anexo condu-anexo--sem-acesso"><span class="condu-anexo__previa"><span class="condu-anexo__icone" aria-hidden="true"><?php echo condu_icon( 'cadeado', 24 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span></span><span class="condu-anexo__texto"><span class="condu-anexo__nome">Anexo</span><span class="condu-anexo__info">Sem acesso a este ficheiro</span></span></span>
+											<?php endif; ?>
+										<?php endforeach; ?>
+									</div>
+								<?php endif; ?>
 							<?php endif; ?>
 
 							<?php if ( $pode_responder( $n ) || ( $prazo && ! $apagada ) ) : ?>
@@ -253,7 +267,8 @@ $url_aqui = (string) preg_replace( '/#.*$/', '', $url_aqui );
 					if ( $rw && ! $b->escolhido && ! in_array( $o->estado, array( 'em_curso', 'concluida', 'fechada' ), true ) ) {
 						$acao = condu_form_open( 'orcamento_escolher', $hide + array( 'orcamento' => $b->id ) ) . condu_button( 'Escolher', 'fantasma', array( 'icon' => 'visto' ) ) . '</form>';
 					}
-					$doc    = $b->documento_id ? '<a href="' . esc_url( Documentos::url( (int) $b->documento_id ) ) . '">Ver</a>' : '—';
+					$d_orc  = $docs[ (int) $b->documento_id ] ?? null;
+					$doc    = $d_orc ? condu_ligacao_documento( $d_orc, 'Ver', 'ocorrencia-' . $oid ) : '—';
 					$rows[] = array( esc_html( $b->fornecedor ) . ( $b->nif ? '<br><span class="condu-small condu-muted">NIF ' . esc_html( $b->nif ) . '</span>' : '' ), esc_html( condu_money( $b->valor ) ), esc_html( $b->prazo ?: '—' ), $doc, $b->escolhido ? condu_badge( 'aprovada' ) : $acao );
 				}
 				echo Frontend::table( array( 'Fornecedor', 'Valor', 'Prazo', 'Documento', 'Ações' ), $rows, 'Sem orçamentos.', array( 'num' => array( 1 ), 'ilustracao' => 'documentos' ) ); // phpcs:ignore
@@ -284,7 +299,7 @@ $url_aqui = (string) preg_replace( '/#.*$/', '', $url_aqui );
 				<?php
 				$rows = array();
 				foreach ( $desp as $d ) {
-					$rows[] = array( esc_html( condu_date( $d->data ) ), esc_html( $d->descricao ), esc_html( $d->fornecedor ), esc_html( condu_money( $d->valor ) ), $d->documento_id ? '<a href="' . esc_url( Documentos::url( (int) $d->documento_id ) ) . '">Fatura</a>' : '—' );
+					$rows[] = array( esc_html( condu_date( $d->data ) ), esc_html( $d->descricao ), esc_html( $d->fornecedor ), esc_html( condu_money( $d->valor ) ), isset( $docs[ (int) $d->documento_id ] ) ? condu_ligacao_documento( $docs[ (int) $d->documento_id ], 'Fatura', 'ocorrencia-' . $oid ) : '—' );
 				}
 				echo Frontend::table( array( 'Data', 'Descrição', 'Fornecedor', 'Valor', 'Documento' ), $rows, 'Sem despesas lançadas.', array( 'num' => array( 3 ), 'ilustracao' => 'quotas' ) ); // phpcs:ignore
 				?>

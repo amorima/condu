@@ -1,0 +1,6 @@
+pdf.js 6.5.438 (pdfjs-dist, build legacy), da Mozilla Foundation, licença Apache 2.0 (LICENSE).
+https://github.com/mozilla/pdf.js
+
+Ficheiros copiados sem alterações de legacy/build/pdf.min.mjs e pdf.worker.min.mjs,
+com a extensão .js para o servidor os enviar como JavaScript (importam-se como módulos).
+Integridade do pacote no npm: sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==

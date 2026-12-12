@@ -11,3 +11,6 @@
 .github export-ignore
 CLAUDE.md export-ignore
 ferramentas export-ignore
+
+# Bibliotecas de terceiros, tal como vêm (sem normalizar nem mostrar diferenças).
+assets/lib/** -text -diff

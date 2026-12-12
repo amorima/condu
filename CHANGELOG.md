@@ -1,6 +1,15 @@
 # Registo de alterações
 
-As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
+As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas e o primeiro com alterações que deixam de ser compatíveis com o que existia. Cada versão tem uma tag no Git (`v1.0.0`, por exemplo).
+
+## [1.0.0] - 2026-12-12
+
+Primeira versão 1.x. Junta à 0.14.0 a identificação da empresa nas conversas e os anexos com miniatura e pré-visualização. Não há alterações à base de dados.
+
+- **Selo da empresa gestora** ao lado do nome de quem escreve em nome da empresa (titular e funcionários), nas mensagens, nas notas das ocorrências e no mural: o nome da empresa, ou «Empresa gestora» quando a conversa já tem o nome da empresa. O selo vem da equipa guardada no servidor, não do nome que cada pessoa escolhe, por isso confirma que quem escreve é mesmo da empresa. A administração da plataforma, se aparecer, tem o selo «CONDU». Na lista de conversas, a conversa com a empresa passa a chamar-se só pelo nome da empresa, com o selo ao lado.
+- **Anexos com miniatura** nas notas das ocorrências: as fotografias aparecem reduzidas (criadas no servidor na primeira vez e guardadas na pasta privada) e os PDF mostram a primeira página. Os outros ficheiros (DOCX, XLSX) mostram o tipo e o tamanho e descarregam-se. Um anexo que a pessoa não pode abrir aparece como «Sem acesso a este ficheiro», em vez do número interno do documento.
+- **Pré-visualização sem mudar de página.** Ao carregar num anexo, numa fatura ou orçamento da ocorrência, num documento da lista de Documentos ou num recibo, abre-se por cima da página: fotografias, PDF e recibos. Tem «Abrir num separador», «Descarregar» e fechar (também com Esc, com um clique fora ou com o botão Voltar do telemóvel). Os anexos da mesma ocorrência passam-se com as setas, no teclado ou com o dedo.
+- **PDF no telemóvel.** No Android e no iPhone, onde o browser não mostra PDF dentro da página, as páginas (até 50) são desenhadas pelo pdf.js da Mozilla, incluído no plugin (`assets/lib/pdfjs`, licença Apache 2.0) e carregado só quando há um PDF no ecrã. Com a poupança de dados ligada, as miniaturas dos PDF não se carregam.
 
 ## [0.14.0] - 2026-12-12
 

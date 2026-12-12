@@ -218,7 +218,8 @@ class Comunicacao {
 		$resp = (int) $cond->responsavel_user_id;
 		condu_preparar_utilizadores( array( $dono, $resp ) );
 		if ( $dono ) {
-			$out[ $dono ] = $emp->nome . ' (empresa gestora)';
+			// O selo «Empresa gestora» aparece ao lado (condu_selo()).
+			$out[ $dono ] = (string) $emp->nome;
 		}
 		if ( $resp ) {
 			$u = get_userdata( $resp );

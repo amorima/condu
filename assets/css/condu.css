@@ -732,7 +732,8 @@
 .condu .condu-conversa:focus-visible { outline: var(--condu-focus-outline); outline-offset: 2px; }
 .condu .condu-conversa__corpo { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .condu .condu-conversa__topo { display: flex; align-items: baseline; justify-content: space-between; gap: var(--condu-spacing-xs); min-width: 0; }
-.condu .condu-conversa__nome { font-weight: 600; font-size: 14px; line-height: 20px; color: var(--condu-text-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.condu .condu-conversa__nome { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; font-size: 14px; line-height: 20px; color: var(--condu-text-heading); }
+.condu .condu-conversa__texto { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 3em; }
 .condu .condu-conversa__data { flex: none; font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); color: var(--condu-text-muted); }
 .condu .condu-conversa__excerto { font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); color: var(--condu-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .condu .condu-conversa--por-ler .condu-conversa__excerto { color: var(--condu-text-body); font-weight: 600; }
@@ -1336,3 +1337,87 @@ html:not(.condu-js) .condu .condu-bar__menu { display: none; }
 .condu .condu-2p__mais > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--condu-text-link); }
 .condu .condu-2p__mais[open] > summary { margin-bottom: var(--condu-spacing-sm); }
 .condu .condu-2p__aviso { margin: calc(-1 * var(--condu-spacing-xs)) 0 var(--condu-spacing-md); }
+
+
+/* ---------------------------------------------------------------- Selo da empresa gestora e do CONDU */
+
+/* Ao lado do nome de quem escreve em nome da empresa (Access::organizacao()). */
+.condu .condu-selo {
+	display: inline-flex; align-items: center; gap: 4px; flex: 0 3 auto; min-width: 0; max-width: 100%;
+	padding: 1px 8px 1px 6px; border-radius: var(--condu-radius-full);
+	background: var(--condu-bg-brand-subtle); color: var(--condu-action-primary);
+	font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); font-weight: 600;
+	white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle;
+}
+.condu .condu-selo .condu-icon { flex: none; }
+.condu .condu-selo--plataforma { background: var(--condu-navy-800); color: var(--condu-white); }
+.condu .condu-mensagens__cabeca .condu-selo { align-self: flex-start; }
+
+/* ---------------------------------------------------------------- Anexos com miniatura */
+
+.condu .condu-anexos { display: flex; flex-wrap: wrap; gap: var(--condu-spacing-xs); margin-top: var(--condu-spacing-xs); }
+.condu .condu-anexo {
+	display: flex; flex-direction: column; width: 168px; max-width: 100%; min-width: 0;
+	border: var(--condu-border-width) solid var(--condu-border-default); border-radius: var(--condu-radius-md);
+	background: var(--condu-bg-surface); color: var(--condu-text-body); text-decoration: none; overflow: hidden;
+}
+.condu a.condu-anexo:hover { border-color: var(--condu-navy-200); color: var(--condu-text-body); }
+.condu a.condu-anexo:focus-visible { outline: var(--condu-focus-outline); outline-offset: 2px; }
+.condu .condu-anexo__previa {
+	position: relative; display: grid; place-items: center; height: 112px;
+	background: var(--condu-bg-subtle); overflow: hidden;
+}
+.condu .condu-anexo__previa > img,
+.condu .condu-anexo__previa > .condu-anexo__pdf > canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+.condu .condu-anexo__previa > .condu-anexo__pdf { position: absolute; inset: 0; background: var(--condu-white); }
+.condu .condu-anexo__previa > .condu-anexo__pdf:empty { display: none; }
+.condu .condu-anexo--pdf .condu-anexo__pdf > canvas { object-fit: cover; object-position: top; }
+.condu .condu-anexo__icone { display: grid; justify-items: center; gap: 2px; color: var(--condu-text-muted); font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: .04em; }
+.condu .condu-anexo__texto { display: grid; gap: 2px; padding: 8px 10px; min-width: 0; }
+.condu .condu-anexo__nome { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--condu-text-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.condu .condu-anexo__info { font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); color: var(--condu-text-muted); }
+.condu .condu-anexo--sem-acesso { opacity: .75; }
+@media (max-width: 480px) {
+	.condu .condu-anexo { width: calc(50% - var(--condu-spacing-xs) / 2); }
+}
+
+/* ---------------------------------------------------------------- Pré-visualização (lightbox) */
+
+/* <dialog> com showModal(): fica por cima de tudo, prende o foco e fecha com Esc. */
+.condu .condu-lightbox {
+	width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0;
+	border: 0; background: rgba(9, 20, 33, .92); color: var(--condu-white);
+}
+.condu .condu-lightbox::backdrop { background: rgba(9, 20, 33, .6); }
+.condu .condu-lightbox__quadro { position: relative; display: grid; grid-template-rows: auto 1fr; width: 100%; height: 100%; }
+.condu .condu-lightbox__barra {
+	display: flex; align-items: center; gap: var(--condu-spacing-xs);
+	padding: 10px max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+	padding-top: max(10px, env(safe-area-inset-top));
+}
+.condu .condu-lightbox__titulo { flex: 1; min-width: 0; margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--condu-white); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.condu .condu-lightbox__contagem { flex: none; font-size: var(--condu-fs-xs); color: rgba(255, 255, 255, .7); }
+.condu .condu-lightbox__botao {
+	display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0;
+	border: 0; border-radius: var(--condu-radius-full); background: rgba(255, 255, 255, .1); color: var(--condu-white);
+	cursor: pointer; text-decoration: none;
+}
+.condu .condu-lightbox__botao:hover { background: rgba(255, 255, 255, .2); color: var(--condu-white); }
+.condu .condu-lightbox__botao:focus-visible { outline: 2px solid var(--condu-white); outline-offset: 2px; }
+.condu .condu-lightbox__palco { position: relative; display: grid; place-items: center; min-height: 0; overflow: auto; padding: 0 12px 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.condu .condu-lightbox__palco > img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--condu-radius-sm); background: var(--condu-white); }
+.condu .condu-lightbox__palco > iframe { width: 100%; height: 100%; max-width: 1000px; border: 0; border-radius: var(--condu-radius-sm); background: var(--condu-white); }
+.condu .condu-lightbox__paginas { display: grid; gap: 12px; justify-items: center; align-self: start; width: 100%; max-width: 1000px; }
+.condu .condu-lightbox__paginas canvas { width: 100%; height: auto; border-radius: var(--condu-radius-sm); background: var(--condu-white); }
+.condu .condu-lightbox__nota { color: rgba(255, 255, 255, .8); text-align: center; max-width: 36ch; }
+.condu .condu-lightbox__anterior,
+.condu .condu-lightbox__seguinte { position: absolute; top: 50%; transform: translateY(-50%); }
+.condu .condu-lightbox__anterior, .condu .condu-lightbox__seguinte { top: calc(50% + 32px); }
+.condu .condu-lightbox__anterior { left: max(12px, env(safe-area-inset-left)); }
+.condu .condu-lightbox__seguinte { right: max(12px, env(safe-area-inset-right)); }
+.condu .condu-lightbox__botao[hidden] { display: none; }
+.condu .condu-lightbox--uma .condu-lightbox__contagem { display: none; }
+/* Na galeria, as setas ficam fora da imagem em ecrãs largos; nos estreitos, por cima (e passa-se com o dedo). */
+@media (min-width: 640px) {
+	.condu .condu-lightbox:not(.condu-lightbox--uma) .condu-lightbox__palco { padding-left: 68px; padding-right: 68px; }
+}

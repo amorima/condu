@@ -46,7 +46,7 @@ foreach ( $docs as $d ) {
 				<?php foreach ( $by[ $k ] as $d ) : ?>
 					<?php $f = (bool) $d->fracao_id; // Documentos::lista() só devolve os documentos de fração do próprio condómino. ?>
 					<li>
-						<a href="<?php echo esc_url( Documentos::url( (int) $d->id ) ); ?>"><?php echo esc_html( $d->titulo ); ?></a>
+						<?php echo condu_ligacao_documento( $d, '', 'documentos' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 						<span class="condu-small condu-muted"><?php echo esc_html( condu_date( $d->criado_em ) . ' · ' . size_format( (int) $d->tamanho ) . ( $f ? ' · só para si' : '' ) ); ?></span>
 					</li>
 				<?php endforeach; ?>

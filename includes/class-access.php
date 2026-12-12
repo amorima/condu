@@ -44,6 +44,55 @@ class Access {
 		return self::$titular[ $user_id ];
 	}
 
+	/**
+	 * Organização em nome da qual alguém escreve num condomínio, para o selo
+	 * ao lado do nome nas conversas, notas e comentários:
+	 * - 'empresa': titular ou funcionário não suspenso da empresa que gere o
+	 *   condomínio, com o nome da empresa;
+	 * - 'plataforma': administração do CONDU (condu_admin) sem empresa.
+	 * Vem só da equipa guardada no servidor, nunca do nome que a pessoa
+	 * escolhe, por isso confirma quem fala. Uma consulta por condomínio e por
+	 * pedido, seja qual for o número de autores.
+	 *
+	 * @return array{tipo:string,nome:string}|null
+	 */
+	public static function organizacao( int $user_id, int $condominio_id ): ?array {
+		static $equipas = array();
+		if ( $user_id <= 0 ) {
+			return null;
+		}
+		if ( ! array_key_exists( $condominio_id, $equipas ) ) {
+			$equipas[ $condominio_id ] = null;
+			$cond = $condominio_id ? Db::get( 'condominios', $condominio_id ) : null;
+			$emp  = $cond ? Db::get( 'empresas', (int) $cond->empresa_id ) : null;
+			if ( $emp ) {
+				global $wpdb;
+				$tm  = condu_table( 'empresa_membros' );
+				$ids = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT user_id FROM {$tm} WHERE empresa_id = %d AND estado <> 'suspenso'", (int) $emp->id ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$ids[] = (int) $emp->owner_user_id;
+				$equipas[ $condominio_id ] = array(
+					'nome' => (string) $emp->nome,
+					'ids'  => array_flip( array_filter( $ids ) ),
+				);
+			}
+		}
+		$eq = $equipas[ $condominio_id ];
+		if ( $eq && isset( $eq['ids'][ $user_id ] ) ) {
+			return array(
+				'tipo' => 'empresa',
+				'nome' => $eq['nome'],
+			);
+		}
+		$u = get_userdata( $user_id );
+		if ( $u && $u->has_cap( 'condu_admin' ) && ! self::empresa( $user_id ) ) {
+			return array(
+				'tipo' => 'plataforma',
+				'nome' => 'CONDU',
+			);
+		}
+		return null;
+	}
+
 	/** @var array<int,bool> Utilizadores titulares de empresa, neste pedido. */
 	private static $titular = array();
 

@@ -66,6 +66,8 @@ $base = condu_url(
 );
 $url_com     = static fn( int $uid ): string => add_query_arg( 'com', $uid, $base );
 $rotulo      = static fn( int $uid ): string => $dest[ $uid ] ?? Frontend::user_name( $uid );
+// Selo da empresa gestora (ou do CONDU) ao lado do nome, calculado no servidor.
+$selo        = static fn( int $uid ): string => condu_selo( $uid, $cid, $rotulo( $uid ) );
 $da_conversa = static function ( ?object $o ) use ( $cid, $eu, $com ): ?object {
 	if ( ! $o || (int) $o->condominio_id !== $cid ) {
 		return null;
@@ -100,7 +102,7 @@ $url_orig = static function ( int $id ) use ( $no_fio, $url_com, $com ): string 
 							<?php echo condu_avatar_utilizador( $cv->outro, 40 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 							<span class="condu-conversa__corpo">
 								<span class="condu-conversa__topo">
-									<span class="condu-conversa__nome"><?php echo esc_html( $rotulo( $cv->outro ) ); ?></span>
+									<span class="condu-conversa__nome"><span class="condu-conversa__texto"><?php echo esc_html( $rotulo( $cv->outro ) ); ?></span><?php echo $selo( $cv->outro ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span>
 									<time class="condu-conversa__data" datetime="<?php echo esc_attr( $u->criado_em ); ?>"><?php echo esc_html( condu_date( $u->criado_em ) ); ?></time>
 								</span>
 								<span class="condu-conversa__excerto">
@@ -127,7 +129,7 @@ $url_orig = static function ( int $id ) use ( $no_fio, $url_com, $com ): string 
 						<li>
 							<a class="condu-conversa" href="<?php echo esc_url( $url_com( (int) $uid ) . '#resposta' ); ?>"<?php echo (int) $uid === $com ? ' aria-current="page"' : ''; ?>>
 								<?php echo condu_avatar_utilizador( (int) $uid, 32 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-								<span class="condu-conversa__corpo"><span class="condu-conversa__nome"><?php echo esc_html( $nome ); ?></span></span>
+								<span class="condu-conversa__corpo"><span class="condu-conversa__nome"><span class="condu-conversa__texto"><?php echo esc_html( $nome ); ?></span><?php echo $selo( (int) $uid ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span></span>
 							</a>
 						</li>
 					<?php endforeach; ?>
@@ -151,6 +153,7 @@ $url_orig = static function ( int $id ) use ( $no_fio, $url_com, $com ): string 
 				<div class="condu-user">
 					<?php echo condu_avatar_utilizador( $com, 40 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 					<h2 class="condu-h5" id="condu-fio-titulo"><?php echo esc_html( $rotulo( $com ) ); ?></h2>
+					<?php echo $selo( $com ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				</div>
 			</div>
 
@@ -176,6 +179,7 @@ $url_orig = static function ( int $id ) use ( $no_fio, $url_com, $com ): string 
 							<div class="condu-balao__corpo">
 								<p class="condu-balao__meta">
 									<span class="condu-balao__autor"><?php echo esc_html( $minha ? 'Você' : Frontend::user_name( (int) $m->de_user_id ) ); ?></span>
+									<?php echo $selo( (int) $m->de_user_id ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 									<time datetime="<?php echo esc_attr( $m->criado_em ); ?>"><?php echo esc_html( condu_date( $m->criado_em, true ) ); ?></time>
 									<?php if ( ! empty( $m->editado_em ) && ! $apagada ) : ?>
 										<span title="<?php echo esc_attr( 'Editada a ' . condu_date( $m->editado_em, true ) ); ?>">editada</span>

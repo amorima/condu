@@ -109,6 +109,7 @@ if ( $resp_id && $participa ) {
 					<?php echo $autor_p ? condu_avatar_utilizador( $autor_p, 32 ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 					<p class="condu-msg__meta">
 						<span class="condu-msg__autor"><?php echo esc_html( $autor_p && $autor_p === $eu ? 'Você' : Frontend::user_name( $autor_p ) ); ?></span>
+						<?php echo condu_selo( $autor_p, $cid, Frontend::user_name( $autor_p ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 						<time datetime="<?php echo esc_attr( $p->criado_em ); ?>"><?php echo esc_html( condu_date( $p->criado_em, true ) ); ?></time>
 						<?php echo $p->oficial ? condu_badge( 'oficial' ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 						<?php echo $p->fixado ? condu_badge( 'fixado' ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
@@ -158,6 +159,7 @@ if ( $resp_id && $participa ) {
 									<div class="condu-msg__corpo">
 										<p class="condu-msg__meta">
 											<span class="condu-msg__autor"><?php echo esc_html( $meu ? 'Você' : Frontend::user_name( $autor ) ); ?></span>
+											<?php echo condu_selo( $autor, $cid, Frontend::user_name( $autor ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 											<time datetime="<?php echo esc_attr( $k->criado_em ); ?>"><?php echo esc_html( condu_date( $k->criado_em, true ) ); ?></time>
 											<?php if ( ! empty( $k->editado_em ) && ! $apagado ) : ?>
 												<span title="<?php echo esc_attr( 'Editado a ' . condu_date( $k->editado_em, true ) ); ?>">editado</span>

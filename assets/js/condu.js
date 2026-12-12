@@ -1411,4 +1411,372 @@
 			fio.scrollTop = fio.scrollHeight;
 		}
 	} );
+
+	/*
+	 * Anexos e documentos: miniatura da primeira página dos PDF e pré-visualização
+	 * (lightbox) sem sair da página. O pdf.js (assets/lib/pdfjs) só se carrega
+	 * quando há um PDF no ecrã; o servidor confere sempre quem abre cada ficheiro.
+	 */
+	var pdfjsPromessa = null;
+	function pdfjs() {
+		if ( ! pdfjsPromessa ) {
+			var c = ( window.conduCfg && window.conduCfg.pdfjs ) || {};
+			pdfjsPromessa = new Promise( function ( ok, falha ) {
+				if ( ! c.lib || ! c.worker ) {
+					falha( new Error( 'pdf.js indisponível' ) );
+					return;
+				}
+				var importar;
+				try {
+					/* import() dentro de uma função: um browser sem módulos não deixa de correr o resto deste ficheiro. */
+					importar = new Function( 'u', 'return import(u)' ); // eslint-disable-line no-new-func
+				} catch ( err ) {
+					falha( err );
+					return;
+				}
+				importar( c.lib ).then( function ( m ) {
+					m.GlobalWorkerOptions.workerSrc = c.worker;
+					ok( m );
+				}, falha );
+			} );
+		}
+		return pdfjsPromessa;
+	}
+
+	/* Fecha um PDF aberto pelo pdf.js (na versão 6, pela tarefa de carregamento). */
+	function fecharPdf( pdf ) {
+		try {
+			if ( pdf.loadingTask ) {
+				pdf.loadingTask.destroy();
+			} else if ( pdf.destroy ) {
+				pdf.destroy();
+			}
+		} catch ( err ) {
+			/* Já fechado. */
+		}
+	}
+
+	function abrirPdf( url ) {
+		return pdfjs().then( function ( m ) {
+			return m.getDocument( { url: url, enableXfa: false, useSystemFonts: true, stopAtErrors: false } ).promise;
+		} );
+	}
+
+	/* Desenha uma página num canvas com a largura pedida (em píxeis CSS). */
+	function desenharPagina( pdf, n, largura ) {
+		return pdf.getPage( n ).then( function ( pag ) {
+			var base = pag.getViewport( { scale: 1 } );
+			var dpr = Math.min( window.devicePixelRatio || 1, 2 );
+			var vista = pag.getViewport( { scale: ( largura / base.width ) * dpr } );
+			var canvas = document.createElement( 'canvas' );
+			canvas.width = Math.floor( vista.width );
+			canvas.height = Math.floor( vista.height );
+			return pag.render( { canvas: canvas, viewport: vista } ).promise.then( function () {
+				pag.cleanup();
+				return canvas;
+			} );
+		} );
+	}
+
+	/* Miniaturas dos PDF: quando aparecem no ecrã, duas de cada vez. Sem pdf.js, fica o ícone. */
+	( function () {
+		var alvos = document.querySelectorAll( '[data-condu-pdf]' );
+		var poupar = navigator.connection && navigator.connection.saveData;
+		if ( ! alvos.length || poupar ) {
+			return;
+		}
+		var fila = [];
+		var ativas = 0;
+		function proxima() {
+			if ( ativas >= 2 || ! fila.length ) {
+				return;
+			}
+			var el = fila.shift();
+			ativas++;
+			var largura = Math.max( 120, el.parentNode.clientWidth || 168 );
+			var doc = null;
+			abrirPdf( el.getAttribute( 'data-condu-pdf' ) ).then( function ( pdf ) {
+				doc = pdf;
+				return desenharPagina( pdf, 1, largura );
+			} ).then( function ( canvas ) {
+				el.appendChild( canvas );
+			} ).catch( function () {
+				/* PDF danificado, protegido ou browser antigo: fica o ícone. */
+			} ).then( function () {
+				if ( doc ) {
+					fecharPdf( doc );
+				}
+				ativas--;
+				proxima();
+			} );
+		}
+		function pedir( el ) {
+			fila.push( el );
+			proxima();
+		}
+		if ( 'IntersectionObserver' in window ) {
+			var obs = new IntersectionObserver( function ( entradas ) {
+				entradas.forEach( function ( en ) {
+					if ( en.isIntersecting ) {
+						obs.unobserve( en.target );
+						pedir( en.target.querySelector( '[data-condu-pdf]' ) );
+					}
+				} );
+			}, { rootMargin: '200px' } );
+			/* Observa-se a caixa da miniatura: a do canvas fica escondida enquanto está vazia. */
+			alvos.forEach( function ( el ) {
+				obs.observe( el.parentNode );
+			} );
+		} else {
+			alvos.forEach( pedir );
+		}
+	}() );
+
+	/* Pré-visualização: <dialog> por cima da página, com galeria, Esc, setas e o botão Voltar do telemóvel. */
+	( function () {
+		if ( typeof window.HTMLDialogElement !== 'function' ) {
+			return; /* Browser antigo: as ligações abrem normalmente. */
+		}
+		var SVG = function ( d ) {
+			return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + d + '</svg>';
+		};
+		var ICONES = {
+			externo: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+			download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+			fechar: '<path d="M18 6 6 18M6 6l12 12"/>',
+			anterior: '<path d="m15 18-6-6 6-6"/>',
+			seguinte: '<path d="m9 18 6-6-6-6"/>'
+		};
+		var lb = null;
+		var lista = [];
+		var atual = 0;
+		var origem = null;
+		var noHistorico = false;
+		var pdfAberto = null;
+
+		function criar() {
+			var d = document.createElement( 'dialog' );
+			d.className = 'condu-lightbox';
+			d.setAttribute( 'aria-labelledby', 'condu-lightbox-titulo' );
+			d.innerHTML =
+				'<div class="condu-lightbox__quadro">' +
+					'<div class="condu-lightbox__barra">' +
+						'<h2 class="condu-lightbox__titulo" id="condu-lightbox-titulo"></h2>' +
+						'<span class="condu-lightbox__contagem" aria-live="polite"></span>' +
+						'<a class="condu-lightbox__botao" data-lb="separador" target="_blank" rel="noopener">' + SVG( ICONES.externo ) + '<span class="condu-sr">Abrir num separador</span></a>' +
+						'<a class="condu-lightbox__botao" data-lb="descarregar">' + SVG( ICONES.download ) + '<span class="condu-sr">Descarregar</span></a>' +
+						'<button type="button" class="condu-lightbox__botao" data-lb="fechar">' + SVG( ICONES.fechar ) + '<span class="condu-sr">Fechar</span></button>' +
+					'</div>' +
+					'<div class="condu-lightbox__palco"></div>' +
+					'<button type="button" class="condu-lightbox__botao condu-lightbox__anterior" data-lb="anterior">' + SVG( ICONES.anterior ) + '<span class="condu-sr">Anterior</span></button>' +
+					'<button type="button" class="condu-lightbox__botao condu-lightbox__seguinte" data-lb="seguinte">' + SVG( ICONES.seguinte ) + '<span class="condu-sr">Seguinte</span></button>' +
+				'</div>';
+			( document.querySelector( '.condu' ) || document.body ).appendChild( d );
+			d.addEventListener( 'click', function ( e ) {
+				var b = e.target.closest( '[data-lb]' );
+				var acao = b ? b.getAttribute( 'data-lb' ) : '';
+				if ( 'fechar' === acao ) {
+					d.close();
+				} else if ( 'anterior' === acao ) {
+					mostrar( atual - 1 );
+				} else if ( 'seguinte' === acao ) {
+					mostrar( atual + 1 );
+				} else if ( e.target === d || e.target.classList.contains( 'condu-lightbox__palco' ) ) {
+					d.close(); /* Clique no fundo escuro. */
+				}
+			} );
+			d.addEventListener( 'keydown', function ( e ) {
+				if ( 'ArrowLeft' === e.key && lista.length > 1 ) {
+					e.preventDefault();
+					mostrar( atual - 1 );
+				} else if ( 'ArrowRight' === e.key && lista.length > 1 ) {
+					e.preventDefault();
+					mostrar( atual + 1 );
+				}
+			} );
+			var toqueX = null;
+			d.addEventListener( 'touchstart', function ( e ) {
+				toqueX = 1 === e.touches.length ? e.touches[ 0 ].clientX : null;
+			}, { passive: true } );
+			d.addEventListener( 'touchend', function ( e ) {
+				if ( null === toqueX || lista.length < 2 || ! e.changedTouches.length || ! e.target.closest( '.condu-lightbox__palco > img' ) ) {
+					return;
+				}
+				var dx = e.changedTouches[ 0 ].clientX - toqueX;
+				if ( Math.abs( dx ) > 60 ) {
+					mostrar( atual + ( dx < 0 ? 1 : -1 ) );
+				}
+			}, { passive: true } );
+			d.addEventListener( 'close', function () {
+				limpar();
+				if ( noHistorico ) {
+					noHistorico = false;
+					if ( window.history.state && window.history.state.conduLightbox ) {
+						window.history.back();
+					}
+				}
+				if ( origem && document.contains( origem ) ) {
+					origem.focus();
+				}
+			} );
+			return d;
+		}
+
+		function limpar() {
+			if ( pdfAberto ) {
+				fecharPdf( pdfAberto );
+				pdfAberto = null;
+			}
+			if ( lb ) {
+				lb.querySelector( '.condu-lightbox__palco' ).textContent = '';
+			}
+		}
+
+		function aviso( palco, texto, href ) {
+			var p = document.createElement( 'p' );
+			p.className = 'condu-lightbox__nota';
+			p.textContent = texto + ' ';
+			if ( href ) {
+				var a = document.createElement( 'a' );
+				a.href = href;
+				a.textContent = 'Descarregar o ficheiro';
+				a.style.color = 'inherit';
+				p.appendChild( a );
+			}
+			palco.appendChild( p );
+		}
+
+		/* PDF sem visualizador no browser (Android): as páginas desenhadas pelo pdf.js, até 50. */
+		function paginasPdf( palco, href, descarregar ) {
+			var caixa = document.createElement( 'div' );
+			caixa.className = 'condu-lightbox__paginas';
+			palco.appendChild( caixa );
+			aviso( caixa, 'A abrir o PDF…', '' );
+			abrirPdf( href ).then( function ( pdf ) {
+				if ( ! caixa.isConnected ) {
+					fecharPdf( pdf );
+					return null;
+				}
+				pdfAberto = pdf;
+				caixa.textContent = '';
+				var largura = Math.min( caixa.clientWidth || window.innerWidth - 24, 1000 );
+				var total = Math.min( pdf.numPages, 50 );
+				var cadeia = Promise.resolve();
+				for ( var n = 1; n <= total; n++ ) {
+					( function ( n ) {
+						cadeia = cadeia.then( function () {
+							if ( pdfAberto !== pdf ) {
+								return null;
+							}
+							return desenharPagina( pdf, n, largura ).then( function ( c ) {
+								c.setAttribute( 'role', 'img' );
+								c.setAttribute( 'aria-label', 'Página ' + n + ' de ' + pdf.numPages );
+								caixa.appendChild( c );
+							} );
+						} );
+					}( n ) );
+				}
+				return cadeia.then( function () {
+					if ( pdfAberto === pdf && pdf.numPages > total ) {
+						aviso( caixa, 'Mostram-se as primeiras ' + total + ' páginas.', descarregar );
+					}
+				} );
+			} ).catch( function () {
+				if ( caixa.isConnected ) {
+					caixa.textContent = '';
+					aviso( caixa, 'Não foi possível mostrar este PDF aqui.', descarregar || href );
+				}
+			} );
+		}
+
+		function mostrar( i ) {
+			if ( ! lista.length ) {
+				return;
+			}
+			atual = ( i + lista.length ) % lista.length;
+			limpar();
+			var a = lista[ atual ];
+			var tipo = a.getAttribute( 'data-condu-ver' );
+			var href = a.href;
+			var titulo = a.getAttribute( 'data-condu-titulo' ) || a.textContent.trim();
+			var descarregar = a.getAttribute( 'data-condu-descarregar' ) || '';
+			var palco = lb.querySelector( '.condu-lightbox__palco' );
+			lb.querySelector( '.condu-lightbox__titulo' ).textContent = titulo;
+			lb.querySelector( '.condu-lightbox__contagem' ).textContent = ( atual + 1 ) + ' de ' + lista.length;
+			lb.classList.toggle( 'condu-lightbox--uma', lista.length < 2 );
+			lb.querySelector( '[data-lb="anterior"]' ).hidden = lista.length < 2;
+			lb.querySelector( '[data-lb="seguinte"]' ).hidden = lista.length < 2;
+			lb.querySelector( '[data-lb="separador"]' ).href = href;
+			var bDesc = lb.querySelector( '[data-lb="descarregar"]' );
+			bDesc.hidden = ! descarregar;
+			if ( descarregar ) {
+				bDesc.href = descarregar;
+			}
+			if ( 'imagem' === tipo ) {
+				var img = document.createElement( 'img' );
+				img.alt = titulo;
+				img.decoding = 'async';
+				img.src = href;
+				palco.appendChild( img );
+			} else if ( 'pdf' === tipo && ( ! navigator.pdfViewerEnabled || window.matchMedia( '(pointer: coarse)' ).matches ) ) {
+				/* Sem visualizador de PDF, ou num ecrã tátil (no iPhone, o PDF num iframe não se percorre). */
+				paginasPdf( palco, href, descarregar );
+			} else {
+				var f = document.createElement( 'iframe' );
+				f.title = titulo;
+				if ( 'html' === tipo ) {
+					f.setAttribute( 'sandbox', '' ); /* Recibos e declarações: sem scripts. */
+				}
+				f.src = href;
+				palco.appendChild( f );
+			}
+		}
+
+		document.addEventListener( 'click', function ( e ) {
+			var a = e.target.closest( 'a[data-condu-ver]' );
+			if ( ! a || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey ) {
+				return;
+			}
+			e.preventDefault();
+			var grupo = a.getAttribute( 'data-condu-galeria' );
+			if ( grupo ) {
+				var vistos = {};
+				lista = Array.prototype.filter.call( document.querySelectorAll( 'a[data-condu-ver][data-condu-galeria]' ), function ( el ) {
+					if ( el.getAttribute( 'data-condu-galeria' ) !== grupo || vistos[ el.href ] ) {
+						return false;
+					}
+					vistos[ el.href ] = true;
+					return true;
+				} );
+			} else {
+				lista = [ a ];
+			}
+			var i = lista.indexOf( a );
+			if ( i < 0 ) {
+				i = lista.findIndex( function ( el ) {
+					return el.href === a.href;
+				} );
+			}
+			lb = lb || criar();
+			origem = a;
+			mostrar( Math.max( 0, i ) );
+			if ( ! lb.open ) {
+				lb.showModal();
+				/* O botão Voltar do telemóvel fecha a pré-visualização em vez de sair da página. */
+				try {
+					window.history.pushState( { conduLightbox: true }, '' );
+					noHistorico = true;
+				} catch ( err ) {
+					noHistorico = false;
+				}
+			}
+		} );
+
+		window.addEventListener( 'popstate', function () {
+			if ( lb && lb.open && noHistorico ) {
+				noHistorico = false; /* O Voltar já tirou a entrada: fechar sem voltar outra vez. */
+				lb.close();
+			}
+		} );
+	}() );
 }() );

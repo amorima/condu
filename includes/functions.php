@@ -426,6 +426,87 @@ function condu_citacao( ?object $original, string $tipo = 'mensagem', string $co
 }
 
 /**
+ * Selo ao lado do nome de quem escreve em nome da empresa gestora do
+ * condomínio (titular ou funcionário) ou da plataforma CONDU, para quem lê
+ * saber que a mensagem é mesmo da empresa (Access::organizacao()). Vazio para
+ * os condóminos.
+ *
+ * @param string $nome Nome mostrado ao lado: se for o próprio nome da empresa,
+ *                     o selo diz só «Empresa gestora», para não o repetir.
+ */
+function condu_selo( int $user_id, int $condominio_id, string $nome = '' ): string {
+	$org = \Condu\Access::organizacao( $user_id, $condominio_id );
+	if ( ! $org ) {
+		return '';
+	}
+	if ( 'plataforma' === $org['tipo'] ) {
+		$texto  = 'CONDU';
+		$sr     = 'Equipa da plataforma ';
+		$titulo = 'Equipa da plataforma CONDU';
+	} else {
+		$igual  = '' !== $nome && 0 === strcasecmp( trim( $nome ), trim( $org['nome'] ) );
+		$texto  = $igual ? 'Empresa gestora' : $org['nome'];
+		$sr     = $igual ? '' : 'Empresa gestora: ';
+		$titulo = 'Escreve em nome de ' . $org['nome'] . ', a empresa que gere este condomínio';
+	}
+	return '<span class="condu-selo condu-selo--' . esc_attr( $org['tipo'] ) . '" title="' . esc_attr( $titulo ) . '">' . condu_icon( 'escudo', 14 ) . ( '' !== $sr ? '<span class="condu-sr">' . esc_html( $sr ) . '</span>' : '' ) . esc_html( $texto ) . '</span>';
+}
+
+/**
+ * Atributos para abrir um documento na janela de pré-visualização (lightbox
+ * do condu.js), sem sair da página. Vazio nos tipos que só se descarregam.
+ *
+ * @param string $grupo Galeria: as imagens do mesmo grupo navegam-se com as setas.
+ */
+function condu_atributos_previsao( object $doc, string $grupo = '' ): string {
+	$tipo = \Condu\Documentos::previsao( $doc );
+	if ( '' === $tipo ) {
+		return '';
+	}
+	return ' data-condu-ver="' . esc_attr( $tipo ) . '" data-condu-titulo="' . esc_attr( (string) $doc->titulo ) . '" data-condu-descarregar="' . esc_url( \Condu\Documentos::url( (int) $doc->id, 'descarregar' ) ) . '"' . ( '' !== $grupo ? ' data-condu-galeria="' . esc_attr( $grupo ) . '"' : '' );
+}
+
+/**
+ * Ligação de texto para um documento, que abre na pré-visualização quando o
+ * tipo o permite. O documento já tem de ter passado por pode_abrir().
+ */
+function condu_ligacao_documento( object $doc, string $texto = '', string $grupo = '' ): string {
+	$texto = '' !== $texto ? $texto : (string) $doc->titulo;
+	return '<a href="' . esc_url( \Condu\Documentos::url( (int) $doc->id ) ) . '"' . condu_atributos_previsao( $doc, $grupo ) . '>' . esc_html( $texto ) . '</a>';
+}
+
+/**
+ * Anexo com miniatura: a imagem reduzida (Documentos::url( id, 'mini' )), a
+ * primeira página dos PDF (desenhada no browser pelo pdf.js, em
+ * data-condu-pdf) ou um ícone com a extensão. O clique abre a pré-visualização
+ * sem mudar de página; os outros tipos descarregam-se. O documento já tem de
+ * ter passado por pode_abrir().
+ *
+ * @param string $grupo Galeria da pré-visualização (por exemplo, ocorrencia-12).
+ */
+function condu_anexo( object $doc, string $grupo = '' ): string {
+	$id    = (int) $doc->id;
+	$tipo  = \Condu\Documentos::previsao( $doc );
+	$ext   = strtoupper( (string) pathinfo( (string) $doc->ficheiro, PATHINFO_EXTENSION ) );
+	$ext   = 'JPEG' === $ext ? 'JPG' : $ext;
+	$info  = trim( $ext . ( (int) $doc->tamanho > 0 ? ' · ' . size_format( (int) $doc->tamanho, (int) $doc->tamanho >= MB_IN_BYTES ? 1 : 0 ) : '' ), ' ·' );
+	$icone = '<span class="condu-anexo__icone" aria-hidden="true">' . condu_icon( 'documento', 28 ) . '<span>' . esc_html( $ext ?: 'DOC' ) . '</span></span>';
+	if ( 'imagem' === $tipo ) {
+		$previa = '<img src="' . esc_url( \Condu\Documentos::url( $id, 'mini' ) ) . '" alt="" loading="lazy" decoding="async">';
+	} elseif ( 'pdf' === $tipo ) {
+		$previa = $icone . '<span class="condu-anexo__pdf" data-condu-pdf="' . esc_url( \Condu\Documentos::url( $id ) ) . '"></span>';
+	} else {
+		$previa = $icone;
+	}
+	$href = \Condu\Documentos::url( $id, '' === $tipo ? 'descarregar' : '' );
+	return '<a class="condu-anexo condu-anexo--' . esc_attr( $tipo ?: 'ficheiro' ) . '" href="' . esc_url( $href ) . '"' . condu_atributos_previsao( $doc, $grupo ) . '>'
+		. '<span class="condu-anexo__previa">' . $previa . '</span>'
+		. '<span class="condu-anexo__texto"><span class="condu-anexo__nome">' . esc_html( (string) $doc->titulo ) . '</span>'
+		. '<span class="condu-anexo__info">' . esc_html( $info ) . ( '' === $tipo ? '<span class="condu-sr">, descarregar</span>' : '' ) . '</span></span>'
+		. '</a>';
+}
+
+/**
  * Estado vazio ilustrado.
  *
  * @param string $titulo     Frase principal.

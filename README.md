@@ -203,6 +203,7 @@ stateDiagram-v2
 
 O condómino vê o estado das suas ocorrências e recebe um email quando o estado muda.
 
+- **Anexos com miniatura**: nas notas, as fotografias aparecem reduzidas e os PDF mostram a primeira página; DOCX e XLSX mostram o tipo e o tamanho. Um clique abre o anexo por cima da página (ver «Pré-visualização» em Documentos), e os anexos da mesma ocorrência passam-se com as setas.
 - **Anexos**: as fotografias de uma ocorrência de uma fração ficam nos documentos dessa fração. As das partes comuns só se abrem pela ficha da ocorrência, a quem a reportou e à empresa. Não aparecem no arquivo de todo o prédio.
 - **Notas**: acrescentam-nas quem reportou, os condóminos da fração, o responsável de prédio e a empresa. A empresa pode escrever **notas internas**, que os condóminos não veem.
 
@@ -225,6 +226,7 @@ O condómino vê o estado das suas ocorrências e recebe um email quando o estad
   - Quando a fração é vendida, o novo condómino começa sem esses documentos (vê só os gerais do prédio) e o anterior deixa de ver os seus.
   - A empresa vê todos no separador Documentos do condomínio, com o nome do condómino de cada um, e exporta-os.
   - Um documento arquivado para uma fração sem condómino fica só para a empresa, mesmo que a fração venha a ter condómino. Para o passar ao novo condómino, a empresa volta a arquivá-lo.
+- **Pré-visualização.** Fotografias, PDF e recibos abrem por cima da página, sem sair dela, com «Abrir num separador», «Descarregar» e fechar (Esc, clique fora ou o botão Voltar do telemóvel). No telemóvel, onde o browser não mostra PDF dentro da página, as páginas são desenhadas pelo pdf.js, incluído no plugin. As miniaturas das fotografias são criadas no servidor na primeira vez que alguém as vê e ficam na pasta privada.
 - O condómino pode pedir a declaração de encargos da sua fração (art. 1424.º-A do Código Civil), por exemplo antes de uma venda.
   - O pedido tem um prazo de 10 dias (RN20).
   - A empresa emite a declaração a partir da conta corrente.
@@ -243,6 +245,7 @@ O condómino vê o estado das suas ocorrências e recebe um email quando o estad
   - «Responder» cita a mensagem original; a resposta mostra a citação com ligação ao original e o autor do original recebe «Nova resposta». Um condómino não responde a notas internas da empresa.
   - O autor altera o texto até 5 minutos depois de o enviar (fica «editada») e apaga no mesmo prazo. O texto apagado sai da base de dados e fica «Mensagem apagada» no lugar. Os comentários do mural apagam-se a qualquer momento.
   - Todas mostram a imagem de perfil de quem escreve, ou as iniciais.
+  - **Selo da empresa**: quem escreve em nome da empresa gestora (titular ou funcionário) tem ao lado do nome um selo com o nome da empresa (ou «Empresa gestora», quando o nome já é o da empresa). O selo vem da equipa da empresa guardada no CONDU, e não do nome que a pessoa escolhe no perfil, por isso um vizinho não o consegue imitar.
 - **Contactos**: cada condómino decide se o seu contacto fica visível aos vizinhos. Sem autorização, não aparece (RN22).
 - **Reservas**: marcação de espaços comuns, como a sala do condomínio, com verificação de sobreposições.
 
@@ -462,7 +465,8 @@ includes/            Uma classe por área (Condu\Quotas -> class-quotas.php)
   class-lembretes.php  Lembretes push da tarefa diária
   functions.php      Auxiliares condu_* e componentes do design system
 templates/           Ecrãs da empresa, do condómino e partes comuns
-assets/              CSS do design system, JS sem dependências, fontes locais e ícones da app
+assets/              CSS do design system, JS, fontes locais e ícones da app
+  lib/pdfjs/         pdf.js 6.5.438 da Mozilla (Apache 2.0), só para as miniaturas e as páginas dos PDF
 ```
 
 Algumas convenções:
