@@ -115,6 +115,36 @@ class Admin {
 		exit;
 	}
 
+	/**
+	 * Estado das notificações push: aparelhos, fila, WP-Cron e último envio.
+	 * Serve para perceber, sem acesso ao servidor, onde um aviso ficou parado.
+	 */
+	private static function push_diagnostico(): void {
+		$d     = Push::diagnostico();
+		$linha = static function ( $l ): string {
+			if ( ! is_array( $l ) || empty( $l['quando'] ) ) {
+				return 'nenhum';
+			}
+			$codigo = (int) $l['codigo'];
+			$txt    = wp_date( 'd/m/Y H:i:s', (int) $l['quando'] ) . ', ' . ( $l['host'] ?: 'serviço desconhecido' ) . ', ' . ( $codigo ? 'HTTP ' . $codigo : 'sem resposta' );
+			return $txt . ( '' !== (string) $l['motivo'] ? ' (' . $l['motivo'] . ')' : '' );
+		};
+		if ( $d['proxima'] ) {
+			$atraso  = time() - $d['proxima'];
+			$proxima = wp_date( 'd/m/Y H:i:s', $d['proxima'] ) . ( $atraso > 120 ? ' (atrasada ' . human_time_diff( $d['proxima'] ) . ': o WP-Cron pode não estar a correr)' : '' );
+		} else {
+			$proxima = 'nenhuma agendada';
+		}
+		echo '<ul style="margin:8px 0 0 18px;list-style:disc">';
+		echo '<li>Aparelhos com notificações: <strong>' . esc_html( (string) $d['subscricoes'] ) . '</strong>, de ' . esc_html( (string) $d['contas'] ) . ' contas</li>';
+		echo '<li>Avisos à espera de envio: <strong>' . esc_html( (string) $d['fila'] ) . '</strong>; próxima corrida da tarefa: ' . esc_html( $proxima ) . ( $d['sem_cron'] ? ' <strong>(DISABLE_WP_CRON está ligado)</strong>' : '' ) . '</li>';
+		echo '<li>Entregues: ' . esc_html( (string) ( $d['estado']['entregues'] ?? 0 ) ) . '; recusados ou falhados: ' . esc_html( (string) ( $d['estado']['falhas'] ?? 0 ) ) . '</li>';
+		echo '<li>Último envio: ' . esc_html( $linha( $d['estado']['ultimo'] ?? null ) ) . '</li>';
+		echo '<li>Última falha: ' . esc_html( $linha( $d['estado']['ultimo_erro'] ?? null ) ) . '</li>';
+		echo '</ul>';
+		echo '<p class="description">Cada pessoa pode confirmar o seu aparelho com «Enviar notificação de teste», no cartão das notificações. As falhas ficam também em WooCommerce › Estado › Registos (origem condu).</p>';
+	}
+
 	public static function diario(): void {
 		self::check( 'condu_admin_diario' );
 		$r = Quotas::diario();
@@ -262,7 +292,9 @@ class Admin {
 		if ( ! Push::disponivel() ) {
 			echo ' <strong>O PHP deste servidor não tem o OpenSSL com curvas elípticas: as notificações não funcionam.</strong>';
 		}
-		echo '</p></td></tr>';
+		echo '</p>';
+		self::push_diagnostico();
+		echo '</td></tr>';
 		echo '</table>';
 		submit_button( 'Guardar definições' );
 		echo '</form>';

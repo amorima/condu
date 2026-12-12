@@ -6,8 +6,13 @@
  *   sem autoload. A privada nunca sai do servidor.
  * - Cada browser que aceita as notificações fica numa linha da tabela push
  *   (endpoint, p256dh, auth), ligada ao utilizador da sessão.
- * - Os avisos entram na tabela push_fila e saem pela tarefa condu_push_enviar
- *   (WP-Cron), em lotes, por causa do limite de 30 s por pedido.
+ * - Os avisos entram na tabela push_fila e saem no fim do próprio pedido
+ *   (gancho shutdown, com poucos segundos), sem depender do WP-Cron. O que
+ *   ficar sai pela tarefa condu_push_enviar (WP-Cron), em lotes, por causa do
+ *   limite de 30 s por pedido.
+ * - O resultado de cada envio (código HTTP e motivo, sem o endpoint) fica na
+ *   opção condu_push_estado, mostrada em CONDU › Definições; as falhas vão
+ *   também para o registo do WooCommerce (origem condu).
  * - O conteúdo segue cifrado (RFC 8291, aes128gcm): o serviço de push do
  *   browser (Google, Apple, Mozilla, Microsoft) não o lê.
  *
@@ -43,13 +48,20 @@ class Push {
 		'condomino' => array( 'quotas', 'ocorrencias', 'assembleias', 'mural', 'mensagens' ),
 	);
 
-	private const OPCAO = 'condu_push_vapid';
-	private const META  = 'condu_push_tipos';
-	private const HOOK  = 'condu_push_enviar';
+	private const OPCAO  = 'condu_push_vapid';
+	private const ESTADO = 'condu_push_estado';
+	private const META   = 'condu_push_tipos';
+	private const HOOK   = 'condu_push_enviar';
 
 	/** Avisos tratados por corrida da tarefa e tempo máximo, em segundos. */
 	private const LOTE  = 50;
 	private const TEMPO = 15;
+
+	/**
+	 * Tempo máximo do envio no fim do pedido. Sem fastcgi_finish_request (PHP
+	 * como módulo do Apache), a resposta só sai depois dele.
+	 */
+	private const TEMPO_PEDIDO = 4;
 
 	/** Browsers por conta: acima disto, sai o mais antigo. */
 	private const MAX_POR_CONTA = 10;
@@ -317,7 +329,26 @@ class Push {
 			$wpdb->query( "INSERT INTO {$tf} (user_id, dados, criado_em) VALUES " . implode( ',', $bloco ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 		}
 		self::agendar();
+		// Sai já no fim deste pedido; o WP-Cron fica de reserva (o loopback
+		// pode não funcionar e, com pouco tráfego, a tarefa demora a correr).
+		if ( ! has_action( 'shutdown', array( __CLASS__, 'processar_no_fim' ) ) ) {
+			add_action( 'shutdown', array( __CLASS__, 'processar_no_fim' ), 20 );
+		}
 		return count( $linhas );
+	}
+
+	/**
+	 * Envia a fila no fim do pedido que criou os avisos. Com PHP-FPM a resposta
+	 * sai antes; como módulo do Apache, o envio atrasa a resposta, por isso tem
+	 * um tempo mais curto.
+	 */
+	public static function processar_no_fim(): void {
+		if ( function_exists( 'fastcgi_finish_request' ) ) {
+			fastcgi_finish_request();
+			self::processar( self::TEMPO );
+			return;
+		}
+		self::processar( self::TEMPO_PEDIDO );
 	}
 
 	/** Agenda a tarefa de envio, se ainda não estiver agendada. */
@@ -354,11 +385,14 @@ class Push {
 	}
 
 	/**
-	 * Tarefa condu_push_enviar: envia um lote da fila e volta a agendar-se se
-	 * ficar trabalho. Cada aviso tenta-se uma vez.
+	 * Tarefa condu_push_enviar (e fim do pedido): envia um lote da fila e volta
+	 * a agendar-se se ficar trabalho. Cada aviso tenta-se uma vez.
+	 *
+	 * @param int $tempo Segundos disponíveis para enviar.
 	 */
-	public static function processar(): void {
+	public static function processar( $tempo = self::TEMPO ): void {
 		global $wpdb;
+		$tempo = max( 1, (int) $tempo );
 		if ( get_transient( 'condu_push_a_enviar' ) ) {
 			self::agendar( 60 );
 			return;
@@ -384,13 +418,49 @@ class Push {
 			}
 		}
 		foreach ( $fila as $aviso ) {
-			if ( microtime( true ) - $inicio > self::TEMPO ) {
+			$resta = $tempo - ( microtime( true ) - $inicio );
+			if ( $resta < 1 ) {
 				break;
 			}
-			foreach ( $subs[ (int) $aviso->user_id ] ?? array() as $s ) {
-				self::entregar( $s, (string) $aviso->dados );
+			// Reserva o aviso antes de o enviar: se outro processo (o cron e o fim
+			// de um pedido ao mesmo tempo) já o tirou da fila, não sai duas vezes.
+			if ( 1 !== (int) $wpdb->delete( $tf, array( 'id' => (int) $aviso->id ) ) ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				continue;
 			}
-			$wpdb->delete( $tf, array( 'id' => (int) $aviso->id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			// Um aviso que ficou a meio volta com a lista dos browsers que faltam
+			// (chave _subs, que não segue no conteúdo enviado).
+			$dados = json_decode( (string) $aviso->dados, true );
+			$so    = ( is_array( $dados ) && isset( $dados['_subs'] ) ) ? array_map( 'intval', (array) $dados['_subs'] ) : null;
+			if ( is_array( $dados ) ) {
+				unset( $dados['_subs'] );
+			}
+			$conteudo = is_array( $dados ) ? (string) wp_json_encode( $dados, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) : (string) $aviso->dados;
+			$faltam   = array();
+			foreach ( $subs[ (int) $aviso->user_id ] ?? array() as $s ) {
+				if ( null !== $so && ! in_array( (int) $s->id, $so, true ) ) {
+					continue;
+				}
+				// O tempo confere-se antes de cada browser: no fim de um pedido sem
+				// fastcgi_finish_request, a resposta ao utilizador espera por isto.
+				$resta = $tempo - ( microtime( true ) - $inicio );
+				if ( $resta < 1 ) {
+					$faltam[] = (int) $s->id;
+					continue;
+				}
+				self::entregar( $s, $conteudo, (int) min( 10, floor( $resta ) ) );
+			}
+			if ( $faltam && is_array( $dados ) ) {
+				$dados['_subs'] = $faltam;
+				$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+					$tf,
+					array(
+						'user_id'   => (int) $aviso->user_id,
+						'dados'     => (string) wp_json_encode( $dados, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ),
+						'criado_em' => (string) $aviso->criado_em,
+					)
+				);
+				break;
+			}
 		}
 		delete_transient( 'condu_push_a_enviar' );
 		if ( (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$tf}" ) > 0 ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
@@ -399,42 +469,180 @@ class Push {
 	}
 
 	/**
-	 * Envia um aviso a um browser. Com 404 ou 410 o browser já não aceita
-	 * notificações e a subscrição apaga-se; com 403 a subscrição foi feita com
-	 * outra chave VAPID.
+	 * Envia um aviso a um browser e regista o resultado.
 	 *
-	 * @return int Código HTTP da resposta, ou 0 se o pedido falhou.
+	 * Com 404 ou 410 o browser já não aceita notificações e a subscrição apaga-se.
+	 * Um 403 quer dizer que o serviço recusou a assinatura VAPID (o FCM e a Apple
+	 * respondem assim a um JWT recusado, por exemplo com o relógio do servidor
+	 * errado): a subscrição continua válida e fica, para não se perderem todas
+	 * por um problema do servidor.
+	 *
+	 * @param int $timeout Segundos de espera pela resposta.
+	 * @return array{codigo:int,motivo:string} Código HTTP (0 se o pedido não saiu) e motivo.
 	 */
-	public static function entregar( object $sub, string $dados ): int {
+	public static function entregar( object $sub, string $dados, int $timeout = 10 ): array {
 		$k      = self::chaves();
 		$corpo  = $k ? self::cifrar( $dados, self::de_b64( (string) $sub->p256dh ), self::de_b64( (string) $sub->auth ) ) : null;
 		$origem = self::origem( (string) $sub->endpoint );
 		$jwt    = ( $k && $origem ) ? self::jwt( $origem, (string) $k['privada'] ) : '';
-		if ( null === $corpo || '' === $jwt || ! self::endpoint_valido( (string) $sub->endpoint ) ) {
-			return 0;
+		$host   = (string) wp_parse_url( (string) $sub->endpoint, PHP_URL_HOST );
+		if ( ! self::endpoint_valido( (string) $sub->endpoint ) ) {
+			return self::registar( $host, 0, 'endereço do serviço de push recusado' );
+		}
+		if ( null === $corpo || '' === $jwt ) {
+			return self::registar( $host, 0, null === $corpo ? 'não foi possível cifrar o aviso' : 'não foi possível assinar o aviso (VAPID)' );
 		}
 		$r = wp_safe_remote_post(
 			(string) $sub->endpoint,
 			array(
-				'timeout' => 10,
+				'timeout' => max( 1, $timeout ),
 				'headers' => array(
 					'Authorization'    => 'vapid t=' . $jwt . ', k=' . $k['publica'],
 					'Content-Type'     => 'application/octet-stream',
 					'Content-Encoding' => 'aes128gcm',
 					'TTL'              => (string) self::TTL,
-					'Urgency'          => 'normal',
+					// Prioridade alta: são avisos visíveis; com normal, o Android em
+					// repouso guarda-os até à janela de manutenção seguinte.
+					'Urgency'          => 'high',
 				),
 				'body'    => $corpo,
 			)
 		);
 		if ( is_wp_error( $r ) ) {
-			return 0;
+			return self::registar( $host, 0, $r->get_error_message() );
 		}
 		$codigo = (int) wp_remote_retrieve_response_code( $r );
-		if ( in_array( $codigo, array( 403, 404, 410 ), true ) && ! empty( $sub->id ) ) {
+		if ( in_array( $codigo, array( 404, 410 ), true ) && ! empty( $sub->id ) ) {
 			Db::delete( 'push', (int) $sub->id );
 		}
-		return $codigo;
+		$motivo = '';
+		if ( $codigo < 200 || $codigo >= 300 ) {
+			$corpo_r = (string) wp_remote_retrieve_body( $r );
+			$json    = json_decode( $corpo_r, true );
+			$motivo  = '';
+			if ( is_array( $json ) ) {
+				// FCM e Apple: reason ou message; APIs do Google: error.message.
+				foreach ( array( $json['reason'] ?? null, $json['message'] ?? null, $json['error']['message'] ?? null, $json['error'] ?? null ) as $m ) {
+					if ( is_string( $m ) && '' !== $m ) {
+						$motivo = $m;
+						break;
+					}
+				}
+			}
+			if ( '' === $motivo ) {
+				$motivo = trim( wp_strip_all_tags( $corpo_r ) );
+			}
+			$motivo = mb_substr( $motivo, 0, 200 );
+		}
+		return self::registar( $host, $codigo, $motivo );
+	}
+
+	/**
+	 * Guarda o resultado do último envio (e da última falha) e escreve as falhas
+	 * no registo do WooCommerce. Nunca guarda o endpoint, que é secreto.
+	 *
+	 * @return array{codigo:int,motivo:string}
+	 */
+	private static function registar( string $host, int $codigo, string $motivo ): array {
+		$ok     = $codigo >= 200 && $codigo < 300;
+		$estado = get_option( self::ESTADO );
+		$estado = is_array( $estado ) ? $estado : array();
+		$linha  = array(
+			'quando' => time(),
+			'host'   => $host,
+			'codigo' => $codigo,
+			'motivo' => $motivo,
+		);
+		$estado['ultimo'] = $linha;
+		if ( $ok ) {
+			$estado['entregues'] = (int) ( $estado['entregues'] ?? 0 ) + 1;
+		} else {
+			$estado['falhas']      = (int) ( $estado['falhas'] ?? 0 ) + 1;
+			$estado['ultimo_erro'] = $linha;
+			if ( function_exists( 'wc_get_logger' ) ) {
+				wc_get_logger()->warning( 'Notificação push recusada por ' . $host . ': ' . ( $codigo ? 'HTTP ' . $codigo : 'sem resposta' ) . ( '' !== $motivo ? ' (' . $motivo . ')' : '' ), array( 'source' => 'condu' ) );
+			}
+		}
+		update_option( self::ESTADO, $estado, false );
+		return array(
+			'codigo' => $codigo,
+			'motivo' => $motivo,
+		);
+	}
+
+	/**
+	 * Envia já uma notificação de teste para a subscrição deste browser, sem
+	 * passar pela fila nem pelas preferências.
+	 *
+	 * @return array{ok:bool,mensagem:string,removida?:bool} removida: o servidor já não tem esta subscrição.
+	 */
+	public static function testar( int $user_id, string $endpoint ): array {
+		$sub = '' !== $endpoint ? Db::first( 'push', array( 'endpoint_hash' => hash( 'sha256', $endpoint ) ) ) : null;
+		if ( ! $sub || (int) $sub->user_id !== $user_id ) {
+			// O condu.js anula a subscrição deste browser e mostra o botão «Ativar».
+			return array(
+				'ok'       => false,
+				'removida' => true,
+				'mensagem' => 'O servidor não tem as notificações deste aparelho. Carregue em «Ativar neste aparelho» para as ativar de novo.',
+			);
+		}
+		$chave = 'condu_push_teste_' . $user_id;
+		if ( get_transient( $chave ) ) {
+			return array(
+				'ok'       => false,
+				'mensagem' => 'Aguarde alguns segundos antes de enviar outro teste.',
+			);
+		}
+		set_transient( $chave, 1, 10 );
+		$dados = (string) wp_json_encode(
+			array(
+				'titulo' => 'Notificação de teste',
+				'texto'  => 'As notificações do CONDU estão a funcionar neste aparelho.',
+				'url'    => condu_url(),
+				'tag'    => 'teste',
+			),
+			JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+		);
+		$r = self::entregar( $sub, $dados );
+		$c = $r['codigo'];
+		if ( $c >= 200 && $c < 300 ) {
+			return array(
+				'ok'       => true,
+				'mensagem' => 'O serviço de push aceitou o teste. A notificação deve aparecer dentro de segundos; se não aparecer, confirme que as notificações da app estão permitidas nas definições do telemóvel.',
+			);
+		}
+		$removida = 404 === $c || 410 === $c;
+		if ( $removida ) {
+			$texto = 'O serviço de push diz que esta subscrição já não existe. Carregue em «Ativar neste aparelho» para a criar de novo.';
+		} elseif ( 403 === $c || 401 === $c ) {
+			$texto = 'O serviço de push recusou a assinatura do servidor. Confirme que o relógio do servidor está certo.';
+		} elseif ( 0 === $c ) {
+			$texto = 'O servidor não conseguiu contactar o serviço de push.';
+		} else {
+			$texto = 'O serviço de push recusou o teste (HTTP ' . $c . ').';
+		}
+		return array(
+			'ok'       => false,
+			'removida' => $removida,
+			'mensagem' => $texto . ( '' !== $r['motivo'] ? ' Resposta: ' . $r['motivo'] . '.' : '' ),
+		);
+	}
+
+	/**
+	 * Estado das notificações para CONDU › Definições: subscrições, avisos na
+	 * fila, a tarefa do WP-Cron e os últimos envios.
+	 */
+	public static function diagnostico(): array {
+		global $wpdb;
+		$estado = get_option( self::ESTADO );
+		return array(
+			'subscricoes' => (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . condu_table( 'push' ) ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+			'contas'      => (int) $wpdb->get_var( 'SELECT COUNT(DISTINCT user_id) FROM ' . condu_table( 'push' ) ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+			'fila'        => (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . condu_table( 'push_fila' ) ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+			'proxima'     => (int) wp_next_scheduled( self::HOOK ),
+			'sem_cron'    => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
+			'estado'      => is_array( $estado ) ? $estado : array(),
+		);
 	}
 
 	/* ------------------------------------------------------------------ */

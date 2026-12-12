@@ -375,8 +375,10 @@ A app avisa no telemóvel ou no computador quando há novidades, nos mesmos mome
 - **Ativar**: no cartão «Notificações» (Definições da empresa, Perfil do condómino), «Ativar neste aparelho», e aceitar o pedido do browser. Cada aparelho ativa-se à parte. Em «Escolher os avisos» desligam-se os tipos que não interessam.
 - **iPhone e iPad**: primeiro instala-se a app pelo Safari (Partilhar › Adicionar ao ecrã principal) e só depois se ativam as notificações, dentro da app. Precisa do iOS 16.4 ou mais recente.
 - **O que aparece**: só um título e uma frase, sem valores nem nomes, porque a notificação aparece no ecrã bloqueado. O clique abre a página certa da área.
-- **Sair** da conta faz o aparelho deixar de receber os avisos dessa conta. Voltando a entrar com a mesma conta, os avisos voltam.
-- **Desligar para todos**: em CONDU › Definições › Entrada, a opção «Notificações».
+- **Testar**: com as notificações ativas, «Enviar notificação de teste» envia logo um aviso para esse aparelho e mostra a resposta do serviço de push.
+- **Quem causa o aviso não o recebe**: para testar, a outra conta (empresa ou vizinho) tem de agir noutro aparelho. Por exemplo, a empresa muda o estado de uma ocorrência do condómino, envia-lhe uma mensagem, publica um aviso oficial no mural ou regista um pagamento manual. Quando é o próprio condómino a pagar com cartão, não recebe «Pagamento recebido», porque já está a ver a confirmação.
+- **Sair** da conta faz o aparelho deixar de receber os avisos dessa conta. Voltando a entrar com a mesma conta, os avisos voltam. Se entrar outra conta no mesmo aparelho (no Android, a app e o Chrome partilham a sessão), as notificações da primeira são anuladas e é preciso ativá-las de novo.
+- **Desligar para todos**: em CONDU › Definições › Entrada, a opção «Notificações». Por baixo da opção está o estado dos envios: aparelhos registados, avisos à espera, último envio e última falha.
 
 A autorização de notificações do browser vale para o domínio inteiro (`trabalhos.esmad.ipp.pt`). Quem a der ao CONDU dá-a também aos sítios dos outros grupos, que passam a poder mostrar notificações sem perguntar. Não conseguem enviar avisos do CONDU, porque isso exige a chave privada guardada no nosso WordPress. Só um domínio próprio resolve isto.
 
@@ -478,7 +480,7 @@ Para criar o ZIP no computador, sem passar pelo GitHub: `ferramentas/empacotar.s
 
 - **Subscrição**: ao subscrever, a empresa passa a ativa sem pagar nada. É uma simplificação do protótipo.
 - **Limites do servidor da faculdade**: o envio de ficheiros está limitado a 2 MB e a memória a 128 MB fora do wp-admin. A correção destes limites depende do administrador do servidor.
-- **Notificações**: dependem do WP-Cron, que só corre quando alguém abre o sítio. Num sítio sem visitas, um aviso pode demorar até à visita seguinte.
+- **Notificações**: saem no fim do pedido que as cria. Num aviso a um prédio inteiro, o que não couber em poucos segundos sai pelo WP-Cron, que só corre quando alguém abre o sítio.
 - **Email**: os convites, a recuperação da palavra-passe, o código de entrada e as convocatórias dependem do `mail()` do servidor, porque o Easy WP SMTP está inativo. As ligações de convite e de recuperação expiram ao fim de 24 horas.
 - **Mapa do site**: os mapas do Rank Math (`sitemap_index.xml` e os outros) dão erro 500 no servidor da faculdade. O módulo de mapa do site do Rank Math fica desligado e usa-se o `wp-sitemap.xml` do WordPress, que o CONDU limpa: sem o mapa de autores e sem as páginas, tipos de conteúdo e categorias que o Rank Math marca para não indexar.
 - **Traduções**: não há. Os textos estão escritos diretamente em português europeu.

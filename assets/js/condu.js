@@ -1012,7 +1012,11 @@
 	var meta = document.querySelector( 'meta[name="condu-sw"]' );
 	if ( meta && 'serviceWorker' in navigator && window.isSecureContext ) {
 		window.addEventListener( 'load', function () {
-			navigator.serviceWorker.register( meta.content, { scope: meta.getAttribute( 'data-ambito' ) } ).catch( function () {} );
+			navigator.serviceWorker.register( meta.content, { scope: meta.getAttribute( 'data-ambito' ) } ).catch( function ( e ) {
+				if ( window.console ) {
+					window.console.warn( 'CONDU: o service worker não ficou registado.', e );
+				}
+			} );
 		} );
 	}
 
@@ -1064,15 +1068,17 @@
 
 /*
  * Notificações push (Condu\Push). O cartão «Notificações» ativa ou desativa
- * este browser. Em cada página, a subscrição deste browser é conferida com o
- * servidor: se era de outra conta (aparelho partilhado), é anulada. Ao sair,
- * o servidor esquece este browser até a mesma conta voltar a entrar.
+ * este browser e envia uma notificação de teste. Em cada página, a subscrição
+ * deste browser é conferida com o servidor: se era de outra conta (aparelho
+ * partilhado), é anulada. Ao sair, o servidor esquece este browser até a mesma
+ * conta voltar a entrar.
  */
 ( function () {
 	var meta = document.querySelector( 'meta[name="condu-push"]' );
+	var metaSw = document.querySelector( 'meta[name="condu-sw"]' );
 	var cartao = document.querySelector( '[data-condu-push-cartao]' );
 	var MARCA = 'condu-push';
-	var suporta = !! meta && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
+	var suporta = !! meta && !! metaSw && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
 	var conta = meta ? meta.getAttribute( 'data-conta' ) : '';
 
 	function ler( chave, guardado ) {
@@ -1093,7 +1099,11 @@
 		} catch ( e ) {}
 	}
 
-	/* Pedido à ação condu_push (Actions::a_push), com a subscrição deste browser. */
+	/*
+	 * Pedido à ação condu_push (Actions::a_push), com a subscrição deste browser.
+	 * Uma resposta que não seja JSON (sessão ou nonce expirados: o servidor
+	 * redireciona para uma página) é um erro.
+	 */
 	function pedir( op, sub ) {
 		var fd = new FormData();
 		fd.append( 'action', 'condu_push' );
@@ -1108,6 +1118,10 @@
 			}
 		}
 		return window.fetch( meta.getAttribute( 'data-url' ), { method: 'POST', body: fd, credentials: 'same-origin', keepalive: 'cancelar' === op } ).then( function ( r ) {
+			var tipo = r.headers.get( 'content-type' ) || '';
+			if ( -1 === tipo.indexOf( 'json' ) ) {
+				throw new Error( 'sessao' );
+			}
 			return r.json();
 		} );
 	}
@@ -1123,8 +1137,25 @@
 		return out;
 	}
 
+	/*
+	 * Registo do service worker, já ativo. O ready nunca falha: sem service
+	 * worker fica à espera para sempre. Por isso regista-o aqui também (devolve o
+	 * registo que já exista) e desiste ao fim de 15 segundos.
+	 */
+	function pronto() {
+		var registo = navigator.serviceWorker.register( metaSw.content, { scope: metaSw.getAttribute( 'data-ambito' ) } ).then( function () {
+			return navigator.serviceWorker.ready;
+		} );
+		var prazo = new Promise( function ( ok, falha ) {
+			window.setTimeout( function () {
+				falha( new Error( 'sw' ) );
+			}, 15000 );
+		} );
+		return Promise.race( [ registo, prazo ] );
+	}
+
 	function subscricao() {
-		return navigator.serviceWorker.ready.then( function ( reg ) {
+		return pronto().then( function ( reg ) {
 			return reg.pushManager.getSubscription();
 		} );
 	}
@@ -1165,9 +1196,13 @@
 		} );
 	}
 
+	var mostrar = function () {};
+
 	if ( suporta ) {
 		window.addEventListener( 'load', function () {
-			conferir().then( mostrar );
+			conferir().then( function ( ativas ) {
+				mostrar( ativas );
+			} );
 		} );
 
 		// Ao sair, o servidor deixa de enviar para este browser.
@@ -1199,6 +1234,9 @@
 	var estado = cartao.querySelector( '[data-condu-push-estado]' );
 	var ativar = cartao.querySelector( '[data-condu-push-ativar]' );
 	var desativar = cartao.querySelector( '[data-condu-push-desativar]' );
+	var bAtivar = ativar.querySelector( 'button' );
+	var bTestar = desativar.querySelector( '[data-condu-push-testar]' );
+	var bDesligar = desativar.querySelector( '[data-condu-push-desligar]' );
 	var partes = {
 		ios: cartao.querySelector( '[data-condu-push-ios]' ),
 		sem: cartao.querySelector( '[data-condu-push-sem]' ),
@@ -1211,7 +1249,7 @@
 		} );
 	}
 
-	function mostrar( ativas ) {
+	mostrar = function ( ativas ) {
 		ativar.hidden = true;
 		desativar.hidden = true;
 		if ( ! suporta ) {
@@ -1229,32 +1267,39 @@
 		so( '' );
 		estado.textContent = ativas ? 'As notificações estão ativas neste aparelho.' : 'As notificações estão desligadas neste aparelho.';
 		( ativas ? desativar : ativar ).hidden = false;
-	}
+	};
 
-	function ocupado( botao, sim ) {
-		var b = botao.querySelector( 'button' );
+	function ocupado( b, sim ) {
 		b.disabled = sim;
 		b.setAttribute( 'aria-busy', sim ? 'true' : 'false' );
 	}
 
-	function falhou() {
-		estado.textContent = 'Não foi possível mudar as notificações. Recarregue a página e tente de novo.';
+	function falhou( erro ) {
+		var m = erro && erro.message;
+		if ( 'sw' === m ) {
+			estado.textContent = 'O serviço da app não arrancou neste aparelho. Feche a app, volte a abri-la e tente de novo.';
+		} else if ( 'sessao' === m ) {
+			estado.textContent = 'A página expirou. Recarregue a página e tente de novo.';
+		} else {
+			estado.textContent = 'Não foi possível mudar as notificações. Recarregue a página e tente de novo.';
+		}
 	}
 
 	if ( ! suporta ) {
 		mostrar( false );
 		return;
 	}
-	mostrar( false );
+	estado.textContent = 'A verificar as notificações deste aparelho…';
 
-	ativar.querySelector( 'button' ).addEventListener( 'click', function () {
-		ocupado( ativar, true );
+	bAtivar.addEventListener( 'click', function () {
+		ocupado( bAtivar, true );
+		var nova = null;
 		// O pedido de permissão tem de sair deste clique.
 		Notification.requestPermission().then( function ( p ) {
 			if ( 'granted' !== p ) {
 				return false;
 			}
-			return navigator.serviceWorker.ready.then( function ( reg ) {
+			return pronto().then( function ( reg ) {
 				// Uma subscrição antiga (por exemplo, com outra chave) sai antes da nova.
 				return reg.pushManager.getSubscription().then( function ( antiga ) {
 					return antiga ? antiga.unsubscribe() : true;
@@ -1262,28 +1307,70 @@
 					return reg.pushManager.subscribe( { userVisibleOnly: true, applicationServerKey: chave( meta.content ) } );
 				} );
 			} ).then( function ( sub ) {
-				return pedir( 'subscrever', sub ).then( function ( r ) {
-					if ( ! r.ok ) {
-						sub.unsubscribe();
-						throw new Error( 'recusado' );
-					}
-					gravar( MARCA, conta, window.localStorage );
-					gravar( MARCA, conta, window.sessionStorage );
-					return true;
-				} );
+				nova = sub;
+				return pedir( 'subscrever', sub );
+			} ).then( function ( r ) {
+				if ( ! r.ok ) {
+					throw new Error( 'recusado' );
+				}
+				gravar( MARCA, conta, window.localStorage );
+				gravar( MARCA, conta, window.sessionStorage );
+				return true;
 			} );
 		} ).then( function ( ativas ) {
-			ocupado( ativar, false );
+			ocupado( bAtivar, false );
 			mostrar( ativas );
-		} ).catch( function () {
-			ocupado( ativar, false );
+		} ).catch( function ( erro ) {
+			// O servidor não ficou com a subscrição: não a deixa ativa só no browser.
+			if ( nova ) {
+				nova.unsubscribe().catch( function () {} );
+			}
+			ocupado( bAtivar, false );
 			mostrar( false );
-			falhou();
+			falhou( erro );
 		} );
 	} );
 
-	desativar.querySelector( 'button' ).addEventListener( 'click', function () {
-		ocupado( desativar, true );
+	bTestar.addEventListener( 'click', function () {
+		// Os dois botões param juntos: a resposta do teste não escreve por cima
+		// de um «Desativar» que terminou entretanto.
+		ocupado( bTestar, true );
+		ocupado( bDesligar, true );
+		estado.textContent = 'A enviar a notificação de teste…';
+		var esta = null;
+		subscricao().then( function ( sub ) {
+			if ( ! sub ) {
+				throw new Error( 'sem' );
+			}
+			esta = sub;
+			return pedir( 'testar', sub );
+		} ).then( function ( r ) {
+			if ( r.removida ) {
+				// O servidor já não tem esta subscrição: anula-a aqui e mostra «Ativar».
+				gravar( MARCA, null, window.sessionStorage );
+				return anular( esta ).then( function () {
+					mostrar( false );
+					estado.textContent = r.mensagem;
+				} );
+			}
+			estado.textContent = r.mensagem || ( r.ok ? 'Teste enviado.' : 'O teste falhou.' );
+		} ).catch( function ( erro ) {
+			if ( erro && 'sem' === erro.message ) {
+				gravar( MARCA, null, window.sessionStorage );
+				mostrar( false );
+				estado.textContent = 'Este aparelho não tem as notificações ativas. Carregue em «Ativar neste aparelho».';
+				return;
+			}
+			falhou( erro );
+		} ).then( function () {
+			ocupado( bTestar, false );
+			ocupado( bDesligar, false );
+		} );
+	} );
+
+	bDesligar.addEventListener( 'click', function () {
+		ocupado( bDesligar, true );
+		ocupado( bTestar, true );
 		subscricao().then( function ( sub ) {
 			if ( ! sub ) {
 				return null;
@@ -1293,11 +1380,13 @@
 			} );
 		} ).then( function () {
 			gravar( MARCA, null, window.sessionStorage );
-			ocupado( desativar, false );
+			ocupado( bDesligar, false );
+			ocupado( bTestar, false );
 			mostrar( false );
-		} ).catch( function () {
-			ocupado( desativar, false );
-			falhou();
+		} ).catch( function ( erro ) {
+			ocupado( bDesligar, false );
+			ocupado( bTestar, false );
+			falhou( erro );
 		} );
 	} );
 }() );

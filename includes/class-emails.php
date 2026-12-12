@@ -168,11 +168,12 @@ class Emails {
 	 * Aviso push ao condómino atual da fração. Não depende do canal da fração
 	 * (RN06): a notificação não é correspondência e só chega a quem a ativou.
 	 */
-	private static function push_fracao( int $fracao_id, string $titulo, string $texto ): void {
+	private static function push_fracao( int $fracao_id, string $titulo, string $texto ): int {
 		$c = Condominios::condomino_atual( $fracao_id );
 		if ( $c && ! empty( $c->user_id ) ) {
-			Push::enviar( array( (int) $c->user_id ), 'quotas', $titulo, $texto, condu_url( array( 'vista' => 'quotas' ) ) );
+			return Push::enviar( array( (int) $c->user_id ), 'quotas', $titulo, $texto, condu_url( array( 'vista' => 'quotas' ) ) );
 		}
+		return 0;
 	}
 
 	public static function recibo( int $quota_id, int $pagamento_id ): bool {
@@ -193,12 +194,12 @@ class Emails {
 	}
 
 	public static function lembrete_quota( int $quota_id ): bool {
-		$q  = Db::get( 'quotas', $quota_id );
-		if ( $q ) {
-			self::push_fracao( (int) $q->fracao_id, 'Quota em atraso', 'Tem uma quota por pagar.' );
-		}
-		$to = $q ? self::email_fracao( (int) $q->fracao_id ) : '';
-		return $to ? self::send( $to, 'Quota por pagar', 'Tem uma quota em atraso', self::p( 'A quota de ' . Stripe::periodo_legivel( $q->periodo ) . ' venceu a ' . condu_date( $q->vencimento ) . ' e ainda não está paga.', 'Se já pagou por transferência, ignore esta mensagem: a empresa vai registar o pagamento.' ), 'Pagar agora', condu_url( array( 'vista' => 'quotas' ) ) ) : false;
+		$q    = Db::get( 'quotas', $quota_id );
+		$push = $q ? self::push_fracao( (int) $q->fracao_id, 'Quota em atraso', 'Tem uma quota por pagar.' ) : 0;
+		$to   = $q ? self::email_fracao( (int) $q->fracao_id ) : '';
+		// O aviso push também conta como lembrete: sem correio no servidor, o
+		// condómino não recebe o mesmo aviso todos os dias, só de 7 em 7.
+		return ( $to && self::send( $to, 'Quota por pagar', 'Tem uma quota em atraso', self::p( 'A quota de ' . Stripe::periodo_legivel( $q->periodo ) . ' venceu a ' . condu_date( $q->vencimento ) . ' e ainda não está paga.', 'Se já pagou por transferência, ignore esta mensagem: a empresa vai registar o pagamento.' ), 'Pagar agora', condu_url( array( 'vista' => 'quotas' ) ) ) ) || $push > 0;
 	}
 
 	public static function alerta_divida( int $condominio_id, object $d ): bool {

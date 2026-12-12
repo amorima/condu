@@ -185,10 +185,14 @@ JS;
 		echo 'var BADGE = ' . wp_json_encode( CONDU_URL . 'assets/img/badge-96.png', JSON_UNESCAPED_SLASHES ) . ";\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		echo <<<'JS'
 
+// Cada recurso guarda-se à parte: se um pedido falhar (por exemplo, o servidor
+// sem memória), o service worker novo instala-se na mesma, com os avisos push.
 self.addEventListener('install', function (e) {
 	e.waitUntil(caches.open(CACHE).then(function (c) {
-		return c.addAll(PRECACHE);
-	}).then(function () {
+		return Promise.all(PRECACHE.map(function (u) {
+			return c.add(u).catch(function () {});
+		}));
+	}).catch(function () {}).then(function () {
 		return self.skipWaiting();
 	}));
 });
@@ -218,7 +222,10 @@ self.addEventListener('fetch', function (e) {
 	// Páginas: sempre da rede, nunca guardadas. Sem ligação, a página própria.
 	if (pedido.mode === 'navigate') {
 		e.respondWith(fetch(pedido).catch(function () {
-			return caches.match(OFFLINE);
+			return caches.match(OFFLINE).then(function (guardada) {
+				// Se a página sem ligação não ficou guardada na instalação, uma mínima.
+				return guardada || new Response('<!doctype html><html lang="pt-PT"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sem ligação | CONDU</title><body style="font-family:system-ui,sans-serif;padding:24px;text-align:center"><h1>Sem ligação à internet</h1><p>O CONDU precisa de ligação para mostrar os dados do condomínio.</p><button type="button" onclick="location.reload()">Tentar de novo</button></body></html>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+			});
 		}));
 		return;
 	}
