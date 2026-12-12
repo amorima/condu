@@ -147,6 +147,8 @@ class Empresas {
 		foreach ( Db::where( 'empresas', array( 'estado' => 'experiencia' ) ) as $e ) {
 			if ( $e->trial_ends && $e->trial_ends < condu_today() ) {
 				Db::update( 'empresas', (int) $e->id, array( 'estado' => 'consulta' ) );
+				// Fim da experiência (RN02): o titular fica a saber que só consulta.
+				self::avisar_titular( $e, 'Experiência terminada', 'A conta da empresa passou a só consulta. Subscreva para continuar a gerir.' );
 				++$n;
 			}
 		}
@@ -199,7 +201,19 @@ class Empresas {
 			return new \WP_Error( 'condu', 'Não foi possível mudar o estado da empresa. Tente de novo.' );
 		}
 		Db::log( 0, 'empresa_estado', sprintf( 'Empresa #%d: de %s para %s', (int) $e->id, $e->estado, $estado ) );
+		if ( $e->estado !== $estado ) {
+			self::avisar_titular( $e, 'Estado da conta alterado', 'O estado da conta da empresa mudou.' );
+		}
 		return true;
+	}
+
+	/**
+	 * Aviso push ao titular da empresa (tipo conta, que só o titular vê no
+	 * cartão das notificações), com a página da conta.
+	 */
+	public static function avisar_titular( object $e, string $titulo, string $texto ): int {
+		$dono = (int) $e->owner_user_id;
+		return $dono ? Push::enviar( array( $dono ), 'conta', $titulo, $texto, condu_url( array( 'vista' => 'conta' ) ), 'conta-' . (int) $e->id ) : 0;
 	}
 
 	/**

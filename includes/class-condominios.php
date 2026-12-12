@@ -183,6 +183,7 @@ class Condominios {
 	 * Aplica o regime e ajusta os canais das frações.
 	 */
 	public static function aplicar_regime( int $condominio_id, string $regime, string $ata, int $responsavel ): void {
+		$antes = Db::get( 'condominios', $condominio_id );
 		Db::update(
 			'condominios',
 			$condominio_id,
@@ -203,6 +204,21 @@ class Condominios {
 			Db::update( 'fracoes', (int) $f->id, array( 'canal' => $canal, 'canal_pendente' => '' ) );
 		}
 		Db::log( $condominio_id, 'regime', self::REGIMES[ $regime ] . ' · ' . $ata );
+		// Novo responsável de prédio (RN09): passa a acompanhar e confirmar os
+		// trabalhos no local, por isso é avisado. O texto não leva nomes.
+		if ( $responsavel > 0 && ( ! $antes || (int) $antes->responsavel_user_id !== $responsavel ) && self::responsavel_ativo( $condominio_id ) === $responsavel ) {
+			Push::enviar( array( $responsavel ), 'ocorrencias', 'Responsável de prédio', 'Foi designado responsável de prédio. Pode acompanhar e confirmar trabalhos no local.', Emails::url_condomino( 'ocorrencias', $condominio_id ), 'responsavel-' . $condominio_id );
+		}
+	}
+
+	/**
+	 * Conta do responsável de prédio, se ainda for condómino ativo do prédio
+	 * (só assim abre a área), ou 0.
+	 */
+	public static function responsavel_ativo( int $condominio_id ): int {
+		$c   = Db::get( 'condominios', $condominio_id );
+		$uid = $c ? (int) $c->responsavel_user_id : 0;
+		return ( $uid > 0 && Access::e_condomino_de( $condominio_id, $uid ) ) ? $uid : 0;
 	}
 
 	/**

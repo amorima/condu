@@ -366,6 +366,66 @@ function condu_avatar_utilizador( int $user_id = 0, int $tam = 32 ): string {
 }
 
 /**
+ * Carrega de uma vez os utilizadores e as suas metas (nome, imagem de perfil)
+ * antes de uma lista com autores, para condu_avatar_utilizador() e
+ * Frontend::user_name() não fazerem duas consultas por autor. Chama-se uma
+ * vez antes de cada lista.
+ *
+ * @param int[] $ids IDs de utilizador (os repetidos e os zeros são ignorados).
+ */
+function condu_preparar_utilizadores( array $ids ): void {
+	$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ), static fn( $i ) => $i > 0 ) ) );
+	if ( $ids && function_exists( 'cache_users' ) ) {
+		cache_users( $ids );
+	}
+}
+
+/**
+ * Citação da mensagem, nota ou comentário a que uma linha responde: o nome do
+ * autor e um excerto, com ligação para a original na página. Sem faixa
+ * lateral (fundo subtil e borda fina, em .condu-citacao).
+ *
+ * @param object|null $original  Linha citada, ou null se quem vê não a pode ver.
+ * @param string      $tipo      mensagem, nota ou comentario (âncoras m-, n-, k-).
+ * @param string      $col_autor Coluna do autor na linha citada.
+ * @param string      $url       Página da original, sem fragmento (vazio: a atual).
+ */
+function condu_citacao( ?object $original, string $tipo = 'mensagem', string $col_autor = 'de_user_id', string $url = '' ): string {
+	$tipos = array(
+		'mensagem'   => array( 'm', 'Mensagem apagada', 'Mensagem indisponível', '' ),
+		'nota'       => array( 'n', 'Nota apagada', 'Nota indisponível', '' ),
+		'comentario' => array( 'k', 'Comentário apagado', 'Comentário indisponível', 'Comentário removido' ),
+	);
+	list( $prefixo, $apagada, $indisponivel, $removida ) = $tipos[ $tipo ] ?? $tipos['mensagem'];
+	$sr = '<span class="condu-sr">Em resposta a </span>';
+	// Um comentário removido pela empresa (moderação) já não está na página:
+	// sem o nome do autor nem ligação, como uma original indisponível.
+	if ( $original && ! empty( $original->removido ) && '' !== $removida ) {
+		$indisponivel = $removida;
+		$original     = null;
+	}
+	if ( ! $original ) {
+		return '<p class="condu-citacao condu-citacao--indisponivel">' . $sr . '<span class="condu-citacao__texto condu-apagada">' . esc_html( $indisponivel ) . '</span></p>';
+	}
+	if ( ! empty( $original->apagado_em ) ) {
+		$texto = '<span class="condu-citacao__texto condu-apagada">' . esc_html( $apagada ) . '</span>';
+	} else {
+		$excerto = (string) $original->texto;
+		if ( 'nota' === $tipo ) {
+			// As linhas «Anexo: documento #N» levam o ID interno do documento.
+			$excerto = \Condu\Ocorrencias::sem_anexos( $excerto );
+			if ( '' === $excerto ) {
+				$excerto = 'Anexo';
+			}
+		}
+		$texto = '<span class="condu-citacao__texto">' . esc_html( wp_html_excerpt( $excerto, 140, '…' ) ) . '</span>';
+	}
+	$autor = \Condu\Frontend::user_name( (int) ( $original->$col_autor ?? 0 ) );
+	$href  = preg_replace( '/#.*$/', '', $url ) . '#' . $prefixo . '-' . (int) $original->id;
+	return '<a class="condu-citacao" href="' . esc_url( $href ) . '">' . $sr . '<span class="condu-citacao__autor">' . esc_html( $autor ) . '</span>' . $texto . '</a>';
+}
+
+/**
  * Estado vazio ilustrado.
  *
  * @param string $titulo     Frase principal.

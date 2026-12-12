@@ -32,26 +32,44 @@ defined( 'ABSPATH' ) || exit;
 
 class Push {
 
-	/** Tipos de aviso que o utilizador pode ligar ou desligar. */
+	/**
+	 * Tipos de aviso que o utilizador pode ligar ou desligar. As chaves ficam
+	 * gravadas nas preferências: mudar uma chave perde a escolha de quem a
+	 * desligou.
+	 */
 	public const TIPOS = array(
 		'quotas'      => 'Quotas e pagamentos',
 		'ocorrencias' => 'Ocorrências',
-		'assembleias' => 'Convocatórias de assembleia',
-		'mural'       => 'Avisos do mural',
+		'assembleias' => 'Assembleias',
+		'mural'       => 'Mural',
 		'mensagens'   => 'Mensagens',
-		'documentos'  => 'Pedidos de declaração de encargos',
+		'documentos'  => 'Documentos e declarações',
+		'reservas'    => 'Reservas de espaços',
+		'conta'       => 'Conta da empresa',
 	);
 
-	/** Tipos que fazem sentido para cada perfil, pela ordem do cartão. */
+	/**
+	 * Tipos que fazem sentido para cada perfil, pela ordem do cartão. O tipo
+	 * conta só aparece ao titular da empresa (templates/partials/notificacoes).
+	 */
 	public const TIPOS_PERFIL = array(
-		'empresa'   => array( 'ocorrencias', 'quotas', 'documentos', 'mensagens' ),
-		'condomino' => array( 'quotas', 'ocorrencias', 'assembleias', 'mural', 'mensagens' ),
+		'empresa'   => array( 'ocorrencias', 'quotas', 'documentos', 'assembleias', 'mural', 'mensagens', 'conta' ),
+		'condomino' => array( 'quotas', 'ocorrencias', 'assembleias', 'documentos', 'mural', 'reservas', 'mensagens' ),
 	);
+
+	/** Tipos que existiam na 0.13, quando a meta guardava os tipos ligados. */
+	private const TIPOS_ANTIGOS = array( 'quotas', 'ocorrencias', 'assembleias', 'mural', 'mensagens', 'documentos' );
 
 	private const OPCAO  = 'condu_push_vapid';
 	private const ESTADO = 'condu_push_estado';
-	private const META   = 'condu_push_tipos';
 	private const HOOK   = 'condu_push_enviar';
+
+	/**
+	 * Meta com os tipos desligados: um tipo novo fica ligado para toda a gente.
+	 * A meta antiga (tipos ligados) migra na primeira leitura.
+	 */
+	public const META        = 'condu_push_desligados';
+	public const META_ANTIGA = 'condu_push_tipos';
 
 	/** Avisos tratados por corrida da tarefa e tempo máximo, em segundos. */
 	private const LOTE  = 50;
@@ -250,26 +268,54 @@ class Push {
 	}
 
 	/**
-	 * Tipos de aviso ligados. Sem escolha guardada, estão todos.
+	 * Tipos de aviso desligados por este utilizador. Sem escolha guardada,
+	 * nenhum.
+	 *
+	 * A 0.13 guardava os tipos ligados (meta condu_push_tipos), e quem gravava o
+	 * cartão ficava sem os tipos que surgissem depois. Na primeira leitura, a
+	 * meta antiga passa a desligados = tipos da 0.13 que não estavam ligados, e
+	 * apaga-se.
+	 *
+	 * @return string[]
+	 */
+	public static function desligados( int $user_id ): array {
+		if ( ! $user_id ) {
+			return array();
+		}
+		if ( ! metadata_exists( 'user', $user_id, self::META ) ) {
+			$antiga = get_user_meta( $user_id, self::META_ANTIGA, true );
+			if ( ! is_array( $antiga ) ) {
+				return array();
+			}
+			$desligados = array_values( array_diff( self::TIPOS_ANTIGOS, $antiga ) );
+			update_user_meta( $user_id, self::META, $desligados );
+			delete_user_meta( $user_id, self::META_ANTIGA );
+			return $desligados;
+		}
+		$v = get_user_meta( $user_id, self::META, true );
+		return is_array( $v ) ? array_values( array_intersect( array_keys( self::TIPOS ), $v ) ) : array();
+	}
+
+	/**
+	 * Tipos de aviso ligados: todos menos os desligados.
 	 *
 	 * @return string[]
 	 */
 	public static function preferencias( int $user_id ): array {
-		$v = get_user_meta( $user_id, self::META, true );
-		return is_array( $v ) ? array_values( array_intersect( array_keys( self::TIPOS ), $v ) ) : array_keys( self::TIPOS );
+		return array_values( array_diff( array_keys( self::TIPOS ), self::desligados( $user_id ) ) );
 	}
 
 	/**
-	 * Guarda os tipos escolhidos. Os tipos que o cartão não mostra a este
-	 * perfil ficam como estavam.
+	 * Guarda os tipos escolhidos, como lista de desligados. Os tipos que o
+	 * cartão não mostra a este perfil ficam como estavam.
 	 *
 	 * @param string[] $tipos     Tipos marcados.
 	 * @param string[] $mostrados Tipos que o cartão mostrou.
 	 */
 	public static function guardar_preferencias( int $user_id, array $tipos, array $mostrados ): void {
 		$mostrados = array_intersect( array_keys( self::TIPOS ), $mostrados );
-		$atuais    = array_diff( self::preferencias( $user_id ), $mostrados );
-		$novos     = array_intersect( $mostrados, $tipos );
+		$atuais    = array_diff( self::desligados( $user_id ), $mostrados );
+		$novos     = array_diff( $mostrados, $tipos );
 		update_user_meta( $user_id, self::META, array_values( array_unique( array_merge( $atuais, $novos ) ) ) );
 	}
 
@@ -286,13 +332,18 @@ class Push {
 	 * @param string $tipo     Chave de TIPOS.
 	 * @param string $titulo   Título curto, sem dados pessoais.
 	 * @param string $texto    Uma frase, sem valores nem nomes.
-	 * @param string $url      Página da área a abrir no clique.
+	 * @param string $url      Página da área a abrir no clique (com 'c' => condomínio).
+	 * @param string $tag      Objeto do aviso (por exemplo ocorrencia-12): um aviso
+	 *                         novo do mesmo objeto substitui o anterior no aparelho,
+	 *                         e o de outro objeto fica ao lado. Vazio usa o tipo.
 	 */
-	public static function enviar( array $user_ids, string $tipo, string $titulo, string $texto, string $url ): int {
+	public static function enviar( array $user_ids, string $tipo, string $titulo, string $texto, string $url, string $tag = '' ): int {
 		global $wpdb;
 		if ( ! self::ativa() || ! isset( self::TIPOS[ $tipo ] ) ) {
 			return 0;
 		}
+		$tag = substr( (string) preg_replace( '/[^a-z0-9_-]/', '', strtolower( $tag ) ), 0, 64 );
+		$tag = '' !== $tag ? $tag : $tipo;
 		$eu       = get_current_user_id();
 		$user_ids = array_values( array_diff( array_unique( array_filter( array_map( 'intval', $user_ids ) ) ), array( $eu ) ) );
 		if ( ! $user_ids ) {
@@ -310,7 +361,7 @@ class Push {
 				'titulo' => $titulo,
 				'texto'  => $texto,
 				'url'    => $url,
-				'tag'    => $tipo,
+				'tag'    => $tag,
 			),
 			JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
 		);
@@ -360,11 +411,14 @@ class Push {
 
 	/**
 	 * Utilizadores da empresa que gere o condomínio e veem esta área: o titular
-	 * e os funcionários ativos com a área e o condomínio no seu âmbito.
+	 * (sempre) e os funcionários ativos com a área e o condomínio no seu âmbito.
+	 * Com $nivel gerir, só os funcionários que gerem a área: serve os avisos
+	 * que pedem uma ação (dívida perto dos 90 dias, declaração por emitir).
 	 *
+	 * @param string $nivel ver ou gerir.
 	 * @return int[]
 	 */
-	public static function equipa( int $condominio_id, string $area ): array {
+	public static function equipa( int $condominio_id, string $area, string $nivel = 'ver' ): array {
 		$c = Db::get( 'condominios', $condominio_id );
 		$e = $c ? Db::get( 'empresas', (int) $c->empresa_id ) : null;
 		if ( ! $e ) {
@@ -376,12 +430,35 @@ class Push {
 				continue;
 			}
 			$ambito = Equipa::ambito( $m );
-			$nivel  = Equipa::permissoes( $m )[ $area ] ?? 'nenhum';
-			if ( 'nenhum' !== $nivel && ( ! $ambito || in_array( $condominio_id, $ambito, true ) ) ) {
+			$tem    = Equipa::permissoes( $m )[ $area ] ?? 'nenhum';
+			$basta  = 'gerir' === $nivel ? 'gerir' === $tem : 'nenhum' !== $tem;
+			if ( $basta && ( ! $ambito || in_array( $condominio_id, $ambito, true ) ) ) {
 				$ids[] = (int) $m->user_id;
 			}
 		}
-		return $ids;
+		return array_values( array_unique( $ids ) );
+	}
+
+	/**
+	 * Contas dos condóminos atuais (registos ativos) de uma fração, para os
+	 * avisos que dizem respeito à fração. Não depende do canal da fração
+	 * (RN06): a notificação não é correspondência e só chega a quem a ativou.
+	 * Uma fração desativada não dá acesso à área, por isso não avisa ninguém.
+	 *
+	 * @return int[]
+	 */
+	public static function condomino_da_fracao( int $fracao_id ): array {
+		$f = $fracao_id ? Db::get( 'fracoes', $fracao_id ) : null;
+		if ( ! $f || ( isset( $f->ativa ) && ! (int) $f->ativa ) ) {
+			return array();
+		}
+		$ids = array();
+		foreach ( Db::where( 'condominos', array( 'fracao_id' => $fracao_id, 'ativo' => 1 ) ) as $c ) {
+			if ( (int) $c->user_id > 0 ) {
+				$ids[] = (int) $c->user_id;
+			}
+		}
+		return array_values( array_unique( $ids ) );
 	}
 
 	/**
@@ -571,29 +648,14 @@ class Push {
 	}
 
 	/**
-	 * Envia já uma notificação de teste para a subscrição deste browser, sem
-	 * passar pela fila nem pelas preferências.
+	 * Envia já uma notificação de teste para todos os aparelhos de uma conta,
+	 * sem passar pela fila nem pelas preferências. Só para o administrador da
+	 * plataforma, em CONDU › Definições: confirma se os avisos chegam a uma
+	 * pessoa, aparelho a aparelho. O texto é genérico, sem dados de ninguém.
 	 *
-	 * @return array{ok:bool,mensagem:string,removida?:bool} removida: o servidor já não tem esta subscrição.
+	 * @return array<int,array{servico:string,quando:string,ok:bool,mensagem:string}> Uma linha por aparelho.
 	 */
-	public static function testar( int $user_id, string $endpoint ): array {
-		$sub = '' !== $endpoint ? Db::first( 'push', array( 'endpoint_hash' => hash( 'sha256', $endpoint ) ) ) : null;
-		if ( ! $sub || (int) $sub->user_id !== $user_id ) {
-			// O condu.js anula a subscrição deste browser e mostra o botão «Ativar».
-			return array(
-				'ok'       => false,
-				'removida' => true,
-				'mensagem' => 'O servidor não tem as notificações deste aparelho. Carregue em «Ativar neste aparelho» para as ativar de novo.',
-			);
-		}
-		$chave = 'condu_push_teste_' . $user_id;
-		if ( get_transient( $chave ) ) {
-			return array(
-				'ok'       => false,
-				'mensagem' => 'Aguarde alguns segundos antes de enviar outro teste.',
-			);
-		}
-		set_transient( $chave, 1, 10 );
+	public static function testar_conta( int $user_id ): array {
 		$dados = (string) wp_json_encode(
 			array(
 				'titulo' => 'Notificação de teste',
@@ -603,29 +665,54 @@ class Push {
 			),
 			JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
 		);
-		$r = self::entregar( $sub, $dados );
-		$c = $r['codigo'];
-		if ( $c >= 200 && $c < 300 ) {
-			return array(
-				'ok'       => true,
-				'mensagem' => 'O serviço de push aceitou o teste. A notificação deve aparecer dentro de segundos; se não aparecer, confirme que as notificações da app estão permitidas nas definições do telemóvel.',
+		$out = array();
+		foreach ( array_slice( Db::where( 'push', array( 'user_id' => $user_id ), 'atualizado_em DESC, id DESC' ), 0, self::MAX_POR_CONTA ) as $sub ) {
+			$r     = self::entregar( $sub, $dados, 5 );
+			$c     = $r['codigo'];
+			$out[] = array(
+				'servico'  => self::servico( (string) $sub->endpoint ),
+				'quando'   => (string) $sub->atualizado_em,
+				'ok'       => $c >= 200 && $c < 300,
+				'mensagem' => self::explicar( $c, $r['motivo'] ),
 			);
 		}
-		$removida = 404 === $c || 410 === $c;
-		if ( $removida ) {
-			$texto = 'O serviço de push diz que esta subscrição já não existe. Carregue em «Ativar neste aparelho» para a criar de novo.';
+		return $out;
+	}
+
+	/** Nome do serviço de push (e do tipo de aparelho) a partir do endpoint. */
+	private static function servico( string $endpoint ): string {
+		$host = strtolower( (string) wp_parse_url( $endpoint, PHP_URL_HOST ) );
+		if ( 'fcm.googleapis.com' === $host ) {
+			return 'Google (Chrome, Edge ou Android)';
+		}
+		if ( str_ends_with( $host, '.push.apple.com' ) ) {
+			return 'Apple (iPhone, iPad ou Safari)';
+		}
+		if ( str_ends_with( $host, '.push.services.mozilla.com' ) ) {
+			return 'Mozilla (Firefox)';
+		}
+		if ( str_ends_with( $host, '.notify.windows.com' ) ) {
+			return 'Microsoft (Windows)';
+		}
+		return $host;
+	}
+
+	/** Explicação, em português, da resposta do serviço de push. */
+	private static function explicar( int $c, string $motivo ): string {
+		if ( $c >= 200 && $c < 300 ) {
+			$texto = 'Aceite pelo serviço de push. Se a notificação não aparecer, as notificações da app estão bloqueadas nas definições do aparelho.';
+		} elseif ( 404 === $c || 410 === $c ) {
+			$texto = 'A subscrição já não existe e foi apagada. A pessoa tem de ativar de novo as notificações nesse aparelho.';
 		} elseif ( 403 === $c || 401 === $c ) {
-			$texto = 'O serviço de push recusou a assinatura do servidor. Confirme que o relógio do servidor está certo.';
+			$texto = 'O serviço recusou a assinatura do servidor. Confirme que o relógio do servidor está certo.';
+		} elseif ( 0 === $c && str_starts_with( $motivo, 'não foi possível' ) ) {
+			$texto = 'O aviso não chegou a sair do servidor. As chaves desta subscrição podem estar danificadas: desative e ative de novo as notificações nesse aparelho.';
 		} elseif ( 0 === $c ) {
 			$texto = 'O servidor não conseguiu contactar o serviço de push.';
 		} else {
-			$texto = 'O serviço de push recusou o teste (HTTP ' . $c . ').';
+			$texto = 'Recusado pelo serviço de push (HTTP ' . $c . ').';
 		}
-		return array(
-			'ok'       => false,
-			'removida' => $removida,
-			'mensagem' => $texto . ( '' !== $r['motivo'] ? ' Resposta: ' . $r['motivo'] . '.' : '' ),
-		);
+		return $texto . ( '' !== $motivo ? ' Resposta: ' . $motivo . '.' : '' );
 	}
 
 	/**

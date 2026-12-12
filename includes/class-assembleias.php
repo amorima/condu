@@ -159,7 +159,19 @@ class Assembleias {
 		}
 		// Aviso push a quem tem conta, seja qual for o canal: não substitui a
 		// convocatória por email ou carta (RN06).
-		Push::enviar( $novos, 'assembleias', 'Convocatória de assembleia', 'Foi convocado para uma assembleia do condomínio.', condu_url( array( 'vista' => 'assembleias' ) ) );
+		Push::enviar(
+			$novos,
+			'assembleias',
+			'Convocatória de assembleia',
+			'Foi convocado para uma assembleia do condomínio.',
+			condu_url(
+				array(
+					'vista' => 'assembleias',
+					'c'     => $cid,
+				)
+			),
+			'assembleia-' . $assembleia_id
+		);
 		$inicio   = microtime( true );
 		$tentados = 0;
 		foreach ( $fila as $i => $cv ) {
@@ -256,6 +268,10 @@ class Assembleias {
 				'estado'           => 'realizada',
 			)
 		);
+		// Ata disponível aos condóminos atuais (RN21). Não substitui a
+		// comunicação formal das deliberações.
+		$cid = (int) $a->condominio_id;
+		Push::enviar( wp_list_pluck( Condominios::condominos( $cid ), 'user_id' ), 'assembleias', 'Ata disponível', 'A ata da assembleia já está disponível.', Emails::url_condomino( 'assembleias', $cid ), 'assembleia-' . $assembleia_id );
 		return $doc;
 	}
 }

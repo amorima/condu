@@ -366,7 +366,31 @@ class Documentos {
 				'emitida_em'   => condu_now(),
 			)
 		);
+		// Aviso a quem pediu, só se ainda abrir o documento: depois de uma venda,
+		// o vendedor deixa de ter o registo ativo e não o vê (RN08, RN20).
+		$quem = (int) $d->pedido_por;
+		if ( $doc && $quem && $cdm && isset( Access::registos_no_condominio( (int) $cond->id, $quem )[ (int) $cdm->id ] ) ) {
+			Push::enviar( array( $quem ), 'documentos', 'Declaração de encargos emitida', 'A declaração que pediu já está nos seus documentos.', Emails::url_condomino( 'documentos', (int) $cond->id ), 'declaracao-' . $declaracao_id );
+		}
 		return $doc;
+	}
+
+	/**
+	 * Aviso do documento que a empresa arquivou para uma fração: só aos
+	 * documentos visíveis, e só ao condómino a que o documento ficou ligado,
+	 * se o registo ainda estiver ativo (RN20, RN23). Não vai em registar(),
+	 * que também serve recibos, declarações, anexos e atas.
+	 */
+	public static function avisar_documento_fracao( int $documento_id ): int {
+		$d = $documento_id ? Db::get( 'documentos', $documento_id ) : null;
+		if ( ! $d || ! (int) $d->fracao_id || ! (int) $d->visivel || ! (int) $d->condomino_id ) {
+			return 0;
+		}
+		$cdm = Db::get( 'condominos', (int) $d->condomino_id );
+		if ( ! $cdm || ! (int) $cdm->ativo || ! (int) $cdm->user_id || (int) $cdm->fracao_id !== (int) $d->fracao_id ) {
+			return 0;
+		}
+		return Push::enviar( array( (int) $cdm->user_id ), 'documentos', 'Novo documento', 'A empresa arquivou um documento da sua fração.', Emails::url_condomino( 'documentos', (int) $d->condominio_id ), 'documento-' . $documento_id );
 	}
 
 	/* ---------------------------------------------------------------------

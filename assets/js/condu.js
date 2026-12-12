@@ -1068,10 +1068,10 @@
 
 /*
  * Notificações push (Condu\Push). O cartão «Notificações» ativa ou desativa
- * este browser e envia uma notificação de teste. Em cada página, a subscrição
- * deste browser é conferida com o servidor: se era de outra conta (aparelho
- * partilhado), é anulada. Ao sair, o servidor esquece este browser até a mesma
- * conta voltar a entrar.
+ * este browser. Em cada página, a subscrição deste browser é conferida com o
+ * servidor: se era de outra conta (aparelho partilhado), é anulada. Ao sair, o
+ * servidor esquece este browser até a mesma conta voltar a entrar. O teste de
+ * envio está no wp-admin (CONDU › Definições).
  */
 ( function () {
 	var meta = document.querySelector( 'meta[name="condu-push"]' );
@@ -1235,7 +1235,6 @@
 	var ativar = cartao.querySelector( '[data-condu-push-ativar]' );
 	var desativar = cartao.querySelector( '[data-condu-push-desativar]' );
 	var bAtivar = ativar.querySelector( 'button' );
-	var bTestar = desativar.querySelector( '[data-condu-push-testar]' );
 	var bDesligar = desativar.querySelector( '[data-condu-push-desligar]' );
 	var partes = {
 		ios: cartao.querySelector( '[data-condu-push-ios]' ),
@@ -1331,46 +1330,8 @@
 		} );
 	} );
 
-	bTestar.addEventListener( 'click', function () {
-		// Os dois botões param juntos: a resposta do teste não escreve por cima
-		// de um «Desativar» que terminou entretanto.
-		ocupado( bTestar, true );
-		ocupado( bDesligar, true );
-		estado.textContent = 'A enviar a notificação de teste…';
-		var esta = null;
-		subscricao().then( function ( sub ) {
-			if ( ! sub ) {
-				throw new Error( 'sem' );
-			}
-			esta = sub;
-			return pedir( 'testar', sub );
-		} ).then( function ( r ) {
-			if ( r.removida ) {
-				// O servidor já não tem esta subscrição: anula-a aqui e mostra «Ativar».
-				gravar( MARCA, null, window.sessionStorage );
-				return anular( esta ).then( function () {
-					mostrar( false );
-					estado.textContent = r.mensagem;
-				} );
-			}
-			estado.textContent = r.mensagem || ( r.ok ? 'Teste enviado.' : 'O teste falhou.' );
-		} ).catch( function ( erro ) {
-			if ( erro && 'sem' === erro.message ) {
-				gravar( MARCA, null, window.sessionStorage );
-				mostrar( false );
-				estado.textContent = 'Este aparelho não tem as notificações ativas. Carregue em «Ativar neste aparelho».';
-				return;
-			}
-			falhou( erro );
-		} ).then( function () {
-			ocupado( bTestar, false );
-			ocupado( bDesligar, false );
-		} );
-	} );
-
 	bDesligar.addEventListener( 'click', function () {
 		ocupado( bDesligar, true );
-		ocupado( bTestar, true );
 		subscricao().then( function ( sub ) {
 			if ( ! sub ) {
 				return null;
@@ -1381,12 +1342,73 @@
 		} ).then( function () {
 			gravar( MARCA, null, window.sessionStorage );
 			ocupado( bDesligar, false );
-			ocupado( bTestar, false );
 			mostrar( false );
 		} ).catch( function ( erro ) {
 			ocupado( bDesligar, false );
-			ocupado( bTestar, false );
 			falhou( erro );
 		} );
+	} );
+}() );
+
+/*
+ * Mensagens, notas e comentários. Os controlos de editar e apagar
+ * (data-condu-prazo, timestamp unix do fim do prazo, e data-condu-agora, hora
+ * do servidor ao gerar a página) desaparecem quando o prazo
+ * acaba; o servidor verifica sempre. O fio de uma conversa (data-condu-fio)
+ * abre na mensagem do endereço (#m-ID) ou, sem ela, na mais recente.
+ */
+( function () {
+	'use strict';
+
+	document.querySelectorAll( '[data-condu-prazo]' ).forEach( function ( bloco ) {
+		var fim = parseInt( bloco.getAttribute( 'data-condu-prazo' ), 10 );
+		var agora = parseInt( bloco.getAttribute( 'data-condu-agora' ), 10 );
+		if ( ! fim ) {
+			return;
+		}
+		// Conta o tempo que falta pelo relógio do servidor (data-condu-agora),
+		// para um aparelho com a hora errada não esconder os botões cedo ou tarde.
+		fim = agora ? Date.now() + ( fim - agora ) * 1000 : fim * 1000;
+		function esconder() {
+			// Uma edição já aberta fica até ser enviada ou fechada (o servidor
+			// responde que o prazo terminou); o resto sai logo.
+			if ( ! bloco.querySelector( 'details[open]' ) ) {
+				bloco.hidden = true;
+				return;
+			}
+			Array.prototype.forEach.call( bloco.children, function ( filho ) {
+				if ( 'DETAILS' !== filho.tagName ) {
+					filho.hidden = true;
+				}
+			} );
+			bloco.addEventListener( 'toggle', function () {
+				if ( ! bloco.querySelector( 'details[open]' ) ) {
+					bloco.hidden = true;
+				}
+			}, true );
+		}
+		var falta = fim - Date.now();
+		if ( falta <= 0 ) {
+			esconder();
+		} else {
+			window.setTimeout( esconder, Math.min( falta, 2147483647 ) );
+		}
+	} );
+
+	document.querySelectorAll( '[data-condu-fio]' ).forEach( function ( fio ) {
+		var id = window.location.hash.slice( 1 );
+		var alvo = null;
+		if ( id ) {
+			try {
+				alvo = document.getElementById( decodeURIComponent( id ) );
+			} catch ( err ) {
+				alvo = document.getElementById( id );
+			}
+		}
+		if ( alvo && fio.contains( alvo ) ) {
+			fio.scrollTop = Math.max( 0, alvo.offsetTop - ( fio.clientHeight - alvo.offsetHeight ) / 2 );
+		} else {
+			fio.scrollTop = fio.scrollHeight;
+		}
 	} );
 }() );

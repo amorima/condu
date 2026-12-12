@@ -63,6 +63,9 @@ class Quotas {
 		Empresas::rever_experiencias();
 		// Registos de empresa com a ligação de confirmação expirada (RN01).
 		$out['registos'] = Registos::limpar_expirados();
+		// Lembretes por notificação (assembleias, reservas, prazos, experiência),
+		// uma vez por dia, antes do Stripe.
+		$out['lembretes'] = Lembretes::diario( $servico );
 		// Fica no fim: cada pedido ao Stripe pode demorar até 30 s e, se o Stripe
 		// falhar ou o pedido for interrompido, as tarefas acima já correram (RN15).
 		$out['stripe'] = self::verificar_pagamentos_stripe();
@@ -125,6 +128,7 @@ class Quotas {
 		$dia     = min( 28, max( 1, (int) $cond->dia_vencimento ) );
 		$venc    = $periodo . '-' . str_pad( (string) $dia, 2, '0', STR_PAD_LEFT );
 		$n       = 0;
+		$novas   = array();
 		// Frações que já têm quota no período, numa só consulta (a tarefa diária
 		// corre sobre todos os condomínios).
 		$ja = array();
@@ -138,24 +142,32 @@ class Quotas {
 			if ( isset( $ja[ (int) $f->id ] ) ) {
 				continue;
 			}
-			$v = self::calcular( $cond, $f, count( $fracoes ), $soma );
-			Db::insert(
-				'quotas',
-				array(
-					'fracao_id'     => (int) $f->id,
-					'condominio_id' => $condominio_id,
-					'periodo'       => $periodo,
-					'valor_base'    => $v['base'],
-					'valor_fcr'     => $v['fcr'],
-					'valor_total'   => $v['total'],
-					'vencimento'    => $venc,
-					'estado'        => $venc < condu_today() ? 'atraso' : 'emitida',
-				)
+			$v     = self::calcular( $cond, $f, count( $fracoes ), $soma );
+			$linha = array(
+				'fracao_id'     => (int) $f->id,
+				'condominio_id' => $condominio_id,
+				'periodo'       => $periodo,
+				'valor_base'    => $v['base'],
+				'valor_fcr'     => $v['fcr'],
+				'valor_total'   => $v['total'],
+				'vencimento'    => $venc,
+				'estado'        => $venc < condu_today() ? 'atraso' : 'emitida',
 			);
+			// Emitida já vencida: o aviso da emissão serve de primeiro lembrete,
+			// para lembretes(), na mesma corrida, não avisar outra vez.
+			if ( 'atraso' === $linha['estado'] ) {
+				$linha['lembrete_em'] = current_time( 'mysql', true );
+			}
+			$qid = Db::insert( 'quotas', $linha );
+			if ( $qid ) {
+				$novas[] = (int) $f->id;
+			}
 			++$n;
 		}
 		if ( $n ) {
 			Db::log( $condominio_id, 'quotas_emitidas', $periodo . ' · ' . $n );
+			// Um só aviso por condomínio, às frações com quota nova.
+			Emails::quotas_emitidas( $condominio_id, $novas, $periodo );
 		}
 		return $n;
 	}
@@ -383,6 +395,7 @@ class Quotas {
 					)
 				);
 				$msg .= ' A quota voltou a ficar por pagar' . ( $anulados ? ' e o recibo foi anulado.' : '.' );
+				Emails::pagamento_anulado( (int) $q->id );
 			} elseif ( $anulados ) {
 				// Continua paga com os outros pagamentos: recibo novo com o que fica.
 				$ultimo = Db::first( 'pagamentos', array( 'quota_id' => (int) $q->id, 'estado' => 'confirmado' ), 'id DESC' );
@@ -565,20 +578,31 @@ class Quotas {
 	}
 
 	/**
-	 * Lembrete aos condóminos digitais, no máximo de 7 em 7 dias por quota.
+	 * Lembrete das quotas em atraso, no máximo de 7 em 7 dias por quota. O
+	 * email vai por quota e só às frações digitais (RN06, Emails::email_fracao);
+	 * o aviso push vai a todas, porque não é correspondência e só chega a quem
+	 * o ativou, mas sai um só por fração (Emails::lembrete_atraso). Qualquer
+	 * dos dois conta como lembrete enviado.
 	 */
 	public static function lembretes( int $condominio_id ): void {
+		global $wpdb;
 		$limite = gmdate( 'Y-m-d H:i:s', time() - 7 * DAY_IN_SECONDS );
-		foreach ( Db::where( 'quotas', array( 'condominio_id' => $condominio_id, 'estado' => 'atraso' ) ) as $q ) {
-			if ( $q->lembrete_em && $q->lembrete_em > $limite ) {
-				continue;
+		$t      = condu_table( 'quotas' );
+		$linhas = (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, fracao_id FROM {$t} WHERE condominio_id = %d AND estado = 'atraso' AND ( lembrete_em IS NULL OR lembrete_em <= %s ) ORDER BY fracao_id ASC, id ASC", $condominio_id, $limite ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$por_fracao = array();
+		foreach ( $linhas as $l ) {
+			$por_fracao[ (int) $l->fracao_id ][] = (int) $l->id;
+		}
+		foreach ( $por_fracao as $fracao_id => $qids ) {
+			$push     = Emails::lembrete_atraso( $condominio_id, (int) $fracao_id, count( $qids ) ) > 0;
+			$enviados = array();
+			foreach ( $qids as $qid ) {
+				if ( Emails::lembrete_quota( $qid ) || $push ) {
+					$enviados[] = $qid;
+				}
 			}
-			$f = Db::get( 'fracoes', (int) $q->fracao_id );
-			if ( ! $f || 'digital' !== $f->canal ) {
-				continue;
-			}
-			if ( Emails::lembrete_quota( (int) $q->id ) ) {
-				Db::update( 'quotas', (int) $q->id, array( 'lembrete_em' => current_time( 'mysql', true ) ) );
+			if ( $enviados ) {
+				$wpdb->query( $wpdb->prepare( "UPDATE {$t} SET lembrete_em = %s WHERE id IN (" . implode( ',', $enviados ) . ')', current_time( 'mysql', true ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 			}
 		}
 	}

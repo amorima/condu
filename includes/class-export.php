@@ -39,6 +39,9 @@ class Export {
 			// Notas (também as internas) e mural (também as publicações removidas): histórico completo (RN02, RN04).
 			'ocorrencia_notas' => array( array(), 'ocorrencia_id IN (SELECT id FROM ' . condu_table( 'ocorrencias' ) . " WHERE condominio_id IN ({$in}))", true ),
 			'mural'       => array( $por, '', true ),
+			// Comentários do mural (também os removidos e apagados). As mensagens
+			// privadas ficam de fora: são conversas entre pessoas, não da empresa.
+			'mural_comentarios' => array( $por, '', true ),
 			'despesas'    => array( $por, '', true ),
 			'sinistros'   => array( $por, '', true ),
 			'assembleias' => array( $por, '', true ),

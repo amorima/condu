@@ -18,6 +18,7 @@ class Admin {
 		add_action( 'admin_post_condu_admin_registo', array( __CLASS__, 'registo' ) );
 		add_action( 'admin_post_condu_admin_diario', array( __CLASS__, 'diario' ) );
 		add_action( 'admin_post_condu_admin_stripe_testar', array( __CLASS__, 'stripe_testar' ) );
+		add_action( 'admin_post_condu_admin_push_testar', array( __CLASS__, 'push_testar' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( CONDU_FILE ), array( __CLASS__, 'links' ) );
 	}
@@ -142,7 +143,57 @@ class Admin {
 		echo '<li>Último envio: ' . esc_html( $linha( $d['estado']['ultimo'] ?? null ) ) . '</li>';
 		echo '<li>Última falha: ' . esc_html( $linha( $d['estado']['ultimo_erro'] ?? null ) ) . '</li>';
 		echo '</ul>';
-		echo '<p class="description">Cada pessoa pode confirmar o seu aparelho com «Enviar notificação de teste», no cartão das notificações. As falhas ficam também em WooCommerce › Estado › Registos (origem condu).</p>';
+		echo '<p class="description">Para confirmar os aparelhos de uma pessoa, use «Enviar notificação de teste», mais abaixo nesta página. As falhas ficam também em WooCommerce › Estado › Registos (origem condu).</p>';
+	}
+
+	/**
+	 * Envia uma notificação de teste para todos os aparelhos de uma conta e
+	 * guarda o resultado, aparelho a aparelho, num transiente do administrador.
+	 */
+	public static function push_testar(): void {
+		self::check( 'condu_admin_push_testar' );
+		$quem = isset( $_POST['conta'] ) ? sanitize_text_field( wp_unslash( $_POST['conta'] ) ) : '';
+		$u    = is_email( $quem ) ? get_user_by( 'email', $quem ) : get_user_by( 'login', $quem );
+		if ( ! $u ) {
+			$r = array( 'erro' => 'Não há nenhuma conta com esse email ou nome de utilizador.' );
+		} elseif ( ! Push::ativa() ) {
+			$r = array( 'erro' => 'As notificações estão desligadas (ou falta o OpenSSL com curvas elípticas).' );
+		} else {
+			$r = array(
+				'conta'     => $u->user_email,
+				'aparelhos' => Push::testar_conta( (int) $u->ID ),
+			);
+		}
+		set_transient( 'condu_push_teste_' . get_current_user_id(), $r, 5 * MINUTE_IN_SECONDS );
+		wp_safe_redirect( admin_url( 'admin.php?page=condu&push_teste=1#condu-push-teste' ) );
+		exit;
+	}
+
+	/** Formulário e resultado do teste de notificações por conta. */
+	private static function push_teste_html(): void {
+		echo '<h2 id="condu-push-teste">Notificações push: teste</h2>';
+		echo '<p>Envia já uma notificação de teste («As notificações do CONDU estão a funcionar neste aparelho.») para todos os aparelhos onde uma conta ativou as notificações, e mostra a resposta do serviço de push de cada um. O texto não tem dados de ninguém.</p>';
+		if ( isset( $_GET['push_teste'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$r = get_transient( 'condu_push_teste_' . get_current_user_id() );
+			delete_transient( 'condu_push_teste_' . get_current_user_id() );
+			if ( is_array( $r ) && isset( $r['erro'] ) ) {
+				echo '<div class="notice notice-error inline"><p>' . esc_html( (string) $r['erro'] ) . '</p></div>';
+			} elseif ( is_array( $r ) && empty( $r['aparelhos'] ) ) {
+				echo '<div class="notice notice-warning inline"><p>A conta ' . esc_html( (string) $r['conta'] ) . ' não tem nenhum aparelho com as notificações ativas. A pessoa tem de as ativar no cartão «Notificações» (Definições da empresa ou Perfil do condómino), dentro da app.</p></div>';
+			} elseif ( is_array( $r ) ) {
+				echo '<div class="notice notice-info inline"><p><strong>' . esc_html( (string) $r['conta'] ) . '</strong></p><ul style="margin-left:18px;list-style:disc">';
+				foreach ( $r['aparelhos'] as $a ) {
+					echo '<li>' . ( $a['ok'] ? '✓ ' : '✗ ' ) . esc_html( $a['servico'] . ', ativado ou confirmado a ' . condu_date( $a['quando'], true ) . ': ' . $a['mensagem'] ) . '</li>';
+				}
+				echo '</ul></div>';
+			}
+		}
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		wp_nonce_field( 'condu_admin_push_testar' );
+		echo '<input type="hidden" name="action" value="condu_admin_push_testar">';
+		echo '<p><label for="condu-push-conta">Email ou nome de utilizador da conta</label><br><input type="text" class="regular-text" id="condu-push-conta" name="conta" required autocomplete="off"></p>';
+		submit_button( 'Enviar notificação de teste', 'secondary', 'submit', false );
+		echo '</form>';
 	}
 
 	public static function diario(): void {
@@ -183,6 +234,7 @@ class Admin {
 					'alertas'   => 'Alertas de dívida perto dos 90 dias',
 					'ignorados' => 'Condomínios ignorados (empresa em consulta ou cancelada)',
 					'registos'  => 'Registos de empresa por confirmar apagados (ligação expirada)',
+					'lembretes' => 'Lembretes por notificação postos na fila (só na primeira corrida do dia)',
 					'stripe'    => 'Pagamentos online atualizados pelo Stripe',
 				);
 				echo '<div class="notice notice-info"><p>Tarefas diárias executadas.</p><ul>';
@@ -307,6 +359,9 @@ class Admin {
 		echo '<input type="hidden" name="action" value="condu_admin_diario">';
 		submit_button( 'Executar agora', 'secondary' );
 		echo '</form>';
+		if ( Push::ativa() ) {
+			self::push_teste_html();
+		}
 		echo '<p>Páginas: <a href="' . esc_url( condu_url() ) . '">Área CONDU</a></p></div>';
 	}
 

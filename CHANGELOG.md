@@ -2,6 +2,26 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.14.0] - 2026-12-12
+
+Mais notificações push, conversas por pessoa nas mensagens, comentários no mural e respostas, edição e eliminação nas mensagens, nas notas das ocorrências e nos comentários. A base de dados passa à versão 9 (tabela `mural_comentarios` e colunas novas em `mensagens` e `ocorrencia_notas`), atualizada sozinha; as mensagens antigas ficam.
+
+- **Mensagens em conversas por pessoa.** A página das mensagens lista as conversas, com a imagem de perfil (ou as iniciais), a última mensagem e as não lidas. Ao abrir uma conversa, as mensagens aparecem em balões e ficam lidas. O condómino escreve à empresa gestora, ao responsável de prédio e aos vizinhos que autorizaram a partilha de contactos; a empresa, com acesso à comunicação, escreve a todos os condóminos. Quem recebe uma mensagem pode sempre responder a quem lha enviou. As mensagens deixam de ter assunto.
+- **Comentários no mural.** Cada publicação tem comentários, com os três mais recentes à vista e «Ver os N comentários». O autor de uma publicação recebe aviso dos comentários; a empresa recebe dos comentários aos avisos oficiais. A empresa pode remover comentários, como já fazia com as publicações.
+- **Responder a uma mensagem, nota ou comentário em particular.** «Responder» cita o original por cima da caixa de texto, e a resposta mostra a citação com ligação ao original. Quem escreveu o original recebe «Nova resposta». Um condómino não responde a notas internas, e uma resposta a uma nota interna fica interna.
+- **Editar e apagar nos primeiros 5 minutos.** Em mensagens, notas das ocorrências e comentários, o autor altera o texto até 5 minutos depois de o enviar (aparece «editada»). Apagar também é só nesse prazo, exceto nos comentários do mural, que o autor apaga a qualquer momento, como as publicações. O texto apagado sai da base de dados e fica «Mensagem apagada» (ou nota, ou comentário), para as respostas não perderem o sítio. O prazo é contado pelo relógio do servidor.
+- **Imagem de perfil** em todas as trocas de mensagens: conversas, notas das ocorrências e comentários do mural.
+- **Notificações novas**, além das da 0.13:
+  - condómino: quota do mês emitida, pagamento não concluído (Multibanco ou débito direto que falhou), pagamento anulado, ocorrência registada pela empresa na sua fração, nova nota numa ocorrência que acompanha, ata disponível, declaração de encargos emitida, documento novo da fração, publicação removida do mural, reserva cancelada pela empresa, comentários e respostas;
+  - responsável de prédio: ocorrência nas partes comuns, obra em curso para confirmar;
+  - empresa: nota de um condómino numa ocorrência, trabalho confirmado pelo responsável de prédio, comentários aos avisos oficiais;
+  - titular: experiência a terminar, experiência terminada, estado da conta alterado pela plataforma (tipo novo «Conta da empresa», só para o titular).
+- **Lembretes da tarefa diária**, uma vez por dia: assembleia amanhã, reserva amanhã, prazo de uma declaração de encargos a terminar, último dia para convocar uma assembleia com a antecedência legal, ata por arquivar e experiência a terminar.
+- **As notificações abrem o sítio exato**: a conversa, a ocorrência, a publicação ou o comentário, já no condomínio certo. Avisos repetidos sobre a mesma coisa substituem o anterior no aparelho.
+- **Escolher os avisos**: os tipos novos (reservas, conta da empresa) ficam ligados para quem já tinha escolhido; as escolhas antigas mantêm-se.
+- **Teste das notificações no wp-admin.** O botão de teste sai do cartão do perfil. Em CONDU › Definições, «Notificações push: teste» envia uma notificação de teste a todos os aparelhos de uma conta (email ou nome de utilizador) e mostra a resposta do serviço de push de cada um.
+- Adicionar um orçamento a uma ocorrência passa pela mudança de estado normal, com nota e aviso.
+
 ## [0.13.1] - 2026-12-12
 
 Correções às notificações push, que não chegavam aos telemóveis. A cifra e a assinatura estavam certas (testadas com os serviços de push da Google, da Apple e da Mozilla); o problema estava no caminho até lá. Não há alterações à base de dados.

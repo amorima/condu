@@ -28,7 +28,9 @@ class Actions {
 	/** Ações de qualquer utilizador autenticado com acesso ao condomínio. */
 	private const GERAIS = array(
 		'quota_pagar', 'ocorrencia_criar', 'ocorrencia_nota', 'ocorrencia_estado', 'declaracao_pedir',
-		'canal_pedir', 'contactos_consentimento', 'mensagem_enviar', 'mural_publicar', 'mural_apagar',
+		'canal_pedir', 'contactos_consentimento', 'mensagem_enviar', 'mensagem_editar', 'mensagem_apagar',
+		'ocorrencia_nota_editar', 'ocorrencia_nota_apagar', 'mural_publicar', 'mural_apagar',
+		'mural_comentar', 'mural_comentario_editar', 'mural_comentario_apagar', 'mural_comentario_remover',
 		'reserva_criar', 'reserva_cancelar', 'empresa_subscrever', 'empresa_cancelar', 'exportar',
 		'condominio_criar', 'pagamento_verificar',
 		'perfil_guardar', 'perfil_avatar', 'perfil_avatar_remover', 'perfil_password', 'empresa_dados_guardar',
@@ -353,6 +355,8 @@ class Actions {
 			'declaracao'  => 'declaracoes',
 			'pagamento'   => 'pagamentos',
 			'publicacao'  => 'mural',
+			'mensagem'    => 'mensagens',
+			'comentario'  => 'mural_comentarios',
 		);
 		$cids = array();
 		foreach ( $map as $campo => $tabela ) {
@@ -1925,18 +1929,32 @@ class Actions {
 	 * marcar a nota como interna: não aparece aos condóminos nem segue por email.
 	 */
 	private static function a_ocorrencia_nota(): void {
-		$o = self::ocorrencia_acessivel();
-		$c = (int) $o->condominio_id;
-		self::exigir_participacao( $c, Ocorrencias::area( $o ) );
+		$o    = self::ocorrencia_acessivel();
+		$c    = (int) $o->condominio_id;
+		$area = Ocorrencias::area( $o );
+		self::exigir_participacao( $c, $area );
 		if ( ! Ocorrencias::pode_comentar( $o ) ) {
 			self::back( 'Só quem reportou a ocorrência, os condóminos da fração, o responsável de prédio e a empresa podem acrescentar notas.', 'erro' );
 		}
-		if ( '' === self::text( 'texto' ) && ! self::file( 'anexo' ) ) {
-			self::back( 'Escreva a nota ou junte um ficheiro.', 'erro' );
+		// Resposta a uma nota: valida-se antes de guardar o anexo, para não ficar
+		// um documento sem nota.
+		$resposta_a = self::int( 'resposta_a' );
+		$orig       = $resposta_a ? Ocorrencias::nota_para_resposta( $o, $resposta_a ) : null;
+		if ( $resposta_a && ! $orig ) {
+			self::back( 'Não é possível responder a essa nota. Pode ter sido apagada.', 'erro', self::url_regresso( '#resposta', Emails::url_ocorrencia( $o ) ) );
 		}
-		$interna = self::bool( 'interna' ) && Access::pode_escrever( $c, Ocorrencias::area( $o ) );
-		$texto   = self::text( 'texto' );
-		$file    = self::file( 'anexo' );
+		// As linhas de anexo só as junta o servidor.
+		$texto = Ocorrencias::sem_anexos( self::text( 'texto' ) );
+		$file  = self::file( 'anexo' );
+		if ( '' === $texto && ! $file ) {
+			self::back( 'Escreva a nota ou junte um ficheiro.', 'erro', '', 'texto' );
+		}
+		if ( mb_strlen( $texto ) > Comunicacao::TEXTO_MAX ) {
+			self::back( 'A nota é demasiado longa. O máximo é de ' . Comunicacao::TEXTO_MAX . ' caracteres.', 'erro', '', 'texto' );
+		}
+		// A resposta a uma nota interna é sempre interna: uma resposta pública
+		// mostraria aos condóminos a citação da nota interna.
+		$interna = ( self::bool( 'interna' ) && Access::pode_escrever( $c, $area ) ) || ( $orig && (int) $orig->interna );
 		if ( $file ) {
 			$fracao = (int) $o->fracao_id;
 			if ( $interna ) {
@@ -1953,8 +1971,79 @@ class Actions {
 			}
 			$texto .= ( $texto ? "\n" : '' ) . 'Anexo: documento #' . $doc;
 		}
-		Ocorrencias::nota( (int) $o->id, $texto, '', $interna );
-		self::back( $interna ? 'Nota interna guardada. Só a empresa a vê.' : 'Nota acrescentada.' );
+		// comentar() grava e envia os avisos; nota() fica só para gravar.
+		$nid = Ocorrencias::comentar( (int) $o->id, $texto, $interna, $orig ? (int) $orig->id : 0 );
+		if ( is_wp_error( $nid ) ) {
+			self::back( $nid->get_error_message(), 'erro', '', self::campo_de( $nid ) );
+		}
+		if ( $interna ) {
+			$msg = $orig ? 'Resposta interna guardada. Só a empresa a vê.' : 'Nota interna guardada. Só a empresa a vê.';
+		} else {
+			$msg = $orig ? 'Resposta acrescentada.' : 'Nota acrescentada.';
+		}
+		self::back( $msg, 'sucesso', self::url_regresso( '#n-' . (int) $nid, Emails::url_ocorrencia( $o ) ) );
+	}
+
+	/**
+	 * Nota de ocorrência do utilizador da sessão, numa ocorrência que ainda vê
+	 * e onde ainda pode escrever (Equipa::AREAS: a área da ocorrência). A
+	 * ocorrência deduz-se da nota, nunca do formulário. As notas de mudança de
+	 * estado não se alteram. O prazo verifica-se na gravação.
+	 *
+	 * @return object[] array( nota, ocorrência ).
+	 */
+	private static function nota_propria(): array {
+		$n = Db::get( 'ocorrencia_notas', self::int( 'nota_id' ) );
+		$o = $n ? Db::get( 'ocorrencias', (int) $n->ocorrencia_id ) : null;
+		if ( ! $n || ! $o || ! Ocorrencias::pode_ver( $o ) ) {
+			Access::deny();
+		}
+		$c = (int) $o->condominio_id;
+		// As notas internas só as vê quem gere o condomínio.
+		if ( (int) $n->interna && ! Access::pode_gerir( $c ) ) {
+			Access::deny();
+		}
+		self::exigir_participacao( $c, Ocorrencias::area( $o ) );
+		if ( ! Ocorrencias::pode_comentar( $o ) || (int) $n->user_id !== get_current_user_id() ) {
+			Access::deny();
+		}
+		$url = self::url_regresso( '#n-' . (int) $n->id, Emails::url_ocorrencia( $o ) );
+		if ( '' !== (string) $n->estado_novo ) {
+			self::back( 'As notas de mudança de estado não se alteram.', 'erro', $url );
+		}
+		return array( $n, $o );
+	}
+
+	private static function a_ocorrencia_nota_editar(): void {
+		list( $n, $o ) = self::nota_propria();
+		$ok = Ocorrencias::editar_nota( (int) $n->id, self::text( 'texto' ) );
+		if ( is_wp_error( $ok ) ) {
+			// Os erros de texto voltam ao formulário de edição; o fim do prazo volta à nota.
+			$campo = self::campo_de( $ok );
+			self::back( $ok->get_error_message(), 'erro', $campo ? '' : self::url_regresso( '#n-' . (int) $n->id, Emails::url_ocorrencia( $o ) ), $campo );
+		}
+		self::back( 'Nota alterada.', 'sucesso', self::url_regresso( '#n-' . (int) $n->id, Emails::url_ocorrencia( $o ) ) );
+	}
+
+	private static function a_ocorrencia_nota_apagar(): void {
+		list( $n, $o ) = self::nota_propria();
+		$url           = self::url_regresso( '#n-' . (int) $n->id, Emails::url_ocorrencia( $o ) );
+		if ( ! Ocorrencias::apagar_nota( (int) $n->id ) ) {
+			self::back( 'O prazo de 5 minutos para alterar terminou.', 'erro', $url );
+		}
+		self::back( 'Nota apagada.', 'sucesso', $url );
+	}
+
+	/**
+	 * Regresso à página de onde veio o formulário, sem a resposta em curso
+	 * (parâmetro responder) e com uma âncora (por exemplo #n-12). Sem página de
+	 * origem, usa $omissao.
+	 */
+	private static function url_regresso( string $ancora = '', string $omissao = '' ): string {
+		$base = isset( $_POST['_condu_back'] ) ? esc_url_raw( wp_unslash( $_POST['_condu_back'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$base = $base ? $base : ( $omissao ? $omissao : condu_url() );
+		$base = (string) preg_replace( '/#.*$/', '', $base );
+		return remove_query_arg( array( 'responder', 'editar' ), $base ) . $ancora;
 	}
 
 	/**
@@ -2010,7 +2099,9 @@ class Actions {
 			)
 		);
 		if ( 'em_analise' === $o->estado ) {
-			Db::update( 'ocorrencias', (int) $o->id, array( 'estado' => 'orcamentos', 'atualizado_em' => condu_now() ) );
+			// Pelo caminho normal: nota no histórico, registo e aviso a quem
+			// acompanha (em_analise passa sempre a orcamentos, RN19).
+			Ocorrencias::mudar_estado( (int) $o->id, 'orcamentos' );
 		}
 	}
 
@@ -2165,6 +2256,9 @@ class Actions {
 		if ( is_wp_error( $r ) ) {
 			self::back( $r->get_error_message(), 'erro', '', 'ficheiro' );
 		}
+		if ( $fracao ) {
+			Documentos::avisar_documento_fracao( (int) $r );
+		}
 		if ( $fracao && ! Condominios::condomino_atual( $fracao ) ) {
 			self::back( 'Documento arquivado. A fração não tem condómino registado, por isso só a empresa o vê.', 'aviso' );
 		}
@@ -2216,11 +2310,72 @@ class Actions {
 			Access::deny();
 		}
 		self::exigir_participacao( $c, 'comunicacao' );
-		$err = Comunicacao::enviar( $c, self::int( 'para' ), self::str( 'assunto' ), self::text( 'texto' ) );
-		if ( $err ) {
-			self::back( $err, 'erro' );
+		// A conversa aberta (com) ou, nos formulários antigos, o destinatário (para).
+		$para = self::int( 'com' ) ?: self::int( 'para' );
+		$id   = Comunicacao::enviar( $c, $para, self::text( 'texto' ), self::int( 'resposta_a' ) );
+		if ( is_wp_error( $id ) ) {
+			self::back( $id->get_error_message(), 'erro', '', self::campo_de( $id ) );
 		}
-		self::back( 'Mensagem enviada.' );
+		self::back( 'Mensagem enviada.', 'sucesso', self::url_conversa( $c, $para ) . '#m-' . (int) $id );
+	}
+
+	/**
+	 * Mensagem do utilizador da sessão, de um condomínio que ainda vê e onde
+	 * ainda pode escrever (Equipa::AREAS: comunicacao). O prazo verifica-se na
+	 * gravação.
+	 */
+	private static function mensagem_propria(): object {
+		$m = Db::get( 'mensagens', self::int( 'mensagem' ) );
+		$c = $m ? (int) $m->condominio_id : 0;
+		if ( ! $m || ! Access::pode_ver( $c ) ) {
+			Access::deny();
+		}
+		self::exigir_participacao( $c, 'comunicacao' );
+		if ( (int) $m->de_user_id !== get_current_user_id() ) {
+			Access::deny();
+		}
+		return $m;
+	}
+
+	private static function a_mensagem_editar(): void {
+		$m     = self::mensagem_propria();
+		$texto = trim( self::text( 'texto' ) );
+		if ( '' === $texto ) {
+			self::back( 'Escreva a mensagem.', 'erro', '', 'texto' );
+		}
+		if ( mb_strlen( $texto ) > Comunicacao::TEXTO_MAX ) {
+			self::back( 'A mensagem é demasiado longa. O máximo é de ' . Comunicacao::TEXTO_MAX . ' caracteres.', 'erro', '', 'texto' );
+		}
+		$url = self::url_conversa( (int) $m->condominio_id, (int) $m->para_user_id ) . '#m-' . (int) $m->id;
+		if ( ! Comunicacao::editar_mensagem( (int) $m->id, $texto ) ) {
+			self::back( 'O prazo de 5 minutos para alterar terminou.', 'erro', $url );
+		}
+		self::back( 'Mensagem alterada.', 'sucesso', $url );
+	}
+
+	private static function a_mensagem_apagar(): void {
+		$m   = self::mensagem_propria();
+		$url = self::url_conversa( (int) $m->condominio_id, (int) $m->para_user_id ) . '#m-' . (int) $m->id;
+		if ( ! Comunicacao::apagar_mensagem( (int) $m->id ) ) {
+			self::back( 'O prazo de 5 minutos para alterar terminou.', 'erro', $url );
+		}
+		self::back( 'Mensagem apagada.', 'sucesso', $url );
+	}
+
+	/**
+	 * Regresso à conversa com $com: a página de onde veio o formulário, sem a
+	 * resposta em curso nem a paginação, com o condomínio e a conversa.
+	 */
+	private static function url_conversa( int $c, int $com ): string {
+		$base = isset( $_POST['_condu_back'] ) ? esc_url_raw( wp_unslash( $_POST['_condu_back'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$base = $base ? preg_replace( '/#.*$/', '', $base ) : condu_url( array( 'vista' => 'mensagens' ) );
+		return add_query_arg(
+			array(
+				'c'   => $c,
+				'com' => $com,
+			),
+			remove_query_arg( array( 'responder', 'antes', 'editar' ), $base )
+		);
 	}
 
 	private static function a_mural_publicar(): void {
@@ -2255,7 +2410,109 @@ class Actions {
 			self::back( 'Só o autor ou a empresa podem remover esta publicação.', 'erro' );
 		}
 		Comunicacao::remover( (int) $p->id );
-		self::back( 'Publicação removida do mural.' );
+		// Volta ao mural, e não à publicação aberta, que deixou de existir.
+		self::back( 'Publicação removida do mural.', 'sucesso', remove_query_arg( 'publicacao', self::url_regresso() ) );
+	}
+
+	/**
+	 * Comenta uma publicação do mural, ou responde a um comentário dela. O
+	 * condomínio vem da publicação, nunca do formulário. Comenta quem pode
+	 * publicar (Equipa::AREAS: comunicacao); a empresa em consulta não (RN02,
+	 * RN04).
+	 */
+	private static function a_mural_comentar(): void {
+		$p = Db::get( 'mural', self::int( 'publicacao' ) );
+		$c = $p ? (int) $p->condominio_id : 0;
+		if ( ! $p || ! Access::pode_ver( $c ) ) {
+			Access::deny();
+		}
+		if ( (int) $p->removido ) {
+			self::back( 'Esta publicação foi removida do mural.', 'erro', remove_query_arg( 'publicacao', self::url_regresso() ) );
+		}
+		self::exigir_participacao( $c, 'comunicacao' );
+		$resposta_a = self::int( 'resposta_a' );
+		if ( $resposta_a && ! Comunicacao::comentario_para_resposta( $p, $resposta_a ) ) {
+			self::back( 'Não é possível responder a esse comentário. Pode ter sido apagado.', 'erro', self::url_regresso( '#comentar-' . (int) $p->id ) );
+		}
+		$id = Comunicacao::comentar( (int) $p->id, self::text( 'texto' ), $resposta_a );
+		if ( is_wp_error( $id ) ) {
+			self::back( $id->get_error_message(), 'erro', '', self::campo_de( $id ) );
+		}
+		self::back( $resposta_a ? 'Resposta publicada.' : 'Comentário publicado.', 'sucesso', self::url_regresso( '#k-' . (int) $id ) );
+	}
+
+	/**
+	 * Comentário do mural numa publicação que ainda está no mural, de um
+	 * condomínio que o utilizador vê e onde pode escrever (Equipa::AREAS:
+	 * comunicacao). O condomínio deduz-se do comentário e confirma-se na
+	 * publicação.
+	 *
+	 * @return object[] array( comentário, publicação ).
+	 */
+	private static function comentario_acessivel(): array {
+		$k = Db::get( 'mural_comentarios', self::int( 'comentario' ) );
+		$p = $k ? Db::get( 'mural', (int) $k->publicacao_id ) : null;
+		$c = $k ? (int) $k->condominio_id : 0;
+		if ( ! $k || ! $p || (int) $p->condominio_id !== $c || ! Access::pode_ver( $c ) ) {
+			Access::deny();
+		}
+		if ( (int) $p->removido ) {
+			self::back( 'Esta publicação foi removida do mural.', 'erro', remove_query_arg( 'publicacao', self::url_regresso() ) );
+		}
+		if ( (int) $k->removido ) {
+			self::back( 'Este comentário foi removido do mural.', 'info', self::url_regresso( '#p-' . (int) $p->id ) );
+		}
+		self::exigir_participacao( $c, 'comunicacao' );
+		return array( $k, $p );
+	}
+
+	/** Edita um comentário próprio, só nos primeiros minutos (Comunicacao::PRAZO). */
+	private static function a_mural_comentario_editar(): void {
+		list( $k ) = self::comentario_acessivel();
+		if ( (int) $k->autor_user_id !== get_current_user_id() ) {
+			Access::deny();
+		}
+		if ( ! empty( $k->apagado_em ) ) {
+			self::back( 'Este comentário foi apagado.', 'info', self::url_regresso( '#k-' . (int) $k->id ) );
+		}
+		$texto = trim( self::text( 'texto' ) );
+		if ( '' === $texto ) {
+			self::back( 'Escreva o comentário.', 'erro', '', 'texto' );
+		}
+		if ( mb_strlen( $texto ) > Comunicacao::TEXTO_MAX ) {
+			self::back( 'O comentário é demasiado longo. O máximo é de ' . Comunicacao::TEXTO_MAX . ' caracteres.', 'erro', '', 'texto' );
+		}
+		$url = self::url_regresso( '#k-' . (int) $k->id );
+		if ( ! Comunicacao::editar_comentario( (int) $k->id, $texto ) ) {
+			self::back( 'O prazo de 5 minutos para alterar terminou.', 'erro', $url );
+		}
+		self::back( 'Comentário alterado.', 'sucesso', $url );
+	}
+
+	/** Apaga um comentário próprio, a qualquer momento, como as publicações. */
+	private static function a_mural_comentario_apagar(): void {
+		list( $k ) = self::comentario_acessivel();
+		if ( (int) $k->autor_user_id !== get_current_user_id() ) {
+			Access::deny();
+		}
+		$url = self::url_regresso( '#k-' . (int) $k->id );
+		if ( ! Comunicacao::apagar_comentario( (int) $k->id ) ) {
+			self::back( 'Este comentário já tinha sido apagado.', 'info', $url );
+		}
+		self::back( 'Comentário apagado.', 'sucesso', $url );
+	}
+
+	/**
+	 * Remove um comentário (moderação): só quem gere o condomínio, com escrita
+	 * na comunicação. Exclusão lógica, com registo.
+	 */
+	private static function a_mural_comentario_remover(): void {
+		list( $k, $p ) = self::comentario_acessivel();
+		if ( ! Comunicacao::pode_remover_comentario( $k ) ) {
+			self::back( 'Só a empresa pode remover comentários do mural.', 'erro', self::url_regresso( '#k-' . (int) $k->id ) );
+		}
+		Comunicacao::remover_comentario( (int) $k->id );
+		self::back( 'Comentário removido do mural.', 'sucesso', self::url_regresso( '#p-' . (int) $p->id ) );
 	}
 
 	/**
@@ -2306,7 +2563,7 @@ class Actions {
 		if ( ! $r || ( (int) $r->user_id !== get_current_user_id() && ! ( $es && Access::pode_escrever( (int) $es->condominio_id, 'comunicacao' ) ) ) ) {
 			Access::deny();
 		}
-		Db::update( 'reservas', (int) $r->id, array( 'estado' => 'cancelada' ) );
+		Comunicacao::cancelar_reserva( (int) $r->id );
 		self::back( 'Reserva cancelada.' );
 	}
 
@@ -2423,9 +2680,9 @@ class Actions {
 
 	/**
 	 * Subscrição push deste browser, pedida pelo condu.js com fetch: op
-	 * subscrever (guarda), verificar (diz se é deste utilizador), testar (envia
-	 * já uma notificação de teste a este browser) ou cancelar (apaga). Responde
-	 * em JSON, sem redirecionar.
+	 * subscrever (guarda), verificar (diz se é deste utilizador) ou cancelar
+	 * (apaga). Responde em JSON, sem redirecionar. O teste de envio está no
+	 * wp-admin (Admin::push_testar).
 	 */
 	private static function a_push(): void {
 		// O endpoint tem de ficar tal como o browser o deu (o serviço de push não
@@ -2447,9 +2704,6 @@ class Actions {
 						'estado' => Push::verificar( $uid, $endpoint ),
 					)
 				);
-				break;
-			case 'testar':
-				wp_send_json( Push::ativa() ? Push::testar( $uid, $endpoint ) : array( 'ok' => false, 'mensagem' => 'As notificações estão desligadas neste sítio.' ) );
 				break;
 			case 'cancelar':
 				Push::apagar( $endpoint );

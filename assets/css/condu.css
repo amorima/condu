@@ -682,6 +682,149 @@
 .condu .condu-timeline li::before { content: ""; position: absolute; left: calc(var(--condu-spacing-md) * -1 - 6px); top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--condu-bg-surface); border: 2px solid var(--condu-action-primary); }
 .condu .condu-timeline__interna { padding: var(--condu-spacing-xs) var(--condu-spacing-sm); border-radius: var(--condu-radius-md); background: var(--condu-bg-page); border: var(--condu-border-width) dashed var(--condu-border-default); }
 
+/* Notas das ocorrências: cada nota com o avatar do autor, na linha do tempo. A
+ * nota do endereço (#n-ID) destaca-se pelo fundo, sem faixa lateral. */
+.condu .condu-timeline li.condu-msg { flex-direction: row; align-items: flex-start; gap: var(--condu-spacing-sm); }
+.condu .condu-notas li.condu-msg:target:not(.condu-timeline__interna) { border-radius: var(--condu-radius-sm); background: var(--condu-bg-brand-subtle); box-shadow: 0 0 0 var(--condu-spacing-xs) var(--condu-bg-brand-subtle); }
+.condu .condu-notas li.condu-timeline__interna:target { border-color: var(--condu-navy-500); }
+.condu .condu-notas li.condu-msg:target .condu-msg__corpo { border-color: transparent; }
+.condu .condu-notas__nova { display: flex; flex-direction: column; gap: var(--condu-spacing-sm); margin-top: var(--condu-spacing-md); scroll-margin-top: calc(var(--condu-bar-h, 60px) + var(--condu-spacing-md)); }
+.condu .condu-notas__nova > .condu-form { margin: 0; }
+
+/* ---------------------------------------------------------------- Conversas, balões, notas e comentários
+ * Componentes partilhados pelas mensagens privadas, pelas notas das ocorrências
+ * e pelos comentários do mural. Sem faixas laterais, sem sublinhado no item
+ * ativo e sem elevação no hover: o estado vê-se pelo fundo e pela borda fina.
+ */
+
+/* Vista de mensagens: lista de conversas e fio lado a lado; em ecrãs estreitos,
+ * só um dos dois (o fio quando há uma conversa aberta). */
+.condu .condu-mensagens { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: var(--condu-spacing-lg); align-items: start; }
+.condu .condu-mensagens__lista, .condu .condu-mensagens__fio { display: flex; flex-direction: column; gap: var(--condu-spacing-md); min-width: 0; }
+.condu .condu-mensagens__lista > .condu-h5, .condu .condu-mensagens__fio .condu-h5 { margin: 0; }
+.condu .condu-mensagens__cabeca { display: flex; flex-direction: column; gap: var(--condu-spacing-xs); padding-bottom: var(--condu-spacing-sm); border-bottom: var(--condu-border-width) solid var(--condu-border-default); }
+.condu .condu-mensagens__cabeca .condu-user { gap: var(--condu-spacing-sm); }
+.condu .condu-mensagens__voltar { display: none; align-items: center; gap: var(--condu-spacing-xxs); font-size: 14px; font-weight: 600; text-decoration: none; align-self: flex-start; }
+.condu .condu-mensagens__resposta { display: flex; flex-direction: column; gap: var(--condu-spacing-sm); padding-top: var(--condu-spacing-md); border-top: var(--condu-border-width) solid var(--condu-border-default); scroll-margin-top: calc(var(--condu-bar-h, 60px) + var(--condu-spacing-md)); }
+.condu .condu-mensagens__citar { display: flex; flex-direction: column; align-items: flex-start; gap: var(--condu-spacing-xxs); }
+.condu .condu-mensagens__citar > .condu-small { margin: 0; }
+.condu .condu-mensagens__citar .condu-citacao { align-self: stretch; }
+@media (max-width: 960px) {
+	.condu .condu-mensagens { grid-template-columns: minmax(0, 1fr); }
+	.condu .condu-mensagens--aberta .condu-mensagens__lista,
+	.condu .condu-mensagens:not(.condu-mensagens--aberta) .condu-mensagens__fio { display: none; }
+	.condu .condu-mensagens__voltar { display: inline-flex; }
+}
+
+/* Lista de conversas: avatar, nome, data, excerto e mensagens por ler. A ativa tem fundo. */
+.condu .condu-conversas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--condu-spacing-xxs); }
+.condu .condu-conversas > li { margin: 0; }
+.condu .condu-conversas--novas { max-height: 320px; overflow-y: auto; margin-bottom: var(--condu-spacing-sm); }
+.condu .condu-conversa {
+	display: flex; align-items: center; gap: var(--condu-spacing-sm);
+	padding: var(--condu-spacing-xs) var(--condu-spacing-sm); border-radius: var(--condu-radius-md);
+	border: var(--condu-border-width) solid transparent;
+	color: var(--condu-text-body); text-decoration: none;
+	transition: background-color var(--condu-dur) var(--condu-ease);
+}
+.condu .condu-conversa:hover { background: var(--condu-bg-subtle); color: var(--condu-text-body); }
+.condu .condu-conversa[aria-current="page"] { background: var(--condu-bg-brand-subtle); border-color: var(--condu-navy-100); }
+.condu .condu-conversa:focus-visible { outline: var(--condu-focus-outline); outline-offset: 2px; }
+.condu .condu-conversa__corpo { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.condu .condu-conversa__topo { display: flex; align-items: baseline; justify-content: space-between; gap: var(--condu-spacing-xs); min-width: 0; }
+.condu .condu-conversa__nome { font-weight: 600; font-size: 14px; line-height: 20px; color: var(--condu-text-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.condu .condu-conversa__data { flex: none; font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); color: var(--condu-text-muted); }
+.condu .condu-conversa__excerto { font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); color: var(--condu-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.condu .condu-conversa--por-ler .condu-conversa__excerto { color: var(--condu-text-body); font-weight: 600; }
+.condu .condu-conversa .condu-count { flex: none; }
+
+/* Fio de mensagens em balões: os do utilizador à direita, com o fundo da marca. */
+.condu .condu-fio {
+	position: relative; list-style: none; margin: 0; padding: var(--condu-spacing-xxs);
+	display: flex; flex-direction: column; gap: var(--condu-spacing-sm);
+	max-height: min(65vh, 640px); overflow-y: auto; overscroll-behavior: contain;
+}
+.condu .condu-fio__mais { margin: 0; text-align: center; font-size: 14px; }
+.condu .condu-balao { display: flex; align-items: flex-end; gap: var(--condu-spacing-xs); max-width: 85%; margin: 0; scroll-margin-top: calc(var(--condu-bar-h, 60px) + var(--condu-spacing-md)); }
+.condu .condu-balao--minha { align-self: flex-end; flex-direction: row-reverse; }
+.condu .condu-balao__corpo {
+	display: flex; flex-direction: column; gap: var(--condu-spacing-xxs); min-width: 0;
+	padding: var(--condu-spacing-sm) var(--condu-spacing-md);
+	border-radius: var(--condu-radius-lg) var(--condu-radius-lg) var(--condu-radius-lg) var(--condu-radius-sm);
+	background: var(--condu-bg-page); border: var(--condu-border-width) solid var(--condu-border-default);
+}
+.condu .condu-balao--minha .condu-balao__corpo { background: var(--condu-bg-brand-subtle); border-color: var(--condu-navy-100); border-radius: var(--condu-radius-lg) var(--condu-radius-lg) var(--condu-radius-sm) var(--condu-radius-lg); }
+.condu .condu-balao__corpo > p, .condu .condu-balao__corpo > .condu-h6 { margin: 0; }
+.condu .condu-balao:target .condu-balao__corpo, .condu .condu-msg:target .condu-msg__corpo { border-color: var(--condu-navy-500); }
+
+/* Linha com avatar e corpo, para as notas das ocorrências e os comentários do mural. */
+.condu .condu-msg { display: flex; align-items: flex-start; gap: var(--condu-spacing-sm); margin: 0; scroll-margin-top: calc(var(--condu-bar-h, 60px) + var(--condu-spacing-md)); }
+.condu .condu-msg__corpo { display: flex; flex-direction: column; gap: var(--condu-spacing-xxs); flex: 1; min-width: 0; border: var(--condu-border-width) solid transparent; border-radius: var(--condu-radius-md); }
+.condu .condu-msg__corpo > p { margin: 0; }
+
+/* Meta (autor, data, «editada») e ações (Responder, Editar, Apagar). */
+.condu .condu-balao__meta, .condu .condu-msg__meta {
+	display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--condu-spacing-xs); margin: 0;
+	font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs); color: var(--condu-text-muted);
+}
+.condu .condu-balao__autor, .condu .condu-msg__autor { font-weight: 600; color: var(--condu-text-heading); }
+.condu .condu-balao__acoes, .condu .condu-msg__acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--condu-spacing-xxs); margin-top: var(--condu-spacing-xxs); }
+.condu .condu-balao--minha .condu-balao__acoes { justify-content: flex-end; }
+.condu .condu-balao__acao, .condu .condu-msg__acao {
+	display: inline-flex; align-items: center; gap: var(--condu-spacing-xxs);
+	min-height: 28px; padding: 2px 6px; margin: 0; border: 0; border-radius: var(--condu-radius-sm);
+	background: transparent; color: var(--condu-action-primary);
+	font: 600 13px / 18px var(--condu-font-body); text-decoration: none; cursor: pointer;
+}
+.condu .condu-btn.condu-balao__acao, .condu .condu-btn.condu-msg__acao { min-height: 28px; padding: 2px 6px; font-size: 13px; line-height: 18px; gap: var(--condu-spacing-xxs); }
+.condu .condu-balao__acao:hover, .condu .condu-msg__acao:hover { background: var(--condu-bg-subtle); color: var(--condu-action-primary-hover); }
+.condu summary.condu-balao__acao, .condu summary.condu-msg__acao { list-style: none; }
+.condu summary.condu-balao__acao::-webkit-details-marker, .condu summary.condu-msg__acao::-webkit-details-marker { display: none; }
+.condu summary.condu-balao__acao::marker, .condu summary.condu-msg__acao::marker { content: ""; }
+
+/* Editar e apagar nos primeiros minutos: o condu.js esconde o bloco quando o prazo acaba. */
+.condu .condu-acoes-prazo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--condu-spacing-xxs); }
+.condu .condu-acoes-prazo > .condu-form { display: inline-flex; flex-direction: row; margin: 0; }
+/* Depois da regra anterior, com a mesma especificidade: o hidden do condu.js prevalece. */
+.condu .condu-acoes-prazo[hidden], .condu .condu-acoes-prazo > [hidden] { display: none; }
+.condu .condu-acoes-prazo__editar[open] { flex-basis: 100%; order: 2; }
+.condu .condu-acoes-prazo__editar > .condu-form { margin-top: var(--condu-spacing-xs); text-align: left; }
+
+/* Citação da mensagem a que se responde: fundo subtil e borda fina uniforme. */
+.condu .condu-citacao {
+	display: flex; flex-direction: column; gap: 2px; max-width: 100%; margin: 0;
+	padding: var(--condu-spacing-xs) var(--condu-spacing-sm); border-radius: var(--condu-radius-md);
+	background: var(--condu-bg-subtle); border: var(--condu-border-width) solid var(--condu-border-default);
+	color: var(--condu-text-body); text-decoration: none; font-size: var(--condu-fs-xs); line-height: var(--condu-lh-xs);
+}
+.condu a.condu-citacao:hover { color: var(--condu-text-body); border-color: var(--condu-navy-200); }
+.condu a.condu-citacao:focus-visible { outline: var(--condu-focus-outline); outline-offset: 2px; }
+.condu .condu-balao--minha .condu-citacao { background: var(--condu-bg-surface); }
+.condu .condu-citacao__autor { font-weight: 600; color: var(--condu-text-heading); }
+.condu .condu-citacao__texto { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--condu-text-muted); }
+
+/* Mensagem, nota ou comentário apagado. */
+.condu .condu-apagada { color: var(--condu-text-muted); font-style: italic; }
+
+/* Mural: autor de cada publicação e comentários. A publicação ou o comentário
+ * do endereço (#p-ID, #k-ID) destaca-se pela borda fina, sem faixa lateral. */
+.condu .condu-mural__voltar { margin: 0 0 var(--condu-spacing-sm); }
+.condu .condu-mural > .condu-feed__item { scroll-margin-top: calc(var(--condu-bar-h, 60px) + var(--condu-spacing-md)); }
+.condu .condu-mural > .condu-feed__item:target { border-color: var(--condu-navy-500); }
+.condu .condu-mural__autor { display: flex; align-items: center; gap: var(--condu-spacing-sm); min-width: 0; }
+.condu .condu-comentarios { display: flex; flex-direction: column; gap: var(--condu-spacing-sm); margin-top: var(--condu-spacing-xs); padding-top: var(--condu-spacing-sm); border-top: var(--condu-border-width) solid var(--condu-border-default); }
+.condu .condu-comentarios > .condu-small { margin: 0; }
+.condu .condu-comentarios__todos { align-self: flex-start; }
+.condu .condu-comentarios__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--condu-spacing-sm); }
+.condu .condu-comentarios__lista .condu-msg__corpo { padding: var(--condu-spacing-xs) var(--condu-spacing-sm); background: var(--condu-bg-surface); }
+.condu .condu-comentarios__novo { scroll-margin-top: calc(var(--condu-bar-h, 60px) + var(--condu-spacing-md)); }
+.condu .condu-comentarios__novo > .condu-mensagens__citar { margin-top: var(--condu-spacing-xs); }
+
+@media (max-width: 640px) {
+	.condu .condu-balao { max-width: 94%; }
+	.condu .condu-fio { max-height: min(60vh, 520px); }
+}
+
 .condu .condu-docs { list-style: none; display: flex; flex-direction: column; gap: var(--condu-spacing-sm); }
 .condu .condu-docs li { display: flex; flex-direction: column; margin: 0; }
 

@@ -235,7 +235,14 @@ O condómino vê o estado das suas ocorrências e recebe um email quando o estad
 - **Mural**: avisos do prédio. Os avisos marcados como oficiais vão também por email a quem tem esse canal.
   - Quem publicou pode remover a sua publicação; a empresa pode remover qualquer uma. As publicações removidas deixam de aparecer, mas ficam registadas.
   - A empresa pode fixar avisos oficiais no topo.
-- **Mensagens**: conversas entre condóminos e com a empresa, dentro do condomínio.
+  - Cada publicação tem comentários: aparecem os três mais recentes e «Ver os N comentários» abre a publicação com todos. O autor apaga o seu comentário a qualquer momento; a empresa remove qualquer um.
+- **Mensagens**: conversas por pessoa, dentro do condomínio. A lista mostra cada conversa com a imagem de perfil, a última mensagem e as não lidas; ao abrir, as mensagens aparecem em balões e ficam lidas.
+  - O condómino escreve à empresa gestora (chega ao titular), ao responsável de prédio e aos vizinhos que autorizaram a partilha de contactos. A empresa, com acesso à comunicação, escreve a todos os condóminos.
+  - Quem recebe uma mensagem pode sempre responder a quem a enviou. Quem deixa de estar no condomínio fica com a conversa só de leitura.
+- **Responder, editar e apagar** (mensagens, notas das ocorrências e comentários do mural):
+  - «Responder» cita a mensagem original; a resposta mostra a citação com ligação ao original e o autor do original recebe «Nova resposta». Um condómino não responde a notas internas da empresa.
+  - O autor altera o texto até 5 minutos depois de o enviar (fica «editada») e apaga no mesmo prazo. O texto apagado sai da base de dados e fica «Mensagem apagada» no lugar. Os comentários do mural apagam-se a qualquer momento.
+  - Todas mostram a imagem de perfil de quem escreve, ou as iniciais.
 - **Contactos**: cada condómino decide se o seu contacto fica visível aos vizinhos. Sem autorização, não aparece (RN22).
 - **Reservas**: marcação de espaços comuns, como a sala do condomínio, com verificação de sobreposições.
 
@@ -292,7 +299,8 @@ O WP-Cron corre `condu_diario` todos os dias às 06:00. A tarefa:
 2. emite as quotas do mês;
 3. marca as quotas em atraso e envia os alertas dos 90 dias (RN17);
 4. fatura o mês anterior às empresas, passa a só consulta as empresas cuja experiência terminou (RN02) e apaga os registos de empresa por confirmar que expiraram;
-5. verifica no Stripe os pagamentos pendentes dos últimos 14 dias. Fica em último lugar para um Stripe lento não atrasar o resto.
+5. envia os lembretes por notificação (assembleia ou reserva amanhã, prazo de uma declaração de encargos, último dia para convocar, ata por arquivar, experiência a terminar), uma só vez por dia, mesmo que a tarefa corra à mão;
+6. verifica no Stripe os pagamentos pendentes dos últimos 14 dias. Fica em último lugar para um Stripe lento não atrasar o resto.
 
 A emissão de quotas, os lembretes e os alertas dos 90 dias só correm nos condomínios de empresas em experiência ou ativas. A execução manual indica quantos condomínios foram ignorados.
 
@@ -365,17 +373,21 @@ O domínio `trabalhos.esmad.ipp.pt` é partilhado com os sítios de outros grupo
 
 ### 18. Notificações
 
-A app avisa no telemóvel ou no computador quando há novidades, nos mesmos momentos dos emails.
+A app avisa no telemóvel ou no computador sempre que há algo a ver ou a fazer.
 
 | Quem | Avisos |
 |---|---|
-| Condómino | Pagamento recebido, quota em atraso, ocorrência que reportou atualizada, convocatória de assembleia, aviso no mural, mensagem nova |
-| Empresa (titular e funcionários com acesso à área e ao condomínio) | Ocorrência nova, dívida perto dos 90 dias, pedido de declaração de encargos, mensagem nova |
+| Condómino | Quota do mês emitida, pagamento recebido, não concluído ou anulado, quota em atraso; ocorrência que reportou ou acompanha atualizada, nova nota, ocorrência registada pela empresa na sua fração; convocatória, assembleia amanhã, ata disponível; aviso no mural, comentário a uma publicação sua, publicação removida pela empresa; mensagem nova; declaração de encargos emitida, documento novo da fração; reserva amanhã ou cancelada pela empresa; respostas ao que escreveu |
+| Responsável de prédio | Ocorrência nas partes comuns, obra em curso para confirmar |
+| Empresa (titular e funcionários com acesso à área e ao condomínio) | Ocorrência nova, nota de um condómino numa ocorrência, trabalho confirmado pelo responsável de prédio; dívida perto dos 90 dias; pedido de declaração de encargos e prazo a terminar; último dia para convocar, ata por arquivar; comentários aos avisos oficiais; mensagem nova; respostas |
+| Titular da empresa | Experiência a terminar ou terminada, estado da conta alterado pela plataforma |
+
+Os lembretes (amanhã, prazos) saem com a tarefa diária. O clique abre o sítio exato: a conversa, a ocorrência ou o comentário, no condomínio certo.
 
 - **Ativar**: no cartão «Notificações» (Definições da empresa, Perfil do condómino), «Ativar neste aparelho», e aceitar o pedido do browser. Cada aparelho ativa-se à parte. Em «Escolher os avisos» desligam-se os tipos que não interessam.
 - **iPhone e iPad**: primeiro instala-se a app pelo Safari (Partilhar › Adicionar ao ecrã principal) e só depois se ativam as notificações, dentro da app. Precisa do iOS 16.4 ou mais recente.
 - **O que aparece**: só um título e uma frase, sem valores nem nomes, porque a notificação aparece no ecrã bloqueado. O clique abre a página certa da área.
-- **Testar**: com as notificações ativas, «Enviar notificação de teste» envia logo um aviso para esse aparelho e mostra a resposta do serviço de push.
+- **Testar**: em CONDU › Definições (wp-admin), «Notificações push: teste» envia logo uma notificação de teste a todos os aparelhos de uma conta, pelo email ou nome de utilizador, e mostra a resposta do serviço de push de cada aparelho.
 - **Quem causa o aviso não o recebe**: para testar, a outra conta (empresa ou vizinho) tem de agir noutro aparelho. Por exemplo, a empresa muda o estado de uma ocorrência do condómino, envia-lhe uma mensagem, publica um aviso oficial no mural ou regista um pagamento manual. Quando é o próprio condómino a pagar com cartão, não recebe «Pagamento recebido», porque já está a ver a confirmação.
 - **Sair** da conta faz o aparelho deixar de receber os avisos dessa conta. Voltando a entrar com a mesma conta, os avisos voltam. Se entrar outra conta no mesmo aparelho (no Android, a app e o Chrome partilham a sessão), as notificações da primeira são anuladas e é preciso ativá-las de novo.
 - **Desligar para todos**: em CONDU › Definições › Entrada, a opção «Notificações». Por baixo da opção está o estado dos envios: aparelhos registados, avisos à espera, último envio e última falha.
@@ -447,6 +459,7 @@ includes/            Uma classe por área (Condu\Quotas -> class-quotas.php)
   class-dois-passos.php  Verificação em dois passos com a app (Wordfence)
   class-app.php      App (PWA): manifesto, service worker e página sem ligação
   class-push.php     Notificações push: chaves VAPID, subscrições, fila e cifra
+  class-lembretes.php  Lembretes push da tarefa diária
   functions.php      Auxiliares condu_* e componentes do design system
 templates/           Ecrãs da empresa, do condómino e partes comuns
 assets/              CSS do design system, JS sem dependências, fontes locais e ícones da app

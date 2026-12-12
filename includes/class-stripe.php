@@ -436,8 +436,17 @@ class Stripe {
 			return 'confirmado';
 		}
 		if ( $falhou ) {
+			// Estava em processamento (Multibanco expirado, débito SEPA recusado):
+			// o condómino já não está no Checkout e é avisado. O UPDATE condicional
+			// evita dois avisos quando o webhook e a tarefa diária chegam juntos.
+			global $wpdb;
+			$tp     = condu_table( 'pagamentos' );
+			$avisar = 'processamento' === $p->estado && $wpdb->query( $wpdb->prepare( "UPDATE {$tp} SET estado = 'falhado' WHERE id = %d AND estado = 'processamento'", $pid ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 			$upd['estado'] = 'falhado';
 			Db::update( 'pagamentos', $pid, $upd );
+			if ( $avisar ) {
+				Emails::pagamento_nao_concluido( (int) $p->quota_id );
+			}
 			return 'falhado';
 		}
 		if ( 'complete' === $sessao ) {

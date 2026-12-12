@@ -2,10 +2,16 @@
 /**
  * Ficha de uma ocorrência: histórico, orçamentos, despesas e sinistro.
  *
+ * Cada nota do histórico mostra o avatar do autor, a citação da nota a que
+ * responde (parâmetro responder no endereço, para o formulário) e, ao autor,
+ * Editar e Apagar nos primeiros minutos (Comunicacao::PRAZO). As notas de
+ * mudança de estado não se alteram. O servidor verifica tudo outra vez.
+ *
  * @package Condu
  */
 
 use Condu\Access;
+use Condu\Comunicacao;
 use Condu\Db;
 use Condu\Documentos;
 use Condu\Frontend;
@@ -34,6 +40,40 @@ $sin    = Db::first( 'sinistros', array( 'ocorrencia_id' => $oid ) );
 $ext    = in_array( $o->tipo_obra, array( 'extraordinaria', 'inovacao' ), true );
 $voltar = $gestor ? condu_url( array( 'vista' => 'condominio', 'c' => $cid, 'tab' => Access::pode_area( 'ocorrencias', $cid ) ? 'ocorrencias' : 'sinistros' ) ) : condu_url( array( 'vista' => 'ocorrencias' ) );
 $hide   = array( 'c' => $cid, 'ocorrencia' => $oid );
+
+// Notas: quem escreve, quem responde e as citações, sem uma consulta por nota.
+$eu        = get_current_user_id();
+$participa = Access::pode_participar( $cid, $area );
+$comenta   = $participa && Ocorrencias::pode_comentar( $o );
+// Responder a uma nota interna dá uma nota interna: só quem as pode escrever.
+$internas  = $comenta && Access::pode_escrever( $cid, $area );
+$por_id    = array();
+$doc_ids   = array();
+foreach ( $notas as $n ) {
+	$por_id[ (int) $n->id ] = $n;
+	if ( preg_match_all( '/documento #(\d+)/', (string) $n->texto, $m ) ) {
+		foreach ( $m[1] as $d ) {
+			$doc_ids[ (int) $d ] = (int) $d;
+		}
+	}
+}
+condu_preparar_utilizadores( array_merge( wp_list_pluck( $notas, 'user_id' ), array( (int) $o->autor_user_id, (int) $o->confirmado_por ) ) );
+// Anexos citados nas notas, numa só consulta; só se ligam os que quem vê pode abrir.
+$docs = array();
+if ( $doc_ids ) {
+	foreach ( Db::where( 'documentos', array( 'id' => array_values( $doc_ids ) ), 'id ASC', count( $doc_ids ) ) as $d ) {
+		$docs[ (int) $d->id ] = Documentos::pode_abrir( $d ) ? $d : null;
+	}
+}
+// A original de uma resposta só se cita se estiver entre as notas que quem vê
+// lê (as internas não chegam aos condóminos).
+$pode_responder = static function ( object $n ) use ( $comenta, $internas ): bool {
+	return $comenta && empty( $n->apagado_em ) && ( ! (int) $n->interna || $internas );
+};
+$resp_id  = isset( $_GET['responder'] ) ? absint( $_GET['responder'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+$original = ( $resp_id && isset( $por_id[ $resp_id ] ) && $pode_responder( $por_id[ $resp_id ] ) ) ? $por_id[ $resp_id ] : null;
+$url_aqui = remove_query_arg( array( 'responder' ), condu_current_url() );
+$url_aqui = (string) preg_replace( '/#.*$/', '', $url_aqui );
 ?>
 <div class="condu-ficha">
 	<nav class="condu-crumbs" aria-label="Localização">
@@ -77,45 +117,126 @@ $hide   = array( 'c' => $cid, 'ocorrencia' => $oid );
 
 		<div class="condu-card">
 			<h2 class="condu-h5"><?php echo condu_icon( 'relogio', 20 ); // phpcs:ignore ?>Histórico</h2>
-			<ol class="condu-timeline">
+			<ol class="condu-timeline condu-notas">
 				<?php foreach ( $notas as $n ) : ?>
-					<li<?php echo $n->interna ? ' class="condu-timeline__interna"' : ''; ?>>
-						<p class="condu-small condu-muted"><?php echo esc_html( Frontend::user_name( (int) $n->user_id ) . ' · ' . condu_date( $n->criado_em, true ) ); ?> <?php echo $n->estado_novo ? condu_badge( $n->estado_novo ) : ''; // phpcs:ignore ?> <?php echo $n->interna ? condu_badge( 'nota_interna' ) : ''; // phpcs:ignore ?></p>
-						<p class="condu-pre">
-						<?php
-						$txt = esc_html( $n->texto );
-						$txt = preg_replace_callback(
-							'/documento #(\d+)/',
-							static function ( $m ) {
-								$d = Db::get( 'documentos', (int) $m[1] );
-								return $d && Documentos::pode_abrir( $d ) ? '<a href="' . esc_url( Documentos::url( (int) $d->id ) ) . '">' . esc_html( $d->titulo ) . '</a>' : $m[0];
-							},
-							$txt
-						);
-						echo $txt; // phpcs:ignore
-						?>
-						</p>
+					<?php
+					$nid     = (int) $n->id;
+					$autor   = (int) $n->user_id;
+					$apagada = ! empty( $n->apagado_em );
+					// As notas de mudança de estado são histórico: não se alteram.
+					$prazo   = $comenta && '' === (string) $n->estado_novo && Comunicacao::no_prazo( $n, 'user_id' );
+					$extra   = array( 'nota_id' => $nid );
+					$classes = 'condu-msg' . ( (int) $n->interna ? ' condu-timeline__interna' : '' );
+					?>
+					<li class="<?php echo esc_attr( $classes ); ?>" id="<?php echo esc_attr( 'n-' . $nid ); ?>">
+						<?php echo $autor ? condu_avatar_utilizador( $autor, 32 ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+						<div class="condu-msg__corpo">
+							<p class="condu-msg__meta">
+								<span class="condu-msg__autor"><?php echo esc_html( $autor === $eu ? 'Você' : Frontend::user_name( $autor ) ); ?></span>
+								<time datetime="<?php echo esc_attr( $n->criado_em ); ?>"><?php echo esc_html( condu_date( $n->criado_em, true ) ); ?></time>
+								<?php if ( ! empty( $n->editado_em ) && ! $apagada ) : ?>
+									<span title="<?php echo esc_attr( 'Editada a ' . condu_date( $n->editado_em, true ) ); ?>">editada</span>
+								<?php endif; ?>
+								<?php echo $n->estado_novo ? condu_badge( $n->estado_novo ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+								<?php echo (int) $n->interna ? condu_badge( 'nota_interna' ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+							</p>
+							<?php if ( ! empty( $n->resposta_a ) ) : ?>
+								<?php echo condu_citacao( $por_id[ (int) $n->resposta_a ] ?? null, 'nota', 'user_id', $url_aqui ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+							<?php endif; ?>
+							<?php if ( $apagada ) : ?>
+								<p class="condu-apagada">Nota apagada</p>
+							<?php else : ?>
+								<p class="condu-pre">
+								<?php
+								$txt = preg_replace_callback(
+									'/documento #(\d+)/',
+									static function ( $m ) use ( $docs ) {
+										$d = $docs[ (int) $m[1] ] ?? null;
+										return $d ? '<a href="' . esc_url( Documentos::url( (int) $d->id ) ) . '">' . esc_html( $d->titulo ) . '</a>' : $m[0];
+									},
+									esc_html( $n->texto )
+								);
+								echo $txt; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+								?>
+								</p>
+							<?php endif; ?>
+
+							<?php if ( $pode_responder( $n ) || ( $prazo && ! $apagada ) ) : ?>
+								<div class="condu-msg__acoes">
+									<?php if ( $pode_responder( $n ) ) : ?>
+										<a class="condu-msg__acao" href="<?php echo esc_url( add_query_arg( 'responder', $nid, $url_aqui ) . '#resposta' ); ?>"><?php echo condu_icon( 'responder', 16 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>Responder<span class="condu-sr"> a esta nota</span></a>
+									<?php endif; ?>
+									<?php if ( $prazo && ! $apagada ) : ?>
+										<?php
+										$anexos = Ocorrencias::linhas_anexo( (string) $n->texto );
+										?>
+										<div class="condu-acoes-prazo" data-condu-prazo="<?php echo (int) Comunicacao::fim_prazo( $n ); ?>" data-condu-agora="<?php echo (int) time(); ?>">
+											<details class="condu-acoes-prazo__editar"<?php echo condu_form_falhou( 'ocorrencia_nota_editar', $extra ) ? ' open' : ''; ?>>
+												<summary class="condu-msg__acao"><?php echo condu_icon( 'editar', 16 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>Editar<span class="condu-sr"> esta nota</span></summary>
+												<?php echo condu_form_open( 'ocorrencia_nota_editar', $extra ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+													<?php
+													echo condu_field( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+														array(
+															'name'     => 'texto',
+															'label'    => 'Nota',
+															'type'     => 'textarea',
+															'value'    => Ocorrencias::sem_anexos( (string) $n->texto ),
+															'required' => ! $anexos,
+															'help'     => $anexos ? 'Os anexos ficam como estão.' : '',
+															'attrs'    => array( 'maxlength' => Comunicacao::TEXTO_MAX ),
+														)
+													);
+													?>
+													<div class="condu-actions"><?php echo condu_button( 'Guardar', 'primario', array( 'icon' => 'visto' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></div>
+												<?php echo condu_form_close(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+											</details>
+											<?php echo condu_form_open( 'ocorrencia_nota_apagar', $extra ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+												<?php echo condu_button( 'Apagar', 'fantasma', array( 'icon' => 'apagar', 'class' => 'condu-msg__acao', 'data-confirm' => $anexos ? 'Apagar esta nota? O texto deixa de estar disponível. O anexo fica no arquivo de documentos.' : 'Apagar esta nota? O texto deixa de estar disponível.' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+											<?php echo condu_form_close(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+										</div>
+									<?php endif; ?>
+								</div>
+							<?php endif; ?>
+						</div>
 					</li>
 				<?php endforeach; ?>
 				<?php if ( ! $notas ) : ?>
 					<li><p class="condu-small condu-muted">Ainda sem atualizações.</p></li>
 				<?php endif; ?>
 			</ol>
-			<?php if ( ! Access::pode_participar( $cid, $area ) ) : ?>
+			<?php if ( ! $participa ) : ?>
 				<p class="condu-small condu-muted"><?php echo esc_html( Access::pode_escrever( $cid ) ? 'A sua conta pode ler esta ocorrência, mas não escrever.' : 'A conta está em modo de consulta. Pode ler, mas não escrever.' ); ?></p>
-			<?php elseif ( ! Ocorrencias::pode_comentar( $o ) ) : ?>
+			<?php elseif ( ! $comenta ) : ?>
 				<p class="condu-small condu-muted">Só quem reportou a ocorrência, os condóminos da fração, o responsável de prédio e a empresa acrescentam notas.</p>
 			<?php else : ?>
-			<?php echo condu_form_open( 'ocorrencia_nota', $hide, true ); // phpcs:ignore ?>
+			<div class="condu-notas__nova" id="resposta">
 				<?php
-				echo condu_field( array( 'name' => 'texto', 'label' => 'Acrescentar nota', 'type' => 'textarea' ) ); // phpcs:ignore
-				echo condu_field( array( 'name' => 'anexo', 'label' => 'Fotografia ou documento', 'type' => 'file', 'help' => 'PDF, JPG, PNG, DOCX ou XLSX, até ' . \Condu\Documentos::limite_texto() . '.' . ( $o->fracao_id ? ' Fica também nos documentos do condómino da fração.' : ' Só se abre a partir desta ocorrência.' ), 'attrs' => array( 'accept' => '.pdf,.jpg,.jpeg,.png,.docx,.xlsx', 'data-maxbytes' => \Condu\Documentos::limite() ) ) ); // phpcs:ignore
-				if ( $rw ) {
-					echo condu_field( array( 'name' => 'interna', 'label' => 'Nota interna (só a empresa vê)', 'type' => 'checkbox', 'help' => 'Não aparece aos condóminos nem segue por email. O anexo fica só no arquivo da empresa.' ) ); // phpcs:ignore
+				$extra_nota = $hide;
+				if ( $original ) {
+					$extra_nota['resposta_a'] = (int) $original->id;
 				}
 				?>
-				<div class="condu-actions"><?php echo condu_button( 'Enviar nota', 'secundario', array( 'icon' => 'mensagem' ) ); // phpcs:ignore ?></div>
-			</form>
+				<?php if ( $original ) : ?>
+					<div class="condu-mensagens__citar">
+						<p class="condu-small condu-muted">A responder a</p>
+						<?php echo condu_citacao( $original, 'nota', 'user_id', $url_aqui ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+						<a class="condu-msg__acao" href="<?php echo esc_url( $url_aqui . '#resposta' ); ?>"><?php echo condu_icon( 'fechar', 16 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>Cancelar<span class="condu-sr"> a resposta</span></a>
+						<?php if ( (int) $original->interna ) : ?>
+							<p class="condu-small condu-muted">A resposta a uma nota interna também é interna: só a empresa a vê.</p>
+						<?php endif; ?>
+					</div>
+				<?php endif; ?>
+				<?php echo condu_form_open( 'ocorrencia_nota', $extra_nota, true ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+					<?php
+					echo condu_field( array( 'name' => 'texto', 'label' => $original ? 'Resposta' : 'Acrescentar nota', 'type' => 'textarea', 'attrs' => array( 'maxlength' => Comunicacao::TEXTO_MAX ) ) ); // phpcs:ignore
+					echo condu_field( array( 'name' => 'anexo', 'label' => 'Fotografia ou documento', 'type' => 'file', 'help' => 'PDF, JPG, PNG, DOCX ou XLSX, até ' . \Condu\Documentos::limite_texto() . '.' . ( $o->fracao_id ? ' Fica também nos documentos do condómino da fração.' : ' Só se abre a partir desta ocorrência.' ), 'attrs' => array( 'accept' => '.pdf,.jpg,.jpeg,.png,.docx,.xlsx', 'data-maxbytes' => \Condu\Documentos::limite() ) ) ); // phpcs:ignore
+					if ( $rw && ! ( $original && (int) $original->interna ) ) {
+						echo condu_field( array( 'name' => 'interna', 'label' => 'Nota interna (só a empresa vê)', 'type' => 'checkbox', 'help' => 'Não aparece aos condóminos nem segue por email. O anexo fica só no arquivo da empresa.' ) ); // phpcs:ignore
+					}
+					?>
+					<div class="condu-actions"><?php echo condu_button( $original ? 'Enviar resposta' : 'Enviar nota', 'secundario', array( 'icon' => 'mensagem' ) ); // phpcs:ignore ?></div>
+				<?php echo condu_form_close(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+			</div>
 			<?php endif; ?>
 		</div>
 

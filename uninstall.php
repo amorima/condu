@@ -16,7 +16,7 @@ if ( ! defined( 'CONDU_REMOVER_DADOS' ) || true !== CONDU_REMOVER_DADOS ) {
 }
 
 global $wpdb;
-$tabelas = array( 'empresas', 'empresa_membros', 'condominios', 'fracoes', 'condominos', 'quotas', 'pagamentos', 'ocorrencias', 'ocorrencia_notas', 'orcamentos', 'despesas', 'sinistros', 'assembleias', 'convocatorias', 'documentos', 'declaracoes', 'mural', 'mensagens', 'espacos', 'reservas', 'faturas', 'registo', 'registos_pendentes', 'push', 'push_fila' );
+$tabelas = array( 'empresas', 'empresa_membros', 'condominios', 'fracoes', 'condominos', 'quotas', 'pagamentos', 'ocorrencias', 'ocorrencia_notas', 'orcamentos', 'despesas', 'sinistros', 'assembleias', 'convocatorias', 'documentos', 'declaracoes', 'mural', 'mural_comentarios', 'mensagens', 'espacos', 'reservas', 'faturas', 'registo', 'registos_pendentes', 'push', 'push_fila' );
 foreach ( $tabelas as $t ) {
 	$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}condu_{$t}" ); // phpcs:ignore
 }
@@ -37,6 +37,8 @@ delete_option( 'condu_db_version' );
 delete_option( 'condu_docs_condomino' );
 delete_option( 'condu_push_vapid' );
 delete_option( 'condu_push_estado' );
+delete_option( 'condu_lembretes_dia' );
 delete_metadata( 'user', 0, 'condu_push_tipos', '', true );
+delete_metadata( 'user', 0, 'condu_push_desligados', '', true );
 remove_role( 'condu_empresa' );
 remove_role( 'condu_condomino' );
