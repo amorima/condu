@@ -2,6 +2,19 @@
 
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-PT/): o terceiro número sobe com correções, o segundo com funcionalidades novas. Enquanto o primeiro for 0, o plugin é um protótipo. Cada versão tem uma tag no Git (`v0.3.1`, por exemplo).
 
+## [0.13.1] - 2026-12-12
+
+Correções às notificações push, que não chegavam aos telemóveis. A cifra e a assinatura estavam certas (testadas com os serviços de push da Google, da Apple e da Mozilla); o problema estava no caminho até lá. Não há alterações à base de dados.
+
+- **Envio logo a seguir ao evento.** Os avisos saíam só pelo WP-Cron, que depende de um pedido do servidor a si próprio e de haver visitas. Agora saem no fim do próprio pedido que os cria, com poucos segundos de limite; o WP-Cron fica para o que sobrar. Cada aviso é reservado antes de sair, para nunca sair duas vezes.
+- **«Enviar notificação de teste»** no cartão das notificações, quando estão ativas: envia logo para esse aparelho e mostra a resposta do serviço de push (aceite, subscrição que já não existe, assinatura recusada, servidor sem ligação).
+- **Diagnóstico** em CONDU › Definições › Entrada, junto da opção «Notificações»: aparelhos registados, avisos à espera, próxima corrida da tarefa (e se está atrasada), entregues e falhados, último envio e última falha. As falhas ficam também em WooCommerce › Estado › Registos (origem condu).
+- **Uma recusa da assinatura deixa de apagar a subscrição.** Com HTTP 403 (o serviço recusou a assinatura do servidor), a subscrição ficava apagada sem aviso enquanto o cartão continuava a dizer «ativas». Só 404 e 410 a apagam.
+- **Prioridade alta**: no Android em repouso, os avisos com prioridade normal podiam ficar retidos durante muito tempo.
+- **Service worker**: a instalação já não falha por inteiro se um dos ficheiros guardados no aparelho não carregar (por exemplo, com o servidor sem memória). Nesse caso ficava o service worker da 0.12.0, sem suporte para notificações.
+- **Cartão**: «Ativar» já não fica preso quando o service worker não arranca (desiste ao fim de 15 segundos e explica). Com a página expirada, pede para a recarregar, e o aparelho não fica com uma subscrição que o servidor não conhece. Corrigido um erro de JavaScript nas páginas sem o cartão.
+- **Lembrete de quota em atraso**: sem correio no servidor, o aviso push repetia-se todos os dias; volta a ser de 7 em 7 dias.
+
 ## [0.13.0] - 2026-12-11
 
 Notificações push na app, sem plugin e sem serviços pagos. A base de dados ganha duas tabelas (`push` e `push_fila`), criadas sozinhas na atualização.

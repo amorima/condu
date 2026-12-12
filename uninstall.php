@@ -36,6 +36,7 @@ delete_option( 'condu_settings' );
 delete_option( 'condu_db_version' );
 delete_option( 'condu_docs_condomino' );
 delete_option( 'condu_push_vapid' );
+delete_option( 'condu_push_estado' );
 delete_metadata( 'user', 0, 'condu_push_tipos', '', true );
 remove_role( 'condu_empresa' );
 remove_role( 'condu_condomino' );

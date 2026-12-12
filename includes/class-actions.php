@@ -2423,8 +2423,9 @@ class Actions {
 
 	/**
 	 * Subscrição push deste browser, pedida pelo condu.js com fetch: op
-	 * subscrever (guarda), verificar (diz se é deste utilizador) ou cancelar
-	 * (apaga). Responde em JSON, sem redirecionar.
+	 * subscrever (guarda), verificar (diz se é deste utilizador), testar (envia
+	 * já uma notificação de teste a este browser) ou cancelar (apaga). Responde
+	 * em JSON, sem redirecionar.
 	 */
 	private static function a_push(): void {
 		// O endpoint tem de ficar tal como o browser o deu (o serviço de push não
@@ -2446,6 +2447,9 @@ class Actions {
 						'estado' => Push::verificar( $uid, $endpoint ),
 					)
 				);
+				break;
+			case 'testar':
+				wp_send_json( Push::ativa() ? Push::testar( $uid, $endpoint ) : array( 'ok' => false, 'mensagem' => 'As notificações estão desligadas neste sítio.' ) );
 				break;
 			case 'cancelar':
 				Push::apagar( $endpoint );
